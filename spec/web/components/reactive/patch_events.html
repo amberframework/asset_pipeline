@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reactive patch event contract</title>
+<style>
+  * { --ap-motion-duration-fast: 75ms; --ap-motion-duration-reduced-motion: 15ms; }
+</style>
+<div data-component-id="pets"><main data-ap-patch-path=""><div id="a" data-ap-patch-path="0">A</div><div id="b" data-ap-patch-path="1">B</div></main></div>
+<script src="../../../../public/js/amber-reactive.js"></script>
+<script>
+  const assert = (pass, message) => { if (!pass) throw new Error(message); };
+  const client = new AmberReactive();
+  const calls = [];
+  const animations = [];
+  let reduced = false;
+  const completions = [];
+  window.matchMedia = () => ({ matches: reduced });
+  Element.prototype.animate = function (frames, options) {
+    animations.push({ frames, options });
+    return { finished: new Promise(resolve => completions.push(resolve)) };
+  };
+  const component = document.querySelector('[data-component-id]');
+  const row = document.getElementById('b');
+  const removed = document.getElementById('a');
+  const parent = component.firstElementChild;
+  removed.addEventListener('removed', () => calls.push('target'));
+  parent.addEventListener('removed', () => calls.push('parent'));
+  component.addEventListener('removed', () => calls.push('screen'));
+  row.addEventListener('moved', event => {
+    calls.push('move');
+    event.stop_propagation();
+  });
+  component.addEventListener('moved', () => calls.push('unexpected'));
+  row.addEventListener('property_changed', event => {
+    assert(event.detail.new_value === 'Adopted', 'Missing value');
+    event.prevent_default();
+    calls.push('value');
+  });
+  component.addEventListener('inserted', () => calls.push('insert'));
+  const html = '<div data-component-id="pets"><main data-ap-patch-path=""><div id="b" data-ap-patch-path="0">Adopted</div><div id="c" data-ap-patch-path="1">C</div></main></div>';
+  client._handleMessage({ type: 'update', componentId: 'pets', html, events: [
+    { kind: 'removed', view_id: 'a', path: [0] },
+    { kind: 'moved', view_id: 'b', path: [0], previous_path: [1] },
+    { kind: 'property_changed', view_id: 'b', path: [0], changes: [{ property_name: 'text', old_value: 'B', new_value: 'Adopted' }] },
+    { kind: 'inserted', view_id: 'c', path: [1] }
+  ] });
+  assert(calls.join() === 'target,parent,screen,move,value,insert', 'Order: ' + calls);
+  assert(document.getElementById('b') === row, 'Moved control lost identity');
+  assert(animations.length === 3, 'Cancellation failed');
+  assert(animations[0].options.duration === 75, 'Missing brand duration');
+  assert(animations[1].frames[0].transform && animations[2].frames[0].transform, 'No movement');
+  assert(!parent.contains(removed), 'Retired control still occupies a slot');
+  reduced = true;
+  const next = '<div data-component-id="pets"><section data-ap-patch-path="">Next</section></div>';
+  client._handleMessage({ type: 'batch_update', updates: [{ componentId: 'pets', html: next, events: [
+    { kind: 'root_replaced', path: [] }
+  ] }] });
+  assert(animations.length === 4 && animations[3].options.duration === 15, 'Missing reduced token');
+  assert(!animations[3].frames[0].transform, 'Reduced motion moved the screen');
+  client._updateComponent('pets', next, null, [{ kind: 'root_replaced', path: [], default_prevented: true }]);
+  assert(animations.length === 4, 'Server cancellation ignored');
+  const oldFrame = { left: 0, top: 0, width: 10, height: 10 };
+  for (const kind of ['inserted', 'removed', 'moved', 'property_changed', 'root_replaced']) {
+    client._transition(component.firstElementChild, kind, oldFrame);
+    const last = animations.at(-1);
+    assert(last.options.duration === 15 && !last.frames[0].transform, 'Reduced motion for ' + kind);
+  }
+  const ghosts = () => document.querySelectorAll('body > [aria-hidden="true"]');
+  assert(ghosts().length === 2, 'Missing fade-out snapshots');
+  for (const resolve of completions) resolve();
+  queueMicrotask(() => {
+    assert(ghosts().length === 0, 'Fade-out left a snapshot in the document');
+    document.title = 'PASS';
+  });
+</script>

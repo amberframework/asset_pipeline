@@ -55,20 +55,20 @@ require "log/spec"
 
   describe UI::AppKit::Renderer, "keyboard shortcut" do
     it "leaves a button with no shortcut without a key equivalent" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Save") { })
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Save") { })
       KeyboardShortcutSpec.key_equivalent(native).should eq("")
     end
 
     it "gives a button the return key" do
       button = UI::Button.new("Save") { }
       button.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
-      KeyboardShortcutSpec.key_equivalent(UI::AppKit::Renderer.new.render(button)).should eq("\r")
+      KeyboardShortcutSpec.key_equivalent(UI::AppKit::Renderer.new.full_remount(button)).should eq("\r")
     end
 
     it "gives a button a letter with its modifiers" do
       button = UI::Button.new("Close") { }
       button.keyboard_shortcut = UI::KeyboardShortcut.new("w", [:command])
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       KeyboardShortcutSpec.key_equivalent(native).should eq("w")
       (KeyboardShortcutSpec.modifier_mask(native) & (1_u64 << 20)).should eq(1_u64 << 20)
     end
@@ -78,7 +78,7 @@ require "log/spec"
       button = UI::Button.new("Save") { tapped << true }
       button.corner_radius = 8.0
       button.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       # The facade has no NSButton: the key reaches SwiftUI's
       # `.keyboardShortcut` through the overrides (see
       # spec/web/ui/renderers/swiftkit/button_overrides_spec.cr), not a
@@ -92,7 +92,7 @@ require "log/spec"
       column << UI::Button.new("Save") { }
       column.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
       Log.capture do |logs|
-        UI::AppKit::Renderer.new.render(column)
+        UI::AppKit::Renderer.new.full_remount(column)
         logs.check(:warn, /UI::VStack: keyboard_shortcut return is honored on UI::Button only/)
       end
     end

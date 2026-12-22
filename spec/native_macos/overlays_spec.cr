@@ -41,7 +41,7 @@ require "../../src/ui"
 
   describe "UI::Accordion on AppKit (C6a)" do
     it "renders one Swift view that owns the open section" do
-      native = UI::AppKit::Renderer.new.render(OverlaysSpec.accordion)
+      native = UI::AppKit::Renderer.new.full_remount(OverlaysSpec.accordion)
       OverlaysSpec.class_name(native).should contain("APSKAppKitAccordionView")
       LibSwiftKitOverlays.apsk_accordion_open_index(native.handle.ptr!).should eq(0)
     end
@@ -50,7 +50,7 @@ require "../../src/ui"
       accordion = OverlaysSpec.accordion
       reported = [] of Int32?
       accordion.on_open_change = ->(index : Int32?) { reported << index; nil }
-      native = UI::AppKit::Renderer.new.render(accordion)
+      native = UI::AppKit::Renderer.new.full_remount(accordion)
       LibSwiftKitOverlays.apsk_accordion_click_header(native.handle.ptr!, 2)
       LibSwiftKitOverlays.apsk_accordion_open_index(native.handle.ptr!).should eq(2)
       LibSwiftKitOverlays.apsk_accordion_click_header(native.handle.ptr!, 2)
@@ -64,7 +64,7 @@ require "../../src/ui"
       group = UI::DisclosureGroup.new("Details", content: [UI::Label.new("More text").as(UI::View)])
       toggles = [] of Bool
       group.on_toggle = ->(is_expanded : Bool) { toggles << is_expanded; nil }
-      native = UI::AppKit::Renderer.new.render(group)
+      native = UI::AppKit::Renderer.new.full_remount(group)
       LibSwiftKitOverlays.apsk_accordion_click_header(native.handle.ptr!, 0)
       LibSwiftKitOverlays.apsk_accordion_click_header(native.handle.ptr!, 0)
       toggles.should eq([true, false])
@@ -76,12 +76,12 @@ require "../../src/ui"
     it "renders the toast as the Swift toast view" do
       toast = UI::Snackbar.new("Draft saved", "Undo")
       toast.is_presented = true
-      native = UI::AppKit::Renderer.new.render(toast)
+      native = UI::AppKit::Renderer.new.full_remount(toast)
       OverlaysSpec.class_name(native).should contain("APSKAppKitToastView")
     end
 
     it "renders the share button as the Swift share button" do
-      native = UI::AppKit::Renderer.new.render(UI::ShareButton.new("https://example.com"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::ShareButton.new("https://example.com"))
       OverlaysSpec.class_name(native).should contain("APSKAppKitShareButton")
     end
 
@@ -97,9 +97,9 @@ require "../../src/ui"
       toast.is_presented = true
 
       renderer = UI::AppKit::Renderer.new
-      rendered_share = renderer.render(share)
-      rendered_shown_share = renderer.render(shown_share)
-      rendered_toast = renderer.render(toast)
+      rendered_share = renderer.full_remount(share)
+      rendered_shown_share = renderer.full_remount(shown_share)
+      rendered_toast = renderer.full_remount(toast)
 
       OverlaysSpec.accessibility_label(rendered_share).should eq("Share invoice 2041")
       OverlaysSpec.hidden?(rendered_share).should be_true
@@ -112,12 +112,12 @@ require "../../src/ui"
     it "renders a popover with a trigger label as the trigger button" do
       popover = UI::Popover.new(UI::Label.new("Filters"))
       popover.trigger_label = "Filters"
-      native = UI::AppKit::Renderer.new.render(popover)
+      native = UI::AppKit::Renderer.new.full_remount(popover)
       OverlaysSpec.class_name(native).should contain("APSKAppKitPopoverTrigger")
     end
 
     it "keeps the inline popover card without a trigger label" do
-      native = UI::AppKit::Renderer.new.render(UI::Popover.new(UI::Label.new("Card")))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Popover.new(UI::Label.new("Card")))
       OverlaysSpec.class_name(native).should_not contain("PopoverTrigger")
     end
   end
@@ -126,7 +126,7 @@ require "../../src/ui"
     it "attaches to a button and follows its disabled state" do
       button = UI::Button.new("Delete") { }
       button.with_effect(UI::Effects::StateCursor.new)
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       button.disabled = true
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Disabled)
     end

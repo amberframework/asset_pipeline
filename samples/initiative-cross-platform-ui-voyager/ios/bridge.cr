@@ -37,7 +37,6 @@
 # samples/initiative-cross-platform-ui-demo/ios/build_crystal_lib.sh.
 
 {% if flag?(:ios) %}
-
   require "../app"
   require "../host_bootstrap"
   require "../../../src/ui/renderers/uikit_renderer"
@@ -67,7 +66,7 @@
     @@session : UI::Session::InProcess? = nil
     @@flash : UI::Flash::InProcess? = nil
     @@dispatcher : UI::ActionDispatcher? = nil
-    @@last_native : UI::NativeView? = nil
+    @@routes : UI::MountedScreen::Routes? = nil
     @@current_slug_buf : Bytes? = nil
     @@swift_route_changed_cb : (LibC::Char* -> Void)? = nil
     # Phase 6.10 Rem 4 — suppress the Swift route-changed callback
@@ -271,28 +270,8 @@
       reg = VoyagerApp.registration_for(coord.current.id)
       screen_class = reg.screen_class
 
-      # Phase 6.10 Rem 1 — fresh renderer per render call to match
-      # Cascade's proven-working pattern. Reusing a single renderer
-      # across slug changes produced inverted-order / collapsed-field
-      # layouts on iOS even though the same screen authoring rendered
-      # correctly with a fresh renderer. The exact root cause appears
-      # to be UIHostingController state inside SwiftKit facades; a new
-      # renderer instance defensively rebuilds every facade chain.
-      #
-      # Phase 8D.2 — constructed BEFORE screen.build because the
-      # renderer's initializer installs the
-      # `UI::DesignTokens::Device.install_provider` block that screens
-      # query via `UI::DesignTokens::DeviceMetrics.current` during
-      # their build phase (e.g. SignInScreen reads DeviceMetrics for
-      # responsive layout). Constructing the renderer AFTER build
-      # SIGSEGVs at PC=0 because no provider is installed when build
-      # runs (verified via VoyagerDemo-2026-05-25-080058.ips: faulting
-      # frame is `UI::DesignTokens::DeviceMetrics::current` inside
-      # `Voyager::SignInScreen#build` inside `VoyagerBridge#render_slug`).
-      # The macOS host avoids this by constructing the renderer ONCE
-      # at startup; iOS uses a fresh renderer per call but must still
-      # honor the install-before-query ordering.
-      renderer = UI::UIKit::Renderer.new
+      # Install device metrics before the first screen measures its content.
+      routes = @@routes ||= UI::MountedScreen::Routes.new(UI::UIKit::Renderer.new)
 
       # Defensive guard — not robust unknown-slug handling
       # (route_for_slug already maps unknown slugs to :sign_in).
@@ -304,9 +283,7 @@
         placeholder = UI::Label.new("Unknown screen for route: #{coord.current.id}")
         placeholder.accessibility_label = "Unknown route"
         placeholder.test_id = "voyager-root-unknown"
-        native = renderer.render(placeholder.as(UI::View))
-        @@last_native = native
-        return native
+        return routes.show(current_slug, placeholder).native_view
       end
 
       # Build a fresh ScreenContext::Native from the dispatcher's live
@@ -328,9 +305,7 @@
       view.accessibility_label = "voyager-root-#{current_slug}" if view.accessibility_label.to_s.empty?
       view.test_id = "voyager-root-#{current_slug}" if view.test_id.to_s.empty?
 
-      native = renderer.render(view)
-      @@last_native = native
-      native
+      routes.show(current_slug, view).native_view
     end
   end
 
@@ -346,7 +321,7 @@
     VoyagerBridge.initialize_runtime
     slug = String.new(slug_ptr)
     native = VoyagerBridge.render_slug(slug)
-    native.handle.ptr!
+    LibObjCRuntime.objc_retain(native.handle.ptr!)
   end
 
   fun voyager_current_slug : LibC::Char*
@@ -356,5 +331,4 @@
   fun voyager_register_route_changed_callback(cb : LibC::Char* -> Void) : Void
     VoyagerBridge.register_route_changed(cb)
   end
-
 {% end %}

@@ -1,7 +1,14 @@
 #include <jni.h>
 
 extern void crystal_init(void);
-extern void *crystal_android_host_render_slug(void *env, void *context, const char *slug);
+extern void *crystal_android_host_render_slug(void *env, void *context, jlong key, const char *slug);
+extern void crystal_android_release_study(void *env, void *context, jlong key);
+
+JNIEXPORT void JNICALL
+Java_dev_assetpipeline_androidhost_CrystalBridge_releaseStudy(JNIEnv *env, jobject thiz, jobject context, jlong key) {
+    (void)thiz;
+    crystal_android_release_study(env, context, key);
+}
 extern void crystal_ui_callback_dispatch(unsigned long long tag);
 extern void crystal_ui_string_callback_dispatch(unsigned long long tag, unsigned char *value);
 extern void crystal_ui_bool_callback_dispatch(unsigned long long tag, int value);
@@ -16,7 +23,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 }
 
 JNIEXPORT jobject JNICALL
-Java_dev_assetpipeline_androidhost_CrystalBridge_renderStudy(JNIEnv *env, jobject thiz, jobject context, jstring slug) {
+Java_dev_assetpipeline_androidhost_CrystalBridge_renderStudy(JNIEnv *env, jobject thiz, jobject context, jlong key, jstring slug) {
     (void)thiz;
 
     if (!context || !slug) {
@@ -24,7 +31,7 @@ Java_dev_assetpipeline_androidhost_CrystalBridge_renderStudy(JNIEnv *env, jobjec
     }
 
     const char *slug_utf8 = (*env)->GetStringUTFChars(env, slug, NULL);
-    void *global_ref = crystal_android_host_render_slug(env, context, slug_utf8);
+    void *global_ref = crystal_android_host_render_slug(env, context, key, slug_utf8);
     (*env)->ReleaseStringUTFChars(env, slug, slug_utf8);
 
     if (!global_ref) {

@@ -41,7 +41,7 @@ module PetTracker
         UI::VStack.new(alignment: :fill).gap(:none).identified("navigation") << navigation_bar << filters(outlet)
       else
         sheet = UI::Card.new(outlet, folded: true).styled(:sheet).identified("sheet")
-        UI::NavigationSplitView.new(sidebar, sheet).styled(:navigation).identified("navigation")
+        UI::NavigationSplitView.new(sidebar, sheet).styled(:navigation)
       end
     end
 
@@ -100,7 +100,7 @@ module PetTracker
       tabs = ["All pets", "Looking", "Adopted"].map_with_index do |label, i|
         UI::TabView::Tab.new(label, UI::Icon.new(SYMBOLS[i]).sprite_name, screen)
       end
-      UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index.to_s) }.identified("tabs")
+      UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index.to_s) }
     end
 
     private def counts : {UInt32, UInt32, UInt32}
@@ -114,7 +114,7 @@ module PetTracker
     end
 
     private def sidebar
-      side = UI::VStack.new(alignment: :fill).styled(:sidebar).gap(:tight).identified("sidebar")
+      side = UI::VStack.new(alignment: :fill).styled(:sidebar).gap(:tight)
       brand = UI::VStack.new.gap(:tight)
       brand << UI::Image.new("mark.svg").styled(:emblem)
       brand << UI::Label.new("Pet Tracker").styled(:brand).tap(&.text_alignment=(:center))
@@ -257,11 +257,11 @@ module PetTracker
 
     private def name_field(pet : Pet)
       placeholder = @compact ? "Enter pet name" : "Enter pet name (for example, Mochi)"
-      input = UI::TextField.new(placeholder, text: pet.name) { |name| send("name", name) }
+      input = UI::TextField.new(placeholder, name: "name", text: pet.name) { |name| send("name", name) }
       input.styled(:selected)
       input.error_message = @store.error unless @store.error.empty?
       hint = "Required" if !@compact && !@store.error.empty?
-      field("Name", :paw, input.identified("name", "Name"), hint)
+      field("Name", :paw, input.tap(&.accessibility_label=("Name")), hint)
     end
 
     private def rounded_count(value : Float64) : String
@@ -317,7 +317,7 @@ module PetTracker
       title = editing ? "Save changes" : "Add a pet"
       body = UI::VStack.new(alignment: :fill).gap(:none)
       body << form_bar if @compact && !@separate_chrome
-      footer = UI::HStack.new.styled(:toolbar).identified("toolbar")
+      footer = UI::HStack.new.styled(:toolbar)
       unless @compact
         footer << UI::Spacer.new << UI::Button.new("Cancel") { send("cancel") }.identified("cancel", "Cancel")
       end

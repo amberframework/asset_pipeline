@@ -23,6 +23,7 @@ module UI
     property material_semantic : Symbol? = nil
 
     def initialize(@sidebar : View? = nil, @content : View? = nil, @detail : View? = nil)
+      @id = "navigation"
       # Default container-query root: the split view's sidebar/content
       # ratio depends on its own width, not the viewport. Naming it
       # `split-view` lets the registered class CSS and inline render

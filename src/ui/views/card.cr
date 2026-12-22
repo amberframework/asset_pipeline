@@ -36,7 +36,8 @@ module UI
     property on_tap : Proc(Nil)?
 
     # Creates a card with optional content and a decorative fold.
-    def initialize(@content : View? = nil, *, @folded : Bool = false)
+    def initialize(@content : View? = nil, *, @folded : Bool = false, record_id : UInt32? = nil)
+      @id = "card:#{record_id}" if record_id
       # Default container-query root name: enables descendant
       # `@container card (...)` rules and lets `render(Card.new)` emit
       # `container-type: inline-size; container-name: card;` inline so
@@ -44,6 +45,12 @@ module UI
       # registered class CSS. Callers may override by assigning
       # `container_query_name = nil` or another name.
       @container_query_name = "card"
+    end
+
+    # Keys a record's primary action independently of its title or position.
+    def initialize(content : View, *, record_id : UInt32, label : String, folded : Bool = false, &block : -> Nil)
+      initialize(content, folded: folded)
+      identified("open:#{record_id}", label, &block)
     end
 
     # Gives the whole card a default action without hiding its child controls.

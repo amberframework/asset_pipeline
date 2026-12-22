@@ -21,7 +21,7 @@
 
   module CascadeBridge
     @@initialized = false
-    @@last_native : UI::NativeView? = nil
+    @@routes : UI::MountedScreen::Routes? = nil
 
     def self.initialize_runtime : Nil
       return if @@initialized
@@ -39,8 +39,15 @@
       @@initialized = true
     end
 
-    def self.last_native=(nv : UI::NativeView) : UI::NativeView
-      @@last_native = nv
+    def self.mount(slug : String) : Void*
+      # Install live metrics before the screen measures its content.
+      routes = @@routes ||= begin
+        renderer = UI::UIKit::Renderer.new
+        renderer.design_tokens = InitiativeDemo.brand_tokens
+        UI::MountedScreen::Routes.new(renderer)
+      end
+      screen = routes.show(slug, build_view(slug))
+      LibObjCRuntime.objc_retain(screen.native_view.handle.ptr!)
     end
 
     def self.build_view(slug : String) : UI::View
@@ -65,12 +72,6 @@
   fun cascade_render(slug_ptr : LibC::Char*) : Void*
     CascadeBridge.initialize_runtime
     slug = String.new(slug_ptr)
-    # Install live device metrics before the screen measures its content.
-    renderer = UI::UIKit::Renderer.new
-    view = CascadeBridge.build_view(slug)
-    renderer.design_tokens = InitiativeDemo.brand_tokens
-    native = renderer.render(view)
-    CascadeBridge.last_native = native
-    native.handle.ptr!
+    CascadeBridge.mount(slug)
   end
 {% end %}

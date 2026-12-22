@@ -44,7 +44,7 @@ module EffectsSceneCapture
   end
 
   def self.mount(renderer : UI::AppKit::Renderer) : UI::NativeView
-    native = renderer.render(UI::ValidationScenes::EffectsScene.new.build)
+    native = renderer.full_remount(UI::ValidationScenes::EffectsScene.new.build)
     LibEffectsCapture.capture_set_content(native.handle.ptr!)
     native
   end

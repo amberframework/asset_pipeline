@@ -127,7 +127,7 @@ What's happening:
 - **`context.form_state["email"]?`** — typed input from the current screen's `UI::TextField name: "email"`. Renderer-wired during the screen's most recent mount.
 - **`context.flash["error"] = "..."`** — one-shot message; renderer reads it on the next build.
 - **`context.session["user_email"] = email`** — persistent (per process) key/value store.
-- **`UI::ActionResult::Rerender.new`** — re-mount the same route (fresh FormState, bumped token) and republish; the next build call sees the flash.
+- **`UI::ActionResult::Rerender.new`** — refresh the form state and publish the current route. The next build sees the flash and the host patches the mounted tree.
 - **`UI::ActionResult::ReplaceRoot.new(:todos)`** — discard the navigation stack and start over with `:todos` as the new root. (For sign-in, `Navigate` would leave the sign-in screen in the back stack — wrong.)
 
 Controllers also have constructor helpers — `navigate_to`, `pop_navigation`, `render_current_screen`, `replace_root`, `respond_with` — that build the right `UI::ActionResult` for you. See `src/asset_pipeline/native_controller.cr`. SignInController uses the explicit `UI::ActionResult::Rerender.new` and `UI::ActionResult::ReplaceRoot.new(:todos)` constructors; the helpers (`render_current_screen` / `replace_root(:todos)`) are equivalent.
@@ -175,13 +175,13 @@ Five subtypes, listed at `src/asset_pipeline/action_result.cr`:
 |--------|--------------|---------|
 | `Navigate.new(:route_id, params)` | Push a new route onto the stack | "Open detail" / "Open editor" |
 | `Pop.new` | Pop the top route (back nav) | "Cancel" / "Back" — no-op at root |
-| `Rerender.new` | Re-mount the same route + republish | After a domain mutation that should propagate (e.g. toggle done) |
+| `Rerender.new` | Republish the route and patch the mounted screen | After a domain mutation that should propagate (e.g. toggle done) |
 | `ReplaceRoot.new(:route_id, params)` | Replace the whole stack | After sign-in or sign-out |
 | `RenderInline.new(view)` | Emit via the host's inline-render hook | Sheets / popovers without stack disturbance |
 
 Constructor helpers on `UI::Controller` (preferred): `navigate_to`, `pop_navigation`, `render_current_screen`, `replace_root`, `respond_with`. Voyager's `SignInController` (Chapter 4) uses the explicit constructors for clarity; production controllers can use either.
 
-**`Rerender` vs view-local closures.** `Rerender` rebuilds the whole screen and allocates a fresh `FormState`. Use it after a domain change (e.g. `state.toggle(todo_id)` in `Voyager::TodosController#toggle_row`). DO NOT use it to flip a single button's `disabled` state in response to typing — that's view-local affordance (Rule 2), handled by a closure on `TextField#on_change`.
+**`Rerender` vs view-local closures.** `Rerender` builds a new view description and allocates a fresh `FormState`. The native screen stays mounted. Use it after a domain change (e.g. `state.toggle(todo_id)` in `Voyager::TodosController#toggle_row`). DO NOT use it to flip a single button's `disabled` state in response to typing — that's view-local affordance (Rule 2), handled by a closure on `TextField#on_change`.
 
 ---
 
@@ -272,17 +272,69 @@ The host code that calls `HostBootstrap.build` is small but has three load-beari
 
 **Pin lifetime in the host's GC discipline.** The dispatcher (and the state, session, flash, coordinator) must outlive every callback that captures them. On macOS, that means locals in the entry function (which lives for the process). On iOS, that means class-var slots on the bridge module so the values survive across bridge entry calls. Voyager publishes to `Voyager.state` and `Voyager.dispatcher` precisely because those reads happen inside screen build methods and dispatch closures.
 
-**Renderer / provider install BEFORE screen build (Rule 4).** Constructing `UI::UIKit::Renderer.new` installs the `UI::DesignTokens::Device.install_provider` block; screens that call `DeviceMetrics.current` during `build` need the provider to exist already. On macOS, a long-lived renderer hides this — you construct once, ignore order. On iOS the bridge often allocates a fresh renderer per render; the order matters and getting it wrong SIGSEGVs (Phase 8D.2 reflection).
+### Keep the native screen between actions
+
+Create one `UI::AppKit::Renderer` or `UI::UIKit::Renderer` before building views. On iOS this installs the device metrics provider. Set the brand once. Call `renderer.mount(tree)` on the main thread, put the returned `UI::MountedScreen`'s `native_view` in the window, and keep the screen. After a change, pass a fresh description to `screen.update(tree)`. Show `screen.native_view` again only if the summary reports `root_replaced?`. With `UI::App.run`, the app owns that mount and `UI::App.update_view` handles the swap.
+
+For navigation, keep one `routes = UI::MountedScreen::Routes.new(renderer)` per window. Display `routes.chrome(shell).native_view` and `routes.show(page_id, tree).native_view` in separate slots. A return visit patches the retained page. Use `routes.reset` on a scale reset or window teardown. A deliberate `renderer.full_remount(tree)` builds every native control and callback again and gives the caller ownership of the raw tree. Reserve it for a new window or complete metric reset.
+
+### Follow a Pet Tracker patch
+
+Try the chapter 03 fixture with the renderer above. Use the same code with `renderer = UI::Web::Renderer.new` to inspect events without a window.
 
 ```crystal
-# Wrong (iOS fresh-renderer path):
-view_tree = screen.build(ctx)        # crashes on DeviceMetrics.current
-renderer = UI::UIKit::Renderer.new
+store = PetTracker::Store.new("03")
+screens = PetTracker::Screens.new(store, compact: false)
+screen = renderer.mount(screens.pet_list)
 
-# Right:
-renderer = UI::UIKit::Renderer.new   # installs the provider
-view_tree = screen.build(ctx)        # safe
+statuses = [] of String
+listener = screen.on_patch("toggle:1") do |event|
+  if event.kind.property_changed? && event.property_name == "label"
+    statuses << event.new_value.to_s
+  end
+end
+
+store.dispatch("toggle", "1")
+adoption = screen.update(screens.pet_list) # Looking for a home → Adopted
+screen.remove_patch_listener(listener)
+
+store.dispatch("filter", "1")
+filtered = screen.update(screens.pet_list) # open:1 leaves, other cards move
+
+store.dispatch("add")
+store.dispatch("name", "Olive")
+store.dispatch("save")
+saved = screen.update(screens.pet_list) # open:4 enters
 ```
+
+Inspect `adoption.events`, `filtered.events`, and `saved.events`. Each `UI::PatchEvent` has a kind, a view ID and a zero-based path from the root (`[]`). A removal uses the old path. A move includes `previous_path`. A single `PropertyChanged` collects the view's changes in `changes`. The convenience readers `property_name`, `old_value`, and `new_value` describe the first change. Values use display strings. Missing values and secure text are nil.
+
+Keys follow the record through filtering. Use `UI::Card.new(body, record_id: pet.id)` or the action overload with `label:` and a block. Named fields use the field name. Chrome, toolbar actions, segments, tabs and navigation have default keys. Assign distinct IDs for repeated siblings of the same kind. Without a key, position determines identity.
+
+The target's listeners run first. Ancestors follow from nearest to farthest, then the screen. `stop_propagation` leaves the other listeners at this target active. `prevent_default` cancels only the built-in animation, so a listener can supply its own. For example, install these before filtering and saving.
+
+```crystal
+screen.on_patch("cards") do |event|
+  event.stop_propagation if event.kind.moved?
+end
+screen.on_patch do |event|
+  event.prevent_default if event.kind.inserted? && event.view_id == "open:4"
+end
+```
+
+Remove a registration with its returned handle. Removal takes effect immediately. A listener added during dispatch starts with the next event.
+
+| Event | Default brand transition |
+|---|---|
+| `PropertyChanged` | Fast cross-fade for the new label or value |
+| `Inserted` | Fade and slide in over the base duration |
+| `Removed` | Fast fade out, then release on `UI::MainQueue` on Apple platforms |
+| `Moved` | Animate from the previous position over the base duration |
+| `RootReplaced` | Slow screen transition on a new root or route switch |
+
+Reduce Motion selects the brand's reduced duration and omits travel. Register a route transition override on `routes.on_patch` when the host supplies its own navigation animation.
+
+In a reactive web component, use `render_view(tree)` in the render method. It retains the mount and exposes the same Crystal listener API. The browser dispatches cancelable `inserted`, `removed`, `moved`, `property_changed`, and `root_replaced` events with the change in `event.detail`. A removed node bubbles through its former parents before it leaves the DOM.
 
 **Mount before publish (Rule 3).** The dispatcher's `mount_screen` MUST happen before any path that fires the renderer's `on_change` subscriber — including the first render. `HostBootstrap.build` enforces this for the initial mount; the dispatcher's `translate_result` enforces it for every Navigate / Pop / Rerender / ReplaceRoot. If you bypass the bootstrap helper, replicate the order yourself.
 
@@ -365,7 +417,7 @@ These hold across every `UI::App` deployment. Same five rules as the `ui-app` sk
 
 3. **Mount before publish/render.** The dispatcher's `mount_screen` ALWAYS precedes the coordinator op (`push` / `pop` / `replace_root` / `republish`) that fires the on_change subscriber. **This includes Pop** — `translate_result` mounts the target route BEFORE calling `navigation.pop`. The renderer reads `UI::FormState.current` during wire-time; that must be the NEW mount's FormState.
 
-4. **Renderer / provider install before screen build.** `UI::UIKit::Renderer.new` installs the `UI::DesignTokens::Device.install_provider` block; screens query `DeviceMetrics.current` during `build`. Construct-after-build SIGSEGVs (Phase 8D.2 iOS observed). macOS hosts that reuse a long-lived renderer don't surface this; iOS fresh-renderer paths MUST honor the order.
+4. **Renderer / provider install before screen build.** `UI::UIKit::Renderer.new` installs the `UI::DesignTokens::Device.install_provider` block; screens query `DeviceMetrics.current` during `build`. Construct-after-build SIGSEGVs (Phase 8D.2 iOS observed). Keep the renderer for the window.
 
 5. **Capture evidence ≠ interaction evidence.** Screenshots prove visual state at a known scenario. Dispatcher specs + hand-tests prove action behavior. Asking screenshots to prove "the tap worked" is what runs into Phase 6.10's XCUITest tap-synthesis wall.
 

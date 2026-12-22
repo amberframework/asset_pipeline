@@ -417,3 +417,53 @@ describe PetTracker::Screens do
     end
   end
 end
+
+describe "Pet Tracker patches" do
+  describe "#update" do
+    it "changes status, filters keyed cards and inserts the saved draft" do
+      store = PetTracker::Store.new("03")
+      screens = PetTracker::Screens.new(store, false)
+      screen = UI::Web::Renderer.new.mount(screens.pet_list)
+      seen = [] of String
+      screen.on_patch("cards") { |event| seen << event.view_id }
+      store.dispatch("toggle", "1")
+      adopted = screen.update(screens.pet_list).events.select { |event| event.view_id == "toggle:1" }
+      adopted.size.should eq(1)
+      adopted.first.property_name.should eq("label")
+      adopted.first.old_value.should eq("Looking for a home")
+      adopted.first.new_value.should eq("Adopted")
+      seen.should contain("toggle:1")
+      store.dispatch("filter", "1")
+      filtered = screen.update(screens.pet_list).events
+      filtered.any? { |event| event.kind.removed? && event.view_id == "open:1" }.should be_true
+      filtered.any?(&.kind.moved?).should be_true
+      store.dispatch("add")
+      store.dispatch("name", "Olive")
+      store.dispatch("save")
+      saved = screen.update(screens.pet_list).events
+      saved.count { |event| event.kind.inserted? && event.view_id == "open:4" }.should eq(1)
+      screen.update(screens.pet_list).events.should be_empty
+    end
+
+    context "at the boundary" do
+      it "removes the last visible card group" do
+        store = PetTracker::Store.new("03")
+        screens = PetTracker::Screens.new(store, true)
+        screen = UI::Web::Renderer.new.mount(screens.pet_list)
+        store.dispatch("search", "No such pet")
+        screen.update(screens.pet_list).events.any? { |e| e.kind.removed? && e.view_id == "cards" }.should be_true
+      end
+    end
+
+    context "just past the boundary" do
+      it "ignores a missing pet and the first invalid filter" do
+        store = PetTracker::Store.new("03")
+        screens = PetTracker::Screens.new(store, true)
+        screen = UI::Web::Renderer.new.mount(screens.pet_list)
+        store.dispatch("toggle", "4")
+        store.dispatch("filter", "3")
+        screen.update(screens.pet_list).events.should be_empty
+      end
+    end
+  end
+end

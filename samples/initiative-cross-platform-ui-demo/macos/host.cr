@@ -15,7 +15,7 @@ require "../app"
 require "../../../src/ui/renderers/appkit_renderer"
 
 {% if flag?(:macos) %}
-  SLUG = ENV["DEMO_SLUG"]? || ARGV[0]? || "demo-sign-in"
+  SLUG       = ENV["DEMO_SLUG"]? || ARGV[0]? || "demo-sign-in"
   APPEARANCE = ENV["DEMO_APPEARANCE"]? || ENV["HIG_APPEARANCE"]? || "light"
 
   # Window helper compiled into the binary at link time (see Makefile).
@@ -56,8 +56,8 @@ require "../../../src/ui/renderers/appkit_renderer"
       focal = build_view_for(SLUG)
       renderer = UI::AppKit::Renderer.new
       renderer.design_tokens = InitiativeDemo.brand_tokens
-      native = renderer.render(focal)
-      gc_guard = native
+      screen = renderer.mount(focal)
+      gc_guard = screen
 
       screenshot_path = ENV["HIG_SCREENSHOT_PATH"]?
       if screenshot_path
@@ -68,7 +68,7 @@ require "../../../src/ui/renderers/appkit_renderer"
         # NSVisualEffectView blur degrades to a solid fill.
         title = "Cascade: #{SLUG} (#{APPEARANCE}) capture"
         window = LibWindowHelper.objc_create_capture_window(CAPTURE_WIDTH, CAPTURE_HEIGHT, APPEARANCE.to_unsafe)
-        LibWindowHelper.objc_install_content_view(window, native.handle.ptr!)
+        LibWindowHelper.objc_install_content_view(window, screen.native_view.handle.ptr!)
         LibWindowHelper.objc_run_loop_for(0.4) # settle layout
         rc = LibWindowHelper.objc_capture_view_offscreen(
           window, screenshot_path.to_unsafe, CAPTURE_WIDTH, CAPTURE_HEIGHT,
@@ -86,7 +86,7 @@ require "../../../src/ui/renderers/appkit_renderer"
       title_str = "Cascade: #{SLUG}"
       window = LibWindowHelper.hig_create_window(120.0, 120.0, WINDOW_WIDTH, WINDOW_HEIGHT, title_str.to_unsafe)
       set_content = LibObjCBridgeCascade.sel_registerName("setContentView:".to_unsafe)
-      LibObjCBridgeCascade.objc_send_void_id(window, set_content, native.handle.ptr!)
+      LibObjCBridgeCascade.objc_send_void_id(window, set_content, screen.native_view.handle.ptr!)
       LibWindowHelper.hig_run_app(window)
       gc_guard
     end

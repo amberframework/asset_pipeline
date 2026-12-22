@@ -51,23 +51,23 @@ require "../../src/ui"
     it "keeps the plain AppKit label for tracking" do
       label = UI::Label.new("STANDING BY")
       label.tracking = 1.5
-      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
+      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.full_remount(label)).should be_true
     end
 
     it "keeps the plain AppKit label for a line height" do
       label = UI::Label.new("Saved to /Users/example/Documents/report.txt")
       label.line_height = 16.0
-      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
+      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.full_remount(label)).should be_true
     end
 
     it "mounts the SwiftUI text for a label with a trailing link" do
-      native = UI::AppKit::Renderer.new.render(LabelTextCraftSpec.linked_label { })
+      native = UI::AppKit::Renderer.new.full_remount(LabelTextCraftSpec.linked_label { })
       LabelTextCraftSpec.appkit_leaf?(native).should be_false
     end
 
     it "binds the mounted link to its block" do
       tapped = 0
-      native = UI::AppKit::Renderer.new.render(LabelTextCraftSpec.linked_label { tapped += 1 })
+      native = UI::AppKit::Renderer.new.full_remount(LabelTextCraftSpec.linked_label { tapped += 1 })
       LabelTextCraftSpec.click_link(native)
       tapped.should eq(1)
     end
@@ -76,14 +76,14 @@ require "../../src/ui"
       label = UI::Label.new("Read more.")
       label.trailing_link_text = "Docs"
       label.trailing_link_url = "https://example.com"
-      UI::AppKit::Renderer.new.render(label).control_binding.should be_nil
+      UI::AppKit::Renderer.new.full_remount(label).control_binding.should be_nil
     end
 
     it "still calls the block of a link whose URL is refused" do
       tapped = 0
       label = LabelTextCraftSpec.linked_label { tapped += 1 }
       label.trailing_link_url = "javascript:alert(1)"
-      native = UI::AppKit::Renderer.new.render(label)
+      native = UI::AppKit::Renderer.new.full_remount(label)
       LabelTextCraftSpec.appkit_leaf?(native).should be_false
       LabelTextCraftSpec.click_link(native)
       tapped.should eq(1)
@@ -97,7 +97,7 @@ require "../../src/ui"
       UI::Native::Populator.populate_label("l", refused, refused_sender)
       refused_sender.strings[:setTrailingLinkText].should eq("Docs")
       refused_sender.strings.has_key?(:setTrailingLinkUrl).should be_false
-      UI::AppKit::Renderer.new.render(refused).control_binding.should be_nil
+      UI::AppKit::Renderer.new.full_remount(refused).control_binding.should be_nil
 
       accepted = UI::Label.new("Read more.")
       accepted.trailing_link_text = "Docs"
@@ -111,7 +111,7 @@ require "../../src/ui"
       label = UI::Label.new("Read more.")
       label.trailing_link_text = ""
       label.on_trailing_link_tap = -> { }
-      native = UI::AppKit::Renderer.new.render(label)
+      native = UI::AppKit::Renderer.new.full_remount(label)
       LabelTextCraftSpec.appkit_leaf?(native).should be_true
       native.control_binding.should be_nil
     end

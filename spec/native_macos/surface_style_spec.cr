@@ -27,7 +27,7 @@ require "../../src/ui"
     end
 
     def self.drawn_layer_count(view : UI::View) : Int32
-      native = UI::AppKit::Renderer.new.render(view)
+      native = UI::AppKit::Renderer.new.full_remount(view)
       layer = Bridge.objc_send(native.handle.ptr!, Bridge.sel_registerName("layer"))
       return 0 if layer.null?
       UI::Effects::LibSwiftKitSurface.apsk_surface_drawn_layer_count(layer)
@@ -96,10 +96,10 @@ require "../../src/ui"
     end
 
     it "draws a label's surface on a backing view that holds the label, under the label's text" do
-      plain = UI::AppKit::Renderer.new.render(UI::Label.new("Saved"))
+      plain = UI::AppKit::Renderer.new.full_remount(UI::Label.new("Saved"))
       LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(plain.handle.ptr!).should eq(1)
 
-      filled = UI::AppKit::Renderer.new.render(SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel))
+      filled = UI::AppKit::Renderer.new.full_remount(SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel))
       # The handle is the backing view, not the text field that draws the text.
       LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(filled.handle.ptr!).should eq(0)
       UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(filled.handle.ptr!).should eq(1)
@@ -121,7 +121,7 @@ require "../../src/ui"
     it "draws a picker's surface on a backing view that holds the picker" do
       picker = UI::Picker.new(["Blue", "Brass"], 0)
       picker.background_fill_color = UI::ColorRole::SurfacePanel
-      native = UI::AppKit::Renderer.new.render(picker)
+      native = UI::AppKit::Renderer.new.full_remount(picker)
       UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(native.handle.ptr!).should eq(1)
       SurfaceStyleSpec.drawn_layer_count(native).should eq(1)
     end
@@ -156,7 +156,7 @@ require "../../src/ui"
     end
 
     it "draws a ZStack's fill and drop shadow on its overlay stack, with no backing view" do
-      native = UI::AppKit::Renderer.new.render(SurfaceStyleSpec.overlay(UI::ColorRole::SurfacePanel))
+      native = UI::AppKit::Renderer.new.full_remount(SurfaceStyleSpec.overlay(UI::ColorRole::SurfacePanel))
       SurfaceStyleSpec.class_name(native).should eq("APSKOverlayStackView")
       SurfaceStyleSpec.drawn_layer_count(native).should eq(2)
     end

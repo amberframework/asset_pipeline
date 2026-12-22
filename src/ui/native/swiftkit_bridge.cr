@@ -45,6 +45,10 @@
     fun apsk_install_native_theme(payload : UInt8*) : Bool
     fun apsk_ensure_native_theme(payload : UInt8*) : Bool
     fun apsk_apply_canvas(root : Void*) : Void
+    fun apsk_patch_reduced : Bool
+    fun apsk_patch_frame(root : Void*, view : Void*, bounds : Float64*) : Bool
+    fun apsk_patch_transition(root : Void*, view : Void*, kind : UInt8, bounds : Float64*, seconds : Float64,
+                              reduced : Bool, token : UInt64, finish : UInt64 -> Void) : Void
     fun apsk_brand_patch(view : Void*, previous : UInt8*, properties : UInt8*) : Bool
     fun apsk_brand_arrange(view : Void*, properties : UInt8*, children : Void**, count : UInt32) : Bool
     fun apsk_brand_control(properties : UInt8*, children : Void**, count : UInt32, token : UInt64, secondary : UInt64) : Void*

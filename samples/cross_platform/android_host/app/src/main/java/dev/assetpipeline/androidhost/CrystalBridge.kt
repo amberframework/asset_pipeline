@@ -58,5 +58,6 @@ object CrystalBridge {
     @JvmStatic
     private external fun dispatchIntCallbackNative(callbackId: Long, value: Int)
 
-    external fun renderStudy(context: Context, slug: String): View?
+    external fun renderStudy(context: Context, key: Long, slug: String): View?
+    external fun releaseStudy(context: Context, key: Long)
 }

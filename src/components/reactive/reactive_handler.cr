@@ -70,7 +70,7 @@ module Components
         @[JSON::Field(emit_null: true)]
         getter state : JSON::Any?
 
-        def initialize(@component_id : String, @html : String, @state : JSON::Any?)
+        def initialize(@component_id : String, @html : String, @state : JSON::Any?, @events : Array(UI::PatchEvent)?)
         end
       end
 
@@ -309,7 +309,7 @@ module Components
         incoming.validate_action!
         if component = get_component(incoming.component_id)
           result = execute_component_action_http(component, incoming.method, incoming.event)
-          response.print(ActionReply.new(incoming.component_id, result[:html], result[:state]).to_json)
+          response.print(result.to_json)
         else
           response.status = HTTP::Status::NOT_FOUND
           response.print(ActionFailure.new("Component not found").to_json)
@@ -344,9 +344,9 @@ module Components
 
         # Send update if component changed
         if component.is_a?(StatefulComponent) && component.changed?
-          reply = SocketReply.new("update", component_id: component.component_id,
-            html: component.render.to_s, state: component.state_to_json)
-          session.socket.send(reply.to_json)
+          html = component.render.to_s
+          events = component.patch_events if component.responds_to?(:patch_events)
+          session.send_message(ViewUpdate.new(component.component_id, html, component.state_to_json, events))
 
           component.reset_changed
         end
@@ -358,7 +358,13 @@ module Components
         component : Component,
         method : String,
         event_data : JSON::Any?,
-      ) : NamedTuple(html: String, state: JSON::Any?)
+      ) : ActionReply
+        # Keep automatic state setters from consuming the patch in a
+        # broadcast before this request can include it in its own reply.
+        if component.responds_to?(:auto_update=)
+          automatic = component.auto_update
+          component.auto_update = false
+        end
         unless ActionRegistry.execute(component, method, event_data)
           if event_data
             if method == "receive_message"
@@ -375,9 +381,15 @@ module Components
           component.reset_changed
         end
 
-        {html: component.render.to_s, state: state}
+        html = component.render.to_s
+        events = component.patch_events if component.responds_to?(:patch_events)
+        ActionReply.new(component.component_id, html, state, events)
       rescue ex
         raise ActionError.new(ex.message, cause: ex)
+      ensure
+        if component.responds_to?(:auto_update=) && !automatic.nil?
+          component.auto_update = automatic
+        end
       end
 
       private def dispatch_action(component : Component, method : String, event_data : JSON::Any) : Bool
@@ -444,17 +456,12 @@ module Components
         end
       end
 
-      def self.broadcast_update(component_id : String, html : String, state : JSON::Any? = nil) : Nil
+      # Broadcasts a render and its optional patch batch to subscribers only.
+      def self.broadcast_update(component_id : String, html : String, state : JSON::Any? = nil, events : Array(UI::PatchEvent)? = nil) : Nil
+        update = ViewUpdate.new(component_id, html, state, events)
         @@sessions_mutex.synchronize do
           @@sessions.each_value do |session|
-            if session.has_component?(component_id)
-              session.send_message({
-                type:        "update",
-                componentId: component_id,
-                html:        html,
-                state:       state,
-              })
-            end
+            session.send_message(update) if session.has_component?(component_id)
           end
         end
       end

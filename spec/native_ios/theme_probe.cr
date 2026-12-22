@@ -28,7 +28,7 @@
       root << UI::Divider.new
       root << UI::Toggle.new("Notify crew", true)
       root << UI::Button.new("Book the job", style: UI::ButtonStyle::Prominent)
-      native = renderer.render(root)
+      native = renderer.full_remount(root)
       @@mounted = native
       native.handle.ptr!
     end

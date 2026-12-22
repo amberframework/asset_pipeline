@@ -89,7 +89,7 @@ require "../../../src/asset_pipeline/action_dispatcher"
     def dispatch_action(name : Symbol, context : UI::ScreenContext::Native) : UI::ActionResult
       case name
       when :submit then submit(context)
-      else raise UI::Controller::UnknownActionError.new("SignInController has no :#{name}")
+      else              raise UI::Controller::UnknownActionError.new("SignInController has no :#{name}")
       end
     end
 
@@ -104,7 +104,7 @@ require "../../../src/asset_pipeline/action_dispatcher"
     def dispatch_action(name : Symbol, context : UI::ScreenContext::Native) : UI::ActionResult
       case name
       when :back then pop_navigation
-      else raise UI::Controller::UnknownActionError.new("TodosController has no :#{name}")
+      else            raise UI::Controller::UnknownActionError.new("TodosController has no :#{name}")
       end
     end
   end
@@ -145,7 +145,7 @@ require "../../../src/asset_pipeline/action_dispatcher"
     MIN_HEIGHT    = 260.0
 
     @@dispatcher : UI::ActionDispatcher? = nil
-    @@renderer : UI::AppKit::Renderer? = nil
+    @@routes : UI::MountedScreen::Routes? = nil
     @@window_ptr : Void* = Pointer(Void).null
     @@set_content_sel : Void* = Pointer(Void).null
     @@active_native : UI::NativeView? = nil
@@ -168,7 +168,7 @@ require "../../../src/asset_pipeline/action_dispatcher"
     end
 
     def self.rebuild_for(route : UI::NavigationCoordinator::Route) : Nil
-      renderer = @@renderer.not_nil!
+      routes = @@routes || raise "No mounted routes"
       d = @@dispatcher.not_nil!
 
       registration = SpikeApp.registration_for(route.id)
@@ -191,7 +191,8 @@ require "../../../src/asset_pipeline/action_dispatcher"
       )
 
       view = screen.build(ctx)
-      native = renderer.render(view)
+      native = routes.show(route.id.to_s, view).native_view
+      return if native.same?(@@active_native)
       @@active_native = native
       if @@is_capture_path
         # Capture window is a void** pair returned by
@@ -229,7 +230,7 @@ require "../../../src/asset_pipeline/action_dispatcher"
       dispatcher.mount_screen(coord.current)
 
       @@dispatcher = dispatcher
-      @@renderer = renderer
+      @@routes = UI::MountedScreen::Routes.new(renderer)
 
       screenshot_path = ENV["PHASE8B_SCREENSHOT_PATH"]?
       appearance = ENV["PHASE8B_APPEARANCE"]? || "light"

@@ -12,7 +12,7 @@ require "./support/objc_rect_message"
     record Sizes, viewport_width : Float64, viewport_height : Float64, content_width : Float64, content_height : Float64
 
     def self.sizes(view : UI::View) : Sizes
-      native = UI::AppKit::Renderer.new.render(view)
+      native = UI::AppKit::Renderer.new.full_remount(view)
       sel = ->(name : String) { UI::AppKit::LibObjCBridge.sel_registerName(name) }
       scroll_view = native.handle.ptr!
       UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("layoutSubtreeIfNeeded"))

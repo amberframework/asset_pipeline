@@ -2,6 +2,7 @@
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
 require "./effect"
+require "./patch_event"
 require "./layout"
 require "./design_tokens/corner_shape"
 
@@ -551,6 +552,11 @@ module UI
 
     # Applies the selected role and returns this view for composition.
     def styled(@presentation : Presentation) : self
+      case presentation
+      when .navigation? then @id ||= "navigation"
+      when .sidebar?    then @id ||= "sidebar"
+      when .toolbar?    then @id ||= "toolbar"
+      end
       self
     end
 
@@ -1031,6 +1037,46 @@ module UI
     def container_query(name : String) : self
       @container_query_name = name
       self
+    end
+
+    # Returns true when any public display input differs from *previous*,
+    # without allocating change records or stringified values.
+    def has_patch_changes?(previous : View) : Bool
+      {% begin %}
+        prior = previous.as?({{@type}})
+        return false unless prior
+        {% for key in %w(text label value is_on selected_index title disabled badge error_message url source image_source placeholder message segments presentation hidden background foreground_color corner_radius text_color background_fill_color accessibility_label accessibility_hint accessibility_traits spacing_step spacing alignment style glyph emphasis icon symbol folded is_presented shows_sidebar shows_navigation_bar) %}
+          {% if @type.instance_vars.map(&.name.stringify).includes?(key) %}
+            return true if @{{key.id}} != prior.@{{key.id}}
+          {% end %}
+        {% end %}
+        false
+      {% end %}
+    end
+
+    # Compares public display inputs only. Never send callbacks, private
+    # runtime state, form tokens or password values over the wire.
+    def patch_changes(previous : View) : Array(PatchEvent::Change)?
+      {% begin %}
+        prior = previous.as?({{@type}})
+        return unless prior
+        changes = nil
+        {% for key in %w(text label value is_on selected_index title disabled badge error_message url source image_source placeholder message segments presentation hidden background foreground_color corner_radius text_color background_fill_color accessibility_label accessibility_hint accessibility_traits spacing_step spacing alignment style glyph emphasis icon symbol folded is_presented shows_sidebar shows_navigation_bar) %}
+          {% if @type.instance_vars.map(&.name.stringify).includes?(key) %}
+            if @{{key.id}} != prior.@{{key.id}}
+              {% if key == "text" && @type == UI::SecureField %}
+                change = PatchEvent::Change.new("text", nil, nil)
+              {% elsif key == "text" && @type == UI::TextField %}
+                change = PatchEvent::Change.new("text", prior.secure_entry ? nil : prior.text, secure_entry ? nil : text)
+              {% else %}
+                change = PatchEvent::Change.new({{key}}, prior.@{{key.id}}.try(&.to_s), @{{key.id}}.try(&.to_s))
+              {% end %}
+              (changes ||= [] of PatchEvent::Change) << change
+            end
+          {% end %}
+        {% end %}
+        changes
+      {% end %}
     end
 
     # Whether *other* would render the same native view as this view: the same

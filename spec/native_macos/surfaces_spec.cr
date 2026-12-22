@@ -76,21 +76,21 @@ require "../../src/ui"
   describe "surfaces on AppKit" do
     describe "UI::Effects::FrostedMaterial" do
       it "puts a system material view behind the panel's content" do
-        native = UI::AppKit::Renderer.new.render(SurfacesSpec.panel.with_effect(UI::Effects::FrostedMaterial.new))
+        native = UI::AppKit::Renderer.new.full_remount(SurfacesSpec.panel.with_effect(UI::Effects::FrostedMaterial.new))
         SurfacesSpec.attached?(native, "frosted-material").should be_true
         SurfacesSpec.bottom_subview_class(native).should match(/NSGlassEffectView|NSVisualEffectView|APSKFrostedMaterialEffectView/)
       end
 
       it "draws the frosted material, not Liquid Glass, when asked for Frosted" do
         effect = UI::Effects::FrostedMaterial.new(thickness: :thin, native_material: :frosted)
-        native = UI::AppKit::Renderer.new.render(SurfacesSpec.panel.with_effect(effect))
+        native = UI::AppKit::Renderer.new.full_remount(SurfacesSpec.panel.with_effect(effect))
         SurfacesSpec.bottom_subview_class(native).should contain("APSKFrostedMaterialEffectView")
       end
     end
 
     describe "UI::CornerShape" do
       it "rounds a view with the continuous (squircle) curve by default" do
-        native = UI::AppKit::Renderer.new.render(SurfacesSpec.panel(12.0))
+        native = UI::AppKit::Renderer.new.full_remount(SurfacesSpec.panel(12.0))
         SurfacesSpec.corner_curve(native).should eq("continuous")
         SurfacesSpec::Surfaces.apsk_corner_shape.should eq(UI::CornerShape::Squircle.value)
       end
@@ -98,15 +98,15 @@ require "../../src/ui"
       it "keeps a quarter-circle corner on a view that asks for Round" do
         panel = SurfacesSpec.panel(12.0)
         panel.corner_shape = UI::CornerShape::Round
-        SurfacesSpec.corner_curve(UI::AppKit::Renderer.new.render(panel)).should eq("circular")
+        SurfacesSpec.corner_curve(UI::AppKit::Renderer.new.full_remount(panel)).should eq("circular")
       end
 
       it "follows a brand that sets Round app-wide, for layers and the SwiftUI facades" do
         renderer = UI::AppKit::Renderer.new
         renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(RoundCornerSpecBrand.new)
-        SurfacesSpec.corner_curve(renderer.render(SurfacesSpec.panel(12.0))).should eq("circular")
+        SurfacesSpec.corner_curve(renderer.full_remount(SurfacesSpec.panel(12.0))).should eq("circular")
         SurfacesSpec::Surfaces.apsk_corner_shape.should eq(UI::CornerShape::Round.value)
-        UI::AppKit::Renderer.new.render(SurfacesSpec.panel(12.0))
+        UI::AppKit::Renderer.new.full_remount(SurfacesSpec.panel(12.0))
         SurfacesSpec::Surfaces.apsk_corner_shape.should eq(UI::CornerShape::Squircle.value)
       end
     end
@@ -117,7 +117,7 @@ require "../../src/ui"
         canvas.minimum_width = 200.0
         canvas.minimum_height = 120.0
         canvas.with_effect(UI::Effects::BackgroundPattern.new(:dots))
-        native = UI::AppKit::Renderer.new.render(canvas)
+        native = UI::AppKit::Renderer.new.full_remount(canvas)
         SurfacesSpec.attached?(native, "background-pattern").should be_true
         sublayers = SurfacesSpec::Bridge.objc_send(SurfacesSpec.layer_of(native), SurfacesSpec.sel("sublayers"))
         # The first sublayer is the clip; the pattern layer sits inside it.
@@ -134,7 +134,7 @@ require "../../src/ui"
         UI::Native::AvatarPhoto.clear_crops
         detections_before = SurfacesSpec::Surfaces.apsk_avatar_detection_count
         refused_before = SurfacesSpec::Surfaces.apsk_avatar_refused_on_main_count
-        native = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 64.0, initials: "MR"))
+        native = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 64.0, initials: "MR"))
         SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(native.handle.ptr!) == 1 }.should be_true
         SurfacesSpec::Surfaces.apsk_avatar_detection_count.should eq(detections_before + 1)
         SurfacesSpec::Surfaces.apsk_avatar_refused_on_main_count.should eq(refused_before)
@@ -147,20 +147,20 @@ require "../../src/ui"
 
       it "detects once per photo: a second avatar reuses the crop" do
         UI::Native::AvatarPhoto.clear_crops
-        first = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
+        first = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
         SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(first.handle.ptr!) == 1 }.should be_true
         detections_after_first = SurfacesSpec::Surfaces.apsk_avatar_detection_count
-        second = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
+        second = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
         SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(second.handle.ptr!) == 1 }.should be_true
         SurfacesSpec::Surfaces.apsk_avatar_detection_count.should eq(detections_after_first)
       end
 
       it "keeps a center avatar of the same photo from hiding the face from a face-aware one" do
         UI::Native::AvatarPhoto.clear_crops
-        centered = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0, crop_mode: :center))
+        centered = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0, crop_mode: :center))
         SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(centered.handle.ptr!) == 1 }.should be_true
         UI::Native::AvatarPhoto.cached_crop(SurfacesSpec::PORTRAIT).should be_nil
-        face_aware = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
+        face_aware = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
         SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(face_aware.handle.ptr!) == 1 }.should be_true
         (UI::Native::AvatarPhoto.cached_crop(SurfacesSpec::PORTRAIT) || fail "no crop was kept").from_face?.should be_true
       end
@@ -176,7 +176,7 @@ require "../../src/ui"
       end
 
       it "keeps the initials when there is no photo" do
-        native = UI::AppKit::Renderer.new.render(UI::Avatar.new(initials: "AL"))
+        native = UI::AppKit::Renderer.new.full_remount(UI::Avatar.new(initials: "AL"))
         SurfacesSpec::Surfaces.apsk_avatar_shows_photo(native.handle.ptr!).should eq(0)
       end
     end

@@ -2,6 +2,7 @@
 # to the Components::Elements system; accepts a per-request RenderContext.
 
 require "../platform_visitor"
+require "../patch_diff"
 require "../../components"
 require "../design_tokens"
 require "../design_tokens/generators/web_generator"
@@ -10,6 +11,30 @@ require "html"
 
 module UI
   module Web
+    # Holds the last successfully rendered web tree and its reactive markup.
+    class MountedScreen
+      include PatchSource
+      getter html : String
+      getter view : View
+
+      # :nodoc:
+      def initialize(@renderer : Renderer, @view : View, @context : RenderContext)
+        @html = @renderer.render_mounted(@view, @context)
+      end
+
+      # Renders the new tree and dispatches each change exactly once.
+      def update(view : View) : PatchSummary
+        events = PatchDiff.new(@view, view).events
+        @html = @renderer.render_mounted(view, @context)
+        @view = view
+        events.each { |event| dispatch_patch(event) }
+        PatchSummary.new(events)
+      end
+    end
+
+    # Returns the changes sent to the browser with a reactive update.
+    record PatchSummary, events : Array(PatchEvent)
+
     # Renders a UI view tree to HTML using the Components::Elements system.
     #
     # The renderer walks the view tree via the visitor pattern and produces
@@ -152,6 +177,9 @@ module UI
       end
 
       # Returns the rendered HTML string for the view tree.
+      # Patch keys are local to siblings. HTML ids must be unique in the document.
+      @rendered_ids = Set(String).new
+
       def output : String
         @root.try(&.render) || ""
       end
@@ -166,10 +194,38 @@ module UI
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
         @generated_id_count = 0
+        @rendered_ids.clear
         view.accept(self)
         output
       ensure
         @render_context = UI::RenderContext.empty
+      end
+
+      # Mounts one reactive web tree. Static documents can still use `render`.
+      def mount(view : View, *, render_context : RenderContext = RenderContext.empty) : MountedScreen
+        MountedScreen.new(self, view, render_context)
+      end
+
+      @patch_paths : Hash(UInt64, String)?
+
+      # Renders path attributes for a live component in this request context.
+      def render_mounted(view : View, context : RenderContext) : String
+        paths = {} of UInt64 => String
+        index_paths(view, paths, [] of UInt32)
+        @patch_paths = paths
+        render(view, render_context: context)
+      ensure
+        @patch_paths = nil
+      end
+
+      private def index_paths(view : View, paths : Hash(UInt64, String), path : Array(UInt32)) : Nil
+        raise ArgumentError.new("Patch depth exceeds 255") if path.size > UInt8::MAX
+        paths[view.object_id] = path.join('/')
+        PatchDiff.children(view).each_with_index do |child, index|
+          path << index.to_u32
+          index_paths(child, paths, path)
+          path.pop
+        end
       end
 
       # Render `view` wrapped in a full HTML5 document. Always emits the
@@ -2710,8 +2766,12 @@ module UI
           end
         end
 
+        if (paths = @patch_paths) && (path = paths[view.object_id]?)
+          el.set_attribute("data-ap-patch-path", path)
+        end
+
         # View ID -> HTML id
-        if id = view.id
+        if (id = view.id) && @rendered_ids.add?(id)
           el.set_attribute("id", id)
         end
 
@@ -3885,3 +3945,5 @@ require "./web/surfaces"
 require "./web/floating_label_field"
 
 require "./web/component_roles"
+
+require "../web/reactive_view"

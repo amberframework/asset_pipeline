@@ -8,6 +8,61 @@ private def with_amber_renderer(&) : Nil
 end
 
 describe "UI::Native::AppleControlInputs" do
+  describe ".new" do
+    it "keeps the projected children in display order" do
+      children = [UI::Label.new("A"), UI::Label.new("B"), UI::Label.new("C")] of UI::View
+      children[1].hidden = true
+      inputs = UI::Native::AppleControlInputs.new("{}", children)
+      inputs.list_of_children.should eq([children.first, children.last])
+      inputs.native_index(2_u32).should eq(1_u32)
+      children.size.should eq(3)
+    end
+
+    context "at the boundary" do
+      it "keeps the only child" do
+        child = UI::Label.new("First")
+        inputs = UI::Native::AppleControlInputs.new("{}", [child] of UI::View)
+        inputs.list_of_children.should eq([child])
+        inputs.native_index(0_u32).should eq(0_u32)
+      end
+    end
+
+    context "just past the boundary" do
+      it "drops the last child when hidden" do
+        hidden = UI::Label.new("Hidden").tap(&.hidden=(true))
+        inputs = UI::Native::AppleControlInputs.new("{}", [hidden] of UI::View)
+        inputs.list_of_children.should be_empty
+        inputs.native_index(0_u32).should be_nil
+      end
+    end
+  end
+
+  describe "#native_index" do
+    it "translates logical positions past a hidden sibling" do
+      hidden = UI::Label.new("Hidden").tap(&.hidden=(true))
+      visible = UI::Label.new("Visible")
+      inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new << hidden << visible)
+      inputs.native_index(0_u32).should be_nil
+      inputs.native_index(1_u32).should eq(0_u32)
+      inputs.list_of_children.should eq([visible])
+    end
+
+    context "at the boundary" do
+      it "maps the last visible slot directly" do
+        inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new << UI::Label.new("A"))
+        inputs.native_index(0_u32).should eq(0_u32)
+      end
+    end
+
+    context "just past the boundary" do
+      it "skips missing slots and out-of-range paths" do
+        inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new)
+        inputs.native_index(0_u32).should be_nil
+        inputs.native_index(UInt32::MAX).should be_nil
+      end
+    end
+  end
+
   describe ".describe" do
     it "omits absent options and preserves empty and populated badges" do
       button = UI::Button.new("Pets")
@@ -278,7 +333,7 @@ describe "UI::Native::AppleControls" do
         form << UI::IconButton.new("add") { }
         form << UI::Skeleton.new
         sheet = UI::Card.new(form, folded: true).identified("form", "Test") { }
-        native = renderer.render(sheet)
+        native = renderer.full_remount(sheet)
         native.handle.label.should eq("UI::Card")
         native.children.first.children.size.should eq(form.children.size)
         UI::CallbackRegistry.size.should eq(before + 11)
@@ -293,7 +348,7 @@ describe "UI::Native::AppleControls" do
     context "at the boundary" do
       it "renders one visible child without requiring an action" do
         with_amber_renderer do |renderer|
-          native = renderer.render(UI::VStack.new << UI::Label.new("Only child"))
+          native = renderer.full_remount(UI::VStack.new << UI::Label.new("Only child"))
           native.children.map(&.handle.label).should eq(["UI::Label"])
           native.teardown!
         end
@@ -306,7 +361,7 @@ describe "UI::Native::AppleControls" do
           before = UI::CallbackRegistry.size
           button = UI::Button.new("Hidden") { }
           button.hidden = true
-          native = renderer.render(UI::HStack.new << button)
+          native = renderer.full_remount(UI::HStack.new << button)
           native.children.should be_empty
           UI::CallbackRegistry.size.should_not be > before
           native.teardown!
@@ -555,6 +610,61 @@ describe UI::MountedScreen do
           screen.native_view.children.first(2).should eq(original)
           screen.teardown!
           original.all?(&.torn_down?).should be_true
+        end
+      end
+    end
+  end
+end
+
+describe UI::MountedScreen do
+  describe "#update" do
+    it "dispatches branded grid changes using flat cell paths before deferred retirement" do
+      with_amber_renderer do |renderer|
+        grid = UI::Grid.new.identified("cards")
+        grid.add_row([UI::Label.new("A").identified("a"), UI::Label.new("B").identified("b")] of UI::View)
+        screen = renderer.mount(grid)
+        removed, kept = screen.native_view.children
+        calls = [] of String
+        screen.on_patch("a") do |event|
+          removed.torn_down?.should be_false
+          event.stop_propagation
+        end
+        screen.on_patch("cards") { |event| calls << event.view_id }
+        next_grid = UI::Grid.new.identified("cards")
+        next_grid.add_row([UI::Label.new("New").identified("b"), UI::Label.new("C").identified("c")] of UI::View)
+        summary = screen.update(next_grid)
+        summary.events.map(&.kind).should eq([UI::PatchEvent::Kind::Removed, UI::PatchEvent::Kind::Moved, UI::PatchEvent::Kind::PropertyChanged, UI::PatchEvent::Kind::Inserted])
+        calls.should eq(%w(b b c))
+        screen.native_view.children.first.should be(kept)
+        removed.torn_down?.should be_false
+        UI::MainQueue.drain
+        removed.torn_down?.should be_true
+        screen.teardown!
+      end
+    end
+
+    context "at the boundary" do
+      it "emits one insertion when a prepared slot is adopted" do
+        with_amber_renderer do |renderer|
+          screen = renderer.mount(UI::VStack.new)
+          screen.prepare_child(UI::Label.new("New").identified("card"))
+          patch = screen.update(UI::VStack.new << UI::Label.new("New").identified("card"))
+          patch.events.map(&.view_id).should eq(["card"])
+          patch.mounted_view_count.should eq(0)
+          screen.teardown!
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "keeps the old tree and emits nothing on invalid selection" do
+        with_amber_renderer do |renderer|
+          screen = renderer.mount(UI::SegmentedControl.new)
+          calls = [] of String
+          screen.on_patch { |event| calls << event.view_id }
+          expect_raises(OverflowError, "Arithmetic overflow") { screen.update(UI::SegmentedControl.new(["a"], -1)) }
+          calls.should be_empty
+          screen.teardown!
         end
       end
     end

@@ -18,7 +18,7 @@ require "../../src/ui"
       renderer = UI::AppKit::Renderer.new
       title = UI::Label.new("Pet Tracker")
       title.display_font?.should be_false
-      renderer.render(title)
+      renderer.full_remount(title)
       LibSwiftKitBridge.apsk_rating_tint.null?.should be_true
       title.display_font = true
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
@@ -35,12 +35,12 @@ require "../../src/ui"
       root << UI::SegmentedControl.new(["Dog", "Cat", "Rabbit"], 1)
       root << UI::Button.new("Book", style: UI::ButtonStyle::Prominent)
       root << UI::LinkButton.new("Help", "https://amberframework.org")
-      native = renderer.render(root)
+      native = renderer.full_remount(root)
       native.children.size.should eq(root.children.size)
       LibSwiftKitBridge.apsk_rating_tint.null?.should be_false
       LibSwiftKitBridge.apsk_install_native_theme("{}".to_unsafe).should be_false
       renderer.design_tokens = UI::DesignTokens::Tokens.default
-      renderer.render(title)
+      renderer.full_remount(title)
       LibSwiftKitBridge.apsk_rating_tint.null?.should be_true
     end
   end

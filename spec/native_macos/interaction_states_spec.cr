@@ -84,7 +84,7 @@ require "../../src/ui"
     end
 
     def self.render(view : UI::View) : UI::NativeView
-      UI::AppKit::Renderer.new.render(view)
+      UI::AppKit::Renderer.new.full_remount(view)
     end
   end
 

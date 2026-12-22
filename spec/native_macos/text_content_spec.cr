@@ -12,7 +12,7 @@ require "../../src/ui"
     alias TextContent = UI::Native::LibSwiftKitTextContent
 
     def self.declared_kind(view : UI::View) : Int32
-      native = UI::AppKit::Renderer.new.render(view)
+      native = UI::AppKit::Renderer.new.full_remount(view)
       TextContent.apsk_text_content_kind(native.handle.ptr!)
     end
 
@@ -66,7 +66,7 @@ require "../../src/ui"
       [false, true].each do |secure|
         field = UI::TextField.new("Email")
         field.secure_entry = secure
-        native = UI::AppKit::Renderer.new.render(field)
+        native = UI::AppKit::Renderer.new.full_remount(field)
         LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!).should eq(1)
         native.handle.label.should eq(secure ? "NSSecureTextField" : "NSTextField")
       end
@@ -80,7 +80,7 @@ require "../../src/ui"
       shadowed = UI::TextField.new("Email")
       shadowed.shadow_radius = 3.0
       [padded, bordered, shadowed].each do |field|
-        native = UI::AppKit::Renderer.new.render(field)
+        native = UI::AppKit::Renderer.new.full_remount(field)
         LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!).should eq(0)
         native.handle.label.should eq("NSHostingView[TextField]")
       end

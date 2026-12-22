@@ -66,7 +66,7 @@ module OverlaysSceneCapture
     renderer.renders_for_a_live_window = true
     {"light" => 0, "dark" => 1}.each do |theme, dark|
       LibOverlaysCapture.capture_set_appearance(dark)
-      native = renderer.render(UI::ValidationScenes::OverlaysScene.new.build)
+      native = renderer.full_remount(UI::ValidationScenes::OverlaysScene.new.build)
       LibOverlaysCapture.capture_set_content(native.handle.ptr!)
       LibOverlaysCapture.capture_pump(0.8)
       capture_each_item(out_dir, theme)

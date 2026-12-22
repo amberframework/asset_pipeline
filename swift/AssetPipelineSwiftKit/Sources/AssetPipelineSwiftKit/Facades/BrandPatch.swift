@@ -140,7 +140,8 @@ extension ComponentOptions {
             guard let toggle = firstControl(BrandSwitch.self) else { return false }
             if let checked = options.checked, toggle.active != checked {
                 toggle.active = checked
-                toggle.update(true)
+                // The dispatched patch event owns the transition and its cancellation.
+                toggle.update(false)
             }
         case "Stepper", "SegmentedControl":
             guard let apply = (self as? BrandSurface)?.applyOptions else { return false }
@@ -195,4 +196,44 @@ func apsk_brand_arrange(_ ptr: UnsafeMutableRawPointer, _ data: UnsafePointer<CC
         BrandLayout.applyGroupRules(spec, stack, items)
     }
     return true
+}
+
+@MainActor @_cdecl("apsk_patch_reduced")
+func apsk_patch_reduced() -> Bool { ComponentStyle.reduced }
+
+// Capture geometry before arrangement. A detached or offscreen row has
+// nothing visible to animate and can retire on the next main queue turn.
+@MainActor @_cdecl("apsk_patch_frame")
+func apsk_patch_frame(_ rootPtr: UnsafeMutableRawPointer, _ ptr: UnsafeMutableRawPointer,
+                      _ output: UnsafeMutablePointer<Double>) -> Bool {
+    let root = Unmanaged<APSKPlatformView>.fromOpaque(rootPtr).takeUnretainedValue()
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(ptr).takeUnretainedValue()
+    guard view.window != nil, view.isDescendant(of: root), !view.bounds.isEmpty else { return false }
+    let rect = view.convert(view.bounds, to: root)
+    output[0] = rect.minX
+    output[1] = rect.minY
+    output[2] = rect.width
+    output[3] = rect.height
+    return true
+}
+
+@MainActor @_cdecl("apsk_patch_transition")
+func apsk_patch_transition(_ rootPtr: UnsafeMutableRawPointer, _ ptr: UnsafeMutableRawPointer,
+                           _ raw: UInt8, _ frame: UnsafePointer<Double>, _ seconds: Double,
+                           _ reduced: Bool, _ token: UInt64, _ finish: @convention(c) (UInt64) -> Void) {
+    guard let motion = PatchMotion(rawValue: raw) else { if token != 0 { finish(token) }; return }
+    let root = Unmanaged<APSKPlatformView>.fromOpaque(rootPtr).takeUnretainedValue()
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(ptr).takeUnretainedValue()
+    let previous = CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3])
+    if motion == .moved && !reduced {
+        // Flush pending constraints once, after all edits to this tree.
+        #if os(macOS)
+            root.layoutSubtreeIfNeeded()
+        #else
+            root.layoutIfNeeded()
+        #endif
+    }
+    motion.animate(view, in: root, from: previous, seconds: seconds, reduced: reduced) {
+        if token != 0 { finish(token) }
+    }
 }

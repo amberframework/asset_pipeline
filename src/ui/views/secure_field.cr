@@ -26,9 +26,11 @@ module UI
     property on_change : Proc(String, Nil)? = nil
 
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "")
+      @id = @name.presence
     end
 
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "", &block : String -> Nil)
+      @id = @name.presence
       @on_change = block
     end
 

@@ -54,14 +54,14 @@ require "../../src/ui"
 
   describe "the expressive slider on AppKit" do
     it "mounts the layer-drawn slider for the expressive style and keeps SwiftUI's by default" do
-      native = UI::AppKit::Renderer.new.render(ExpressiveSliderSpec.expressive(60.0) { })
+      native = UI::AppKit::Renderer.new.full_remount(ExpressiveSliderSpec.expressive(60.0) { })
       ExpressiveSliderSpec.class_name(native).should contain("APSKExpressiveSliderView")
-      plain = UI::AppKit::Renderer.new.render(UI::Slider.new(0.0, 100.0, 60.0))
+      plain = UI::AppKit::Renderer.new.full_remount(UI::Slider.new(0.0, 100.0, 60.0))
       ExpressiveSliderSpec.class_name(plain).should_not contain("APSKExpressiveSliderView")
     end
 
     it "reads the resting handle back: 4 points wide, at the value" do
-      native = UI::AppKit::Renderer.new.render(ExpressiveSliderSpec.expressive(60.0) { })
+      native = UI::AppKit::Renderer.new.full_remount(ExpressiveSliderSpec.expressive(60.0) { })
       view = native.handle.ptr!
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_handle_width(view).should eq(4.0)
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_value(view).should eq(60.0)
@@ -72,7 +72,7 @@ require "../../src/ui"
 
     it "reports a committed release to on_change once" do
       list_of_values = [] of Float64
-      native = UI::AppKit::Renderer.new.render(ExpressiveSliderSpec.expressive(60.0) { |value| list_of_values << value })
+      native = UI::AppKit::Renderer.new.full_remount(ExpressiveSliderSpec.expressive(60.0) { |value| list_of_values << value })
       view = native.handle.ptr!
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(view, 25.0).should eq(1)
       list_of_values.should eq([25.0])
@@ -84,7 +84,7 @@ require "../../src/ui"
     it "snaps a committed value onto the slider's step" do
       slider = ExpressiveSliderSpec.expressive(60.0) { }
       slider.step = 10.0
-      native = UI::AppKit::Renderer.new.render(slider)
+      native = UI::AppKit::Renderer.new.full_remount(slider)
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(native.handle.ptr!, 33.0).should eq(1)
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_value(native.handle.ptr!).should eq(30.0)
     end
@@ -93,7 +93,7 @@ require "../../src/ui"
       slider = UI::Slider.new(0.0, 100.0, 60.0,
         action_builder: Proc(Float64, UI::Action).new { |_level| UI::ReportActionBuildFailure.new("Could not save") })
       slider.style = UI::SliderStyle::Expressive
-      native = UI::AppKit::Renderer.new.render(slider)
+      native = UI::AppKit::Renderer.new.full_remount(slider)
       state = native.handle.state_handle
       state.should_not be_nil
       # 0 is idle; -1 would mean the state carries no action phase.
@@ -103,7 +103,7 @@ require "../../src/ui"
     it "runs a failing action once and springs the native slider back to the old value in the error phase" do
       gate = Channel(Nil).new
       slider = ExpressiveSliderSpec.failing_slider(gate)
-      native = UI::AppKit::Renderer.new.render(slider)
+      native = UI::AppKit::Renderer.new.full_remount(slider)
       view = native.handle.ptr!
       state = native.handle.state_handle
       state.should_not be_nil
@@ -164,7 +164,7 @@ require "../../src/ui"
     end
 
     it "answers another kind of view with the wrong-view status" do
-      native = UI::AppKit::Renderer.new.render(UI::Label.new("Volume"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Label.new("Volume"))
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(native.handle.ptr!, 10.0).should eq(0)
       ExpressiveSliderSpec::Slider.apsk_expressive_slider_handle_width(native.handle.ptr!).should eq(-1.0)
     end

@@ -28,6 +28,7 @@ module UI
     getter stack : Array(View) = [] of View
 
     def initialize(@root : View, @title : String? = nil)
+      @id = "navigation"
     end
 
     # Push a view onto the navigation stack

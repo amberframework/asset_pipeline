@@ -69,7 +69,7 @@ require "../../src/ui"
       stack.maximum_height = height
       root = UI::VStack.new(alignment: UI::Alignment::Leading)
       root << stack
-      native_root = UI::AppKit::Renderer.new.render(root)
+      native_root = UI::AppKit::Renderer.new.full_remount(root)
       lay_out(native_root)
       native_root.children.first
     end
@@ -104,7 +104,7 @@ require "../../src/ui"
         view.aspect_ratio(16, 9)
         stack = UI::VStack.new
         stack << view
-        native = UI::AppKit::Renderer.new.render(stack).children.first
+        native = UI::AppKit::Renderer.new.full_remount(stack).children.first
         ratio = LayoutUtilitiesNativeSpec.aspect_ratio_of(native)
         fail "#{view.class} has ratio #{ratio}" unless (ratio - 16.0 / 9.0).abs < 0.0001
       end
@@ -113,13 +113,13 @@ require "../../src/ui"
     it "marks each visit shape's native view to pass hits through" do
       LayoutUtilitiesNativeSpec.list_of_visit_shapes.each do |view|
         view.pass_hits_through
-        native = UI::AppKit::Renderer.new.render(view)
+        native = UI::AppKit::Renderer.new.full_remount(view)
         fail "#{view.class} is not marked" unless LayoutUtilitiesNativeSpec.passes_hits_through?(native)
       end
     end
 
     it "leaves a view with no layout utilities unmarked and unconstrained" do
-      native = UI::AppKit::Renderer.new.render(UI::Label.new("Plain"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Label.new("Plain"))
       LayoutUtilitiesNativeSpec.passes_hits_through?(native).should be_false
       LayoutUtilitiesNativeSpec.aspect_ratio_of(native).should eq(0.0)
     end
@@ -128,7 +128,7 @@ require "../../src/ui"
       stack = UI::ZStack.new
       stack << UI::Button.new("Buy")
       stack << UI::Label.new("Special offer").pass_hits_through
-      native = UI::AppKit::Renderer.new.render(stack)
+      native = UI::AppKit::Renderer.new.full_remount(stack)
       LayoutUtilitiesNativeSpec.class_name_of(native).should eq("APSKOverlayStackView")
       LayoutUtilitiesNativeSpec.passes_hits_through?(native.children[0]).should be_false
       LayoutUtilitiesNativeSpec.passes_hits_through?(native.children[1]).should be_true
@@ -137,7 +137,7 @@ require "../../src/ui"
     it "sends a label's text with its whitespace rule applied, on render and on change" do
       label = UI::Label.new("a   b")
       label.whitespace = UI::Whitespace::Collapse
-      UI::AppKit::Renderer.new.render(label)
+      UI::AppKit::Renderer.new.full_remount(label)
       LayoutUtilitiesNativeSpec.drawn_text_of(label).should eq("a b")
       label.text = "c    d"
       LayoutUtilitiesNativeSpec.drawn_text_of(label).should eq("c d")

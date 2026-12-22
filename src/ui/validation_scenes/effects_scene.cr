@@ -17,7 +17,7 @@ module UI
     #
     # ```
     # tree = UI::ValidationScenes::EffectsScene.new.build
-    # renderer.render(tree)
+    # screen = renderer.mount(tree)
     # ```
     #
     # Wave C2 (layout utilities): call `.layout_utilities` for the C2 cards,
@@ -25,7 +25,7 @@ module UI
     #
     # ```
     # tree = UI::ValidationScenes::EffectsScene.layout_utilities
-    # UI::AppKit::Renderer.new.render(tree)
+    # screen = UI::AppKit::Renderer.new.mount(tree)
     # ```
     class EffectsScene
       # One catalog card: a survey row, what it shows, and how each platform

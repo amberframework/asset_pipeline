@@ -76,6 +76,12 @@ module UI
     # them (rows may have been added, removed or moved).
     abstract def update_rows(list_of_views : Array(View), list_of_mounted : Array(Bool)) : Nil
 
+    # Updates stored row views when row count and mounted flags did not change,
+    # avoiding a scratch mounted-flag array on the common aligned patch path.
+    def update_views_in_place(list_of_views : Array(View)) : Nil
+      update_rows(list_of_views, Array(Bool).new(list_of_views.size) { |index| mounted?(index) })
+    end
+
     # A placeholder for a row a patch added (mounted when it comes into
     # view).
     abstract def placeholder_for_new_row : NativeView

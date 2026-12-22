@@ -135,7 +135,7 @@ require "./support/window_tests"
       renderer.renders_for_a_live_window = renders_for_a_live_window
       stack = UI::VStack.new(spacing: 12.0)
       stack << UI::Label.new("Hello")
-      stack_view = renderer.render(stack).handle.ptr!
+      stack_view = renderer.full_remount(stack).handle.ptr!
       bridge = UI::AppKit::LibObjCBridge
       layer = bridge.objc_send(stack_view, bridge.sel_registerName("layer"))
       color = bridge.objc_send(layer, bridge.sel_registerName("backgroundColor"))

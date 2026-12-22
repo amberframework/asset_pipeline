@@ -87,12 +87,12 @@ require "./support/objc_rect_message"
     after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
 
     it "draws a skeleton as one shimmering placeholder" do
-      native = UI::AppKit::Renderer.new.render(UI::Skeleton.new(shape: :block, width: 120.0, height: 80.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Skeleton.new(shape: :block, width: 120.0, height: 80.0))
       BusyIndicatorsSpec.loop_state(native, "sweeping-shimmer").should eq(1)
     end
 
     it "puts a status dot's ring on the dot, not on the row or the label" do
-      native = UI::AppKit::Renderer.new.render(UI::StatusDot.new("Online now"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::StatusDot.new("Online now"))
       carriers = BusyIndicatorsSpec.carriers(native, "pulse-ring")
       carriers.size.should eq(1)
       carriers.first.should be(native.children.first)
@@ -100,22 +100,22 @@ require "./support/objc_rect_message"
     end
 
     it "gives an offline dot no ring" do
-      native = UI::AppKit::Renderer.new.render(UI::StatusDot.new("Offline", tone: :offline))
+      native = UI::AppKit::Renderer.new.full_remount(UI::StatusDot.new("Offline", tone: :offline))
       BusyIndicatorsSpec.carriers(native, "pulse-ring").should be_empty
     end
 
     it "flows the thinking bar's gradient" do
-      native = UI::AppKit::Renderer.new.render(UI::ThinkingBar.new(width: 320.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::ThinkingBar.new(width: 320.0))
       BusyIndicatorsSpec.loop_state(native, "flowing-gradient").should eq(1)
     end
 
     it "turns the dot ring loader" do
-      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new)
+      native = UI::AppKit::Renderer.new.full_remount(UI::DotRingLoader.new)
       BusyIndicatorsSpec.loop_state(native, "dot-ring").should eq(1)
     end
 
     it "scrolls the marquee's strip of copies inside its window" do
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
       carriers = BusyIndicatorsSpec.carriers(native, "marquee-scroll")
       carriers.size.should eq(1)
       carriers.first.should_not be(native)
@@ -123,7 +123,7 @@ require "./support/objc_rect_message"
     end
 
     it "holds the marquee strip at its own width in a plain window that clips it" do
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia"], width: 240.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia"], width: 240.0))
       window = native.handle.ptr!
       BusyIndicatorsSpec.send(window, "layoutSubtreeIfNeeded")
       # A plain view takes no swipe; an NSScrollView would scroll the strip.
@@ -143,7 +143,7 @@ require "./support/objc_rect_message"
     end
 
     it "draws each marquee copy as one line of text, end to end, so sliding by one period shows no seam" do
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       strip = native.children.first
       strip.children.size.should be >= 2
@@ -164,7 +164,7 @@ require "./support/objc_rect_message"
       # 560 pt window. With two copies the window ran past the strip's end
       # late in each loop.
       items = ["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia", "Northwind"]
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(items, width: 560.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(items, width: 560.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       strip = native.children.first
       copies = strip.children
@@ -192,7 +192,7 @@ require "./support/objc_rect_message"
 
     it "spaces the items inside a copy label as far apart as separate labels 32 pt apart" do
       items = ["Nimbus", "Hexlab", "Quartz"]
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(items, width: 240.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(items, width: 240.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       copies = native.children.first.children
       # The second copy starts one copy and one 32 pt gap after the first.
@@ -200,7 +200,7 @@ require "./support/objc_rect_message"
 
       separate = UI::HStack.new(spacing: 32.0, alignment: UI::Alignment::Center)
       items.each { |item| separate << UI::Label.new(item).as(UI::View) }
-      separate_native = UI::AppKit::Renderer.new.render(separate)
+      separate_native = UI::AppKit::Renderer.new.full_remount(separate)
       # Laid out at its own width, as the marquee window lays out its strip.
       holder = BusyIndicatorsSpec.send(BusyIndicatorsSpec.send(UI::AppKit::LibObjCBridge.objc_getClass("NSView".to_unsafe), "alloc"), "init")
       UI::AppKit::LibObjCBridge.objc_embed_marquee_strip(holder, separate_native.handle.ptr!)
@@ -215,7 +215,7 @@ require "./support/objc_rect_message"
     it "draws every marquee copy over its whole bounds, also a copy wholly outside the window" do
       # The lane's strip: 120 pt, three items. The second copy starts past the
       # window's trailing edge, where only the slide brings it in.
-      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 120.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 120.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       copies = native.children.first.children
       BusyIndicatorsSpec.rect(copies[1].handle.ptr!, "frame").x.should be > 120.0
@@ -237,19 +237,19 @@ require "./support/objc_rect_message"
     it "clips a view that asks for it, and only that view" do
       clipped = UI::ZStack.new
       clipped.clip_to_bounds = true
-      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.render(clipped).handle.ptr!, "clipsToBounds").should be_true
-      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.render(UI::ZStack.new).handle.ptr!, "clipsToBounds").should be_false
+      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.full_remount(clipped).handle.ptr!, "clipsToBounds").should be_true
+      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.full_remount(UI::ZStack.new).handle.ptr!, "clipsToBounds").should be_false
     end
 
     it "staggers the children of a stack it is put on" do
       stack = UI::Skeleton.text_block(line_count: 3).with_effect(UI::Effects::StaggeredEntrance.new)
-      native = UI::AppKit::Renderer.new.render(stack)
+      native = UI::AppKit::Renderer.new.full_remount(stack)
       BusyIndicatorsSpec.attached?(native, "staggered-entrance").should be_true
       native.children.count { |child| BusyIndicatorsSpec.loop_state(child, "sweeping-shimmer") == 1 }.should eq(3)
     end
 
     it "keeps a busy-trigger loop still until its control reports busy" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Sync").with_effect(UI::Effects::SweepingShimmer.new(trigger: :while_busy)))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Sync").with_effect(UI::Effects::SweepingShimmer.new(trigger: :while_busy)))
       BusyIndicatorsSpec.loop_state(native, "sweeping-shimmer").should eq(0)
       layer = BusyIndicatorsSpec.layer_of(native)
       UI::Effect::LibSwiftKitEffects.apsk_effect_apply_state(layer, 6) # busy
@@ -257,13 +257,13 @@ require "./support/objc_rect_message"
     end
 
     it "draws the dot ring loader round, so a pulse ring added to it is round too" do
-      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new(diameter: 28.0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::DotRingLoader.new(diameter: 28.0))
       layer = BusyIndicatorsSpec.layer_of(native)
       ObjCDoubleMessage.send(layer, UI::AppKit::LibObjCBridge.sel_registerName("cornerRadius")).should eq(14.0)
     end
 
     it "keeps an effect added to an indicator view on its native view" do
-      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new(color: UI::Color.new(r: 0.2, g: 0.5, b: 1.0))))
+      native = UI::AppKit::Renderer.new.full_remount(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new(color: UI::Color.new(r: 0.2, g: 0.5, b: 1.0))))
       BusyIndicatorsSpec.attached?(native, "dot-ring").should be_true
       BusyIndicatorsSpec.loop_state(native, "pulse-ring").should eq(1)
     end

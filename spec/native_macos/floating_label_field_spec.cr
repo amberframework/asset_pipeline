@@ -26,12 +26,12 @@ require "../../src/ui"
 
   describe "the floating label field on AppKit" do
     it "rests with the label inside the field and no underline" do
-      native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
+      native = UI::AppKit::Renderer.new.full_remount(FloatingLabelFieldSpec.floating_field("Email"))
       FloatingLabelFieldSpec.state(native).should eq([0.0, 0.0, 0.0, 0.0, 1.0])
     end
 
     it "keeps the label up for a field that holds text" do
-      native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email", "seth@example.com"))
+      native = UI::AppKit::Renderer.new.full_remount(FloatingLabelFieldSpec.floating_field("Email", "seth@example.com"))
       state = FloatingLabelFieldSpec.state(native)
       state[0].should eq(1.0)
       state[1].should eq(0.0)
@@ -39,7 +39,7 @@ require "../../src/ui"
     end
 
     it "floats the label and grows the underline when the focus moves in, and back when it leaves" do
-      native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
+      native = UI::AppKit::Renderer.new.full_remount(FloatingLabelFieldSpec.floating_field("Email"))
       pointer = native.handle.ptr!
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 1).should eq(1)
       FloatingLabelFieldSpec.state(native)[0..2].should eq([1.0, 1.0, 1.0])
@@ -60,7 +60,7 @@ require "../../src/ui"
       }.each do |keyboard_type, kind|
         field = FloatingLabelFieldSpec.floating_field("Email")
         field.keyboard_type = keyboard_type
-        native = UI::AppKit::Renderer.new.render(field)
+        native = UI::AppKit::Renderer.new.full_remount(field)
         UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(kind.value)
       end
     end
@@ -68,21 +68,21 @@ require "../../src/ui"
     it "keeps the content type the app sets, and a secure field is plain text until the app asks for a password" do
       field = FloatingLabelFieldSpec.floating_field("Code")
       field.text_content_type = UI::TextContentType::OneTimeCode
-      native = UI::AppKit::Renderer.new.render(field)
+      native = UI::AppKit::Renderer.new.full_remount(field)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::OneTimeCode.value)
 
       secure = FloatingLabelFieldSpec.floating_field("Password")
       secure.secure_entry = true
-      native = UI::AppKit::Renderer.new.render(secure)
+      native = UI::AppKit::Renderer.new.full_remount(secure)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::Plain.value)
 
       secure.text_content_type = UI::TextContentType::NewPassword
-      native = UI::AppKit::Renderer.new.render(secure)
+      native = UI::AppKit::Renderer.new.full_remount(secure)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::NewPassword.value)
     end
 
     it "passes the motion tokens' timings to the native field" do
-      native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
+      native = UI::AppKit::Renderer.new.full_remount(FloatingLabelFieldSpec.floating_field("Email"))
       values = Array(Float64).new(UI::Native::LibSwiftKitFloatingLabelField::TIMING_VALUE_COUNT, -1.0)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_timing(native.handle.ptr!, values.to_unsafe).should eq(1)
       motion = UI::Motion.default
@@ -100,7 +100,7 @@ require "../../src/ui"
     it "shows an error message from the view, and a new one in place on a mounted screen" do
       field = FloatingLabelFieldSpec.floating_field("Email", "seth@")
       field.error_message = "Enter a full email address"
-      native = UI::AppKit::Renderer.new.render(field)
+      native = UI::AppKit::Renderer.new.full_remount(field)
       FloatingLabelFieldSpec.state(native)[3].should eq(1.0)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, Pointer(UInt8).null).should eq(1)
       FloatingLabelFieldSpec.state(native)[3].should eq(0.0)
@@ -125,7 +125,7 @@ require "../../src/ui"
     end
 
     it "keeps the default text field for the automatic style" do
-      native = UI::AppKit::Renderer.new.render(UI::TextField.new("Email"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::TextField.new("Email"))
       values = Array(Float64).new(UI::Native::LibSwiftKitFloatingLabelField::STATE_VALUE_COUNT, -1.0)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_state(native.handle.ptr!, values.to_unsafe).should eq(0)
       UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(native.handle.ptr!, 1).should eq(0)

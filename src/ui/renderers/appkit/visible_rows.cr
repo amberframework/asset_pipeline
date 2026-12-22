@@ -234,6 +234,12 @@
         @list_of_mounted[index]? || false
       end
 
+      def update_views_in_place(list_of_views : Array(View)) : Nil
+        @list_of_views = list_of_views
+        LibVisibleRows.ap_row_list_note_patched_rows(@list.handle.ptr!)
+        request_idle_work if rows_wait_to_be_measured?
+      end
+
       def update_rows(list_of_views : Array(View), list_of_mounted : Array(Bool)) : Nil
         rows_changed = list_of_mounted.size != @list_of_mounted.size || list_of_mounted != @list_of_mounted
         @list_of_views = list_of_views

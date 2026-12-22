@@ -28,9 +28,9 @@ passed = true
       renderer.design_tokens = InitiativeDemo.brand_tokens
       view = InitiativeDemo.build_screen(slug)
       enlarge_labels(view) if size == "largest"
-      native = renderer.render(view)
+      screen = renderer.mount(view)
       title = "#{width}x#{height} #{size} #{slug}"
-      passed = false unless LayoutHost.check_cascade_layout(native.handle.ptr!, width.to_f64, height.to_f64, title.to_unsafe)
+      passed = false unless LayoutHost.check_cascade_layout(screen.native_view.handle.ptr!, width.to_f64, height.to_f64, title.to_unsafe)
     end
   end
 end

@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../../../src/ui"
 require "io/stapled"
 require "../../../../src/components/base/stateful_component"
 require "../../../../src/components/elements/grouping/div"
@@ -909,6 +910,268 @@ describe Components::Reactive::ReactiveHandler do
         ensure
           LimitHandler.unregister_component(component.component_id)
         end
+      end
+    end
+  end
+end
+
+private class ReactivePet < Components::Reactive::ReactiveComponent
+  getter? adopted = false
+
+  def render_content : String
+    status = UI::Label.new(adopted? ? "Adopted" : "Looking").identified("status")
+    render_view(UI::VStack.new.identified("list") << status)
+  end
+
+  property? broadcast = false
+
+  def increment(_event : JSON::Any) : Nil
+    @adopted = true
+    if broadcast?
+      set_state("status", JSON::Any.new("Adopted"))
+    else
+      mark_changed!
+    end
+  end
+end
+
+private struct PatchReply
+  include JSON::Serializable
+  getter events : Array(UI::PatchEvent)
+end
+
+describe UI::Web::ReactiveView do
+  describe "#render_view" do
+    it "delivers the same change and cancellation over HTTP, socket actions and broadcasts" do
+      %w(http socket broadcast).each do |transport|
+        pet = ReactivePet.new
+        pet.broadcast = transport != "socket"
+        pet.register
+        begin
+          pet.render
+          calls = [] of String
+          pet.on_patch("status") { |event| calls << event.view_id; event.prevent_default }
+          pet.on_patch("list") { |event| calls << "list"; event.stop_propagation }
+          pet.on_patch { calls << "screen" }
+          action = %({"type":"action","componentId":#{pet.component_id.to_json},"method":"increment","event":{}})
+          if transport == "http"
+            payload = post_reply(LimitHandler.new, IO::Memory.new(action)).body
+          else
+            wire = exchange_frames(LimitHandler.new) do |client|
+              client.send(%({"type":"register","sessionId":"pets","components":[#{pet.component_id.to_json}]}))
+              client.send(action)
+            end
+            read_reply(wire).should contain("registered")
+            buffer = Bytes.new(8_192)
+            packet = wire.receive(buffer)
+            payload = String.new(buffer[0, packet.size])
+          end
+          payload.should contain(%("kind":"property_changed"))
+          reply = PatchReply.from_json(payload)
+          reply.events.size.should eq(1)
+          event = reply.events.first
+          {event.view_id, event.path, event.property_name, event.old_value, event.new_value}.should eq({"status", [0_u32], "text", "Looking", "Adopted"})
+          event.default_prevented?.should be_true
+          event.propagation_stopped?.should be_true
+          calls.should eq(%w(status list))
+        ensure
+          pet.unregister
+        end
+      end
+    end
+
+    context "at the boundary" do
+      it "sends no initial or unchanged events and retains the same screen" do
+        pet = ReactivePet.new
+        pet.render
+        pet.patch_events.should be_empty
+        pet.render
+        pet.patch_events.should be_empty
+      end
+    end
+
+    context "just past the boundary" do
+      it "does not replay an event after removing its listener" do
+        pet = ReactivePet.new
+        pet.render
+        listener = pet.on_patch { |event| event.prevent_default }
+        pet.remove_patch_listener(listener)
+        pet.render_view(UI::Label.new("Next"))
+        pet.patch_events.first.default_prevented?.should be_false
+        pet.render_view(UI::Label.new("Next"))
+        pet.patch_events.should be_empty
+      end
+    end
+  end
+end
+
+describe Components::Reactive::ReactiveComponent do
+  describe "#push_update" do
+    it "consumes the current dirty batch once" do
+      pet = ReactivePet.new
+      pet.render
+      pet.increment(JSON::Any.new(nil))
+      pet.changed?.should be_true
+      pet.push_update
+      pet.changed?.should be_false
+      pet.patch_events.first.new_value.should eq("Adopted")
+    end
+
+    context "at the boundary" do
+      it "clears a dirty batch with no visible change" do
+        pet = ReactivePet.new
+        pet.render
+        pet.mark_changed!
+        pet.push_update
+        pet.patch_events.should be_empty
+        pet.changed?.should be_false
+      end
+    end
+
+    context "just past the boundary" do
+      it "skips a clean component" do
+        pet = ReactivePet.new
+        pet.push_update
+        pet.patch_events.should be_empty
+      end
+    end
+  end
+
+  describe "#update_state" do
+    it "defers the only patch until the outer batch returns" do
+      pet = ReactivePet.new
+      pet.render
+      pet.update_state do
+        pet.auto_update.should be_false
+        pet.update_state { pet.increment(JSON::Any.new(nil)) }
+        pet.patch_events.should be_empty
+      end
+      pet.auto_update.should be_true
+      pet.patch_events.size.should eq(1)
+    end
+
+    context "at the boundary" do
+      it "keeps manual mode across an empty batch" do
+        pet = ReactivePet.new
+        pet.auto_update = false
+        pet.update_state { }
+        pet.auto_update.should be_false
+      end
+    end
+
+    context "just past the boundary" do
+      it "restores automatic mode when a batch fails" do
+        pet = ReactivePet.new
+        expect_raises(ArgumentError, "Refused") { pet.update_state { raise ArgumentError.new("Refused") } }
+        pet.auto_update.should be_true
+      end
+    end
+  end
+
+  describe "#broadcast_update" do
+    it "publishes a typed batch on demand" do
+      pet = ReactivePet.new
+      pet.render
+      pet.increment(JSON::Any.new(nil))
+      pet.broadcast_update
+      pet.patch_events.first.kind.property_changed?.should be_true
+    end
+
+    context "at the boundary" do
+      it "can mount during the first broadcast" do
+        pet = ReactivePet.new
+        pet.broadcast_update
+        pet.patch_events.should be_empty
+      end
+    end
+
+    context "just past the boundary" do
+      it "does not replay a previous broadcast" do
+        pet = ReactivePet.new
+        pet.render
+        pet.increment(JSON::Any.new(nil))
+        pet.broadcast_update
+        pet.broadcast_update
+        pet.patch_events.should be_empty
+      end
+    end
+  end
+end
+
+describe Components::Reactive::ReactiveSession do
+  describe "#get_component" do
+    it "returns the retained component and its registrations" do
+      session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
+      pet = ReactivePet.new
+      pet.render
+      seen = [] of String
+      pet.on_patch { |event| seen << event.view_id }
+      session.register_component("pet", pet)
+      retained = session.get_component("pet")
+      retained.should be(pet)
+      if retained.is_a?(ReactivePet)
+        retained.increment(JSON::Any.new(nil))
+        retained.render
+      end
+      seen.should eq(["status"])
+      session.cleanup
+      session.get_component("pet").should be_nil
+    end
+
+    context "at the boundary" do
+      it "returns nil until a subscription has a component" do
+        session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
+        session.register_component("pet")
+        session.get_component("pet").should be_nil
+        pet = ReactivePet.new
+        pet.on_patch("status") { }
+        session.set_component("pet", pet)
+        retained = session.get_component("pet").as?(ReactivePet)
+        retained.try(&.listener_count).should eq(1)
+      end
+    end
+
+    context "just past the boundary" do
+      it "cannot find an unregistered ID" do
+        session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
+        pet = ReactivePet.new
+        pet.on_patch { }
+        session.register_component("pet", pet)
+        session.get_component("missing").should be_nil
+        pet.listener_count.should eq(1)
+      end
+    end
+  end
+
+  describe "#send_message" do
+    it "serializes event flags on the wire" do
+      io = IO::Memory.new
+      session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(io))
+      change = UI::PatchEvent.new(:inserted, "a", [1_u32])
+      change.prevent_default
+      session.send_message(Components::Reactive::ViewUpdate.new("pet", "", nil, [change]))
+      io.rewind
+      reply = PatchReply.from_json(read_reply(Wire.new(io, masked: true)))
+      reply.events.first.default_prevented?.should be_true
+    end
+
+    context "at the boundary" do
+      it "preserves an empty event batch" do
+        io = IO::Memory.new
+        session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(io))
+        session.send_message(Components::Reactive::ViewUpdate.new("pet", "", nil, [] of UI::PatchEvent))
+        io.rewind
+        PatchReply.from_json(read_reply(Wire.new(io, masked: true))).events.should be_empty
+      end
+    end
+
+    context "just past the boundary" do
+      it "leaves a closed connection untouched" do
+        io = IO::Memory.new
+        session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(io))
+        io.close
+        session.send_message(Components::Reactive::ViewUpdate.new("pet", "", nil, nil))
+        io.to_s.should be_empty
       end
     end
   end

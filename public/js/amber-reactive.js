@@ -125,12 +125,12 @@
 
       switch (message.type) {
         case 'update':
-          this._updateComponent(message.componentId, message.html, message.state);
+          this._updateComponent(message.componentId, message.html, message.state, message.events);
           break;
         
         case 'batch_update':
           message.updates.forEach(update => {
-            this._updateComponent(update.componentId, update.html, update.state);
+            this._updateComponent(update.componentId, update.html, update.state, update.events);
           });
           break;
         
@@ -157,42 +157,170 @@
       }
     }
 
-    // Update a component's DOM
-    _updateComponent(componentId, html, state) {
+    // Paths are logical view slots. The renderer may have inserted extra
+    // markup (grid rows, field hints, and other wrappers) between them.
+    _patchTargets(root) {
+      const targets = new Map();
+      for (const node of root.querySelectorAll('[data-ap-patch-path]')) {
+        if (node.closest('[data-component-id]') === root) {
+          targets.set(node.dataset.apPatchPath, node);
+        }
+      }
+      if (root.hasAttribute('data-ap-patch-path')) targets.set('', root);
+      return targets;
+    }
+
+    _dispatchPatch(node, patch) {
+      const detail = { ...patch, ...patch.changes?.[0] };
+      const event = new CustomEvent(patch.kind, {
+        detail, bubbles: !patch.propagation_stopped, cancelable: true
+      });
+      event.stop_propagation = () => event.stopPropagation();
+      event.prevent_default = () => event.preventDefault();
+      if (patch.default_prevented) event.preventDefault();
+      return node.dispatchEvent(event);
+    }
+
+    _transition(node, kind, before) {
+      if (!node.animate) return;
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const style = getComputedStyle(node);
+      const token = reduced ? 'reduced-motion' : ({
+        inserted: 'base', removed: 'fast', moved: 'base',
+        property_changed: 'fast', root_replaced: 'slow'
+      })[kind];
+      const key = '--ap-motion-duration-' + token;
+      const time = (style.getPropertyValue(key) || getComputedStyle(document.documentElement).getPropertyValue(key)).trim();
+      const ms = parseFloat(time) * (time.endsWith('ms') ? 1 : 1000);
+      const duration = Number.isFinite(ms) ? ms : ({ base: 240, slow: 420 })[token] ?? 150;
+      if (duration <= 0) return;
+      const easing = style.getPropertyValue('--ap-motion-ease-out').trim() || 'ease-out';
+      const from = { opacity: 0 };
+      const to = { opacity: 1 };
+      if (kind === 'removed') {
+        // Freeze the departing appearance outside layout. The live element
+        // leaves with the patch and cannot receive another click.
+        const ghost = node.cloneNode(true);
+        ghost.removeAttribute('id');
+        ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
+        ghost.inert = true;
+        ghost.setAttribute('aria-hidden', 'true');
+        Object.assign(ghost.style, {
+          position: 'fixed', left: before.left + 'px', top: before.top + 'px',
+          width: before.width + 'px', height: before.height + 'px',
+          margin: '0', pointerEvents: 'none'
+        });
+        document.body.appendChild(ghost);
+        const finish = () => ghost.remove();
+        ghost.animate([to, from], { duration, easing }).finished.then(finish, finish);
+        return;
+      }
+      if (!reduced && kind === 'moved' && before) {
+        const after = node.getBoundingClientRect();
+        from.transform = `translate(${before.left - after.left}px, ${before.top - after.top}px)`;
+        from.opacity = 1;
+      } else if (!reduced && kind === 'inserted') {
+        from.transform = 'translateY(var(--ap-spacing-4, 1rem))';
+      } else if (!reduced && kind === 'root_replaced') {
+        from.transform = 'translateX(100%)';
+      }
+      node.animate([from, to], { duration, easing });
+    }
+
+    // Keep keyed children and DOM listeners when morphdom is unavailable.
+    _syncNode(node, next) {
+      if (!node.isEqualNode(next)) {
+        if (node.nodeType !== 1) {
+          node.nodeValue = next.nodeValue;
+          return;
+        }
+        for (const attr of Array.from(node.attributes)) {
+          if (!next.hasAttribute(attr.name)) node.removeAttribute(attr.name);
+        }
+        for (const attr of next.attributes) node.setAttribute(attr.name, attr.value);
+        const pool = Array.from(node.childNodes);
+        const keyed = new Map(pool.filter(child => child.id).map(child => [child.id, child]));
+        let cursor = node.firstChild;
+        for (const child of Array.from(next.childNodes)) {
+          const match = child.id ? keyed.get(child.id) : cursor;
+          if (match && match.nodeName === child.nodeName && match.id === child.id) {
+            if (match !== cursor) node.insertBefore(match, cursor);
+            this._syncNode(match, child);
+            cursor = match.nextSibling;
+          } else {
+            node.insertBefore(child, cursor);
+          }
+        }
+        while (cursor) {
+          const rest = cursor.nextSibling;
+          cursor.remove();
+          cursor = rest;
+        }
+        if (node.tagName === 'INPUT') node.checked = next.checked;
+        if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') {
+          if (node.value !== next.value) node.value = next.value;
+        }
+      }
+    }
+
+    _updateComponent(componentId, html, state, events = []) {
       const element = document.querySelector(`[data-component-id="${componentId}"]`);
-      
       if (!element) {
         this._log('warn', 'Component not found:', componentId);
         return;
       }
+      const parent = element.parentElement;
+      const old = this._patchTargets(element);
+      const frames = new Map();
+      for (const patch of events) {
+        const node = old.get((patch.previous_path || patch.path).join('/'));
+        if (!node) continue;
+        if (patch.kind === 'moved') frames.set(patch, node.getBoundingClientRect());
+        if (patch.kind === 'removed' && this._dispatchPatch(node, patch)) {
+          this._transition(node, patch.kind, node.getBoundingClientRect());
+        }
+      }
 
-      // Use morphdom for efficient DOM updates
+      let current = element;
       if (this.options.morphdom) {
-        this.options.morphdom(element, html, {
-          onBeforeElUpdated: (fromEl, toEl) => {
-            // Preserve focus state
+        current = this.options.morphdom(element, html, {
+          onBeforeElUpdated: (fromEl) => {
             if (fromEl === document.activeElement && fromEl.tagName === 'INPUT') {
               const cursorPos = fromEl.selectionStart;
               requestAnimationFrame(() => {
                 fromEl.focus();
-                fromEl.setSelectionRange(cursorPos, cursorPos);
+                if (cursorPos !== null) fromEl.setSelectionRange(cursorPos, cursorPos);
               });
             }
             return true;
           }
-        });
+        }) || element;
       } else {
-        // Fallback to innerHTML
-        element.outerHTML = html;
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        const next = template.content.firstElementChild;
+        if (!next) return;
+        if (next.nodeName === element.nodeName) this._syncNode(element, next);
+        else {
+          element.replaceWith(next);
+          current = next;
+        }
       }
 
-      // Update component state
-      if (state && this.components.has(componentId)) {
-        this.components.get(componentId).state = state;
+      const targets = this._patchTargets(current);
+      for (const patch of events) {
+        if (patch.kind === 'removed') continue;
+        const node = targets.get(patch.path.join('/'));
+        if (node && this._dispatchPatch(node, patch)) {
+          this._transition(node, patch.kind, frames.get(patch));
+        }
       }
-
-      // Re-scan for new components
-      this._scanForComponents(element.parentElement);
+      const component = this.components.get(componentId);
+      if (component) {
+        component.element = current;
+        if (state) component.state = state;
+      }
+      this._scanForComponents(parent || document);
     }
 
     // Scan DOM for components

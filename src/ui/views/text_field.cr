@@ -100,10 +100,12 @@ module UI
     # when re-rendering a form after a failed submit). `name:` sets the
     # HTML form-input name for web POST submission.
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "")
+      @id = @name.presence
     end
 
     # Convenience constructor with a change handler block.
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "", &block : String -> Nil)
+      @id = @name.presence
       @on_change = block
     end
 

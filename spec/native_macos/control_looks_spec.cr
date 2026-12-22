@@ -71,13 +71,13 @@ require "../../src/ui"
         toggle.appearance = appearance
         toggle.track_color = UI::ColorRole::SurfaceSunken
         toggle.on_color = UI::Color.new(r: 0.2, g: 0.7, b: 0.3)
-        names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.render(toggle))
+        names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.full_remount(toggle))
         names.any?(&.includes?("APSKMachinedSwitch")).should be_true
       end
     end
 
     it "keeps the drawn system switch for the native look" do
-      names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.render(UI::Toggle.new("Sync", true)))
+      names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.full_remount(UI::Toggle.new("Sync", true)))
       names.any?(&.includes?("APSKMachinedSwitch")).should be_false
       names.any?(&.includes?("APSKDrawnSwitch")).should be_true
     end
@@ -89,7 +89,7 @@ require "../../src/ui"
       toggle.maximum_width = 34.0
       toggle.minimum_height = 20.0
       toggle.maximum_height = 20.0
-      names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.render(toggle))
+      names = ControlLooksSpec.class_names(UI::AppKit::Renderer.new.full_remount(toggle))
       names.any?(&.includes?("APSKMachinedSwitch")).should be_true
     end
   end
@@ -97,21 +97,21 @@ require "../../src/ui"
   describe "UI::Form tabbed sections on AppKit" do
     it "mounts a tabbed form as stacks with the tab cut to its outline" do
       {UI::TabShape::Angled, UI::TabShape::Rounded, UI::TabShape::Notched}.each do |tab_shape|
-        native = UI::AppKit::Renderer.new.render(ControlLooksSpec.tabbed_form(tab_shape))
+        native = UI::AppKit::Renderer.new.full_remount(ControlLooksSpec.tabbed_form(tab_shape))
         ControlLooksSpec.class_name(native.handle.ptr!).should eq("NSStackView")
         ControlLooksSpec.tab_outline_kinds(native).should eq([tab_shape.value])
       end
     end
 
     it "cuts no outline for a flush tab" do
-      native = UI::AppKit::Renderer.new.render(ControlLooksSpec.tabbed_form(UI::TabShape::Flush))
+      native = UI::AppKit::Renderer.new.full_remount(ControlLooksSpec.tabbed_form(UI::TabShape::Flush))
       ControlLooksSpec.tab_outline_kinds(native).should be_empty
     end
 
     it "keeps the SwiftUI form for a form with no tabbed section" do
       form = UI::Form.new
       form.add_section("Plain").fields << UI::Form::Field.new(label: "Keep", content: UI::Label.new("30 days"))
-      native = UI::AppKit::Renderer.new.render(form)
+      native = UI::AppKit::Renderer.new.full_remount(form)
       ControlLooksSpec.class_name(native.handle.ptr!).should_not eq("NSStackView")
       ControlLooksSpec.tab_outline_kinds(native).should be_empty
     end
@@ -206,7 +206,7 @@ require "../../src/ui"
     it "mounts each swatch look, with a theme role among its colors" do
       UI::ColorSwatchPickerStyle.each do |appearance|
         picker = UI::ColorSwatchPicker.new(ControlLooksSpec.palette, selected_index: 1, appearance: appearance)
-        native = UI::AppKit::Renderer.new.render(picker)
+        native = UI::AppKit::Renderer.new.full_remount(picker)
         native.handle.valid?.should be_true
       end
     end
