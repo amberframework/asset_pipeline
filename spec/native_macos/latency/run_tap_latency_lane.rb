@@ -11,6 +11,18 @@
 #     --baseline-runs N    runs to take the worst value from when recording (default 3)
 #     --effect-thresholds PATH  another shard's own `effect_rows:` known failures
 #                          (its probe's rows), merged over this file's
+#     --list-rows          print every row as JSON (name, the row it is compared with,
+#                          whether it runs only as a reference) and exit
+#     --shard N/M          this is shard N of M of one run (the CI poster splits a
+#                          run into short jobs): wait for a settled Mac first, and
+#                          from shard 2 on warm the probe up, as the row before did.
+#                          When every crossed gate was measured while other work
+#                          kept more than 2 cores busy (outside_load.rb), the
+#                          verdict is MAC BUSY and the exit code 3: the poster
+#                          runs the shard again
+#     --reference-dir DIR  compare effect rows with the reference rows an earlier
+#                          shard of the same run measured into DIR, and do not
+#                          measure those rows again
 #     --report-only        print both tables and never fail on timing; still exit 2
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
@@ -30,11 +42,15 @@ require "time"
 require "digest"
 require_relative "tap_latency_analysis"
 require_relative "effect_frame_cost"
+require_relative "outside_load"
 
 class RunTapLatencyLane
   LANE_DIR = File.expand_path(__dir__)
   EXIT_GATE_CROSSED = 1
   EXIT_PROBE_FAILED = 2
+  # Only with --shard. make reports any failure as 2, so what reads a lane
+  # through make reads the verdict line.
+  EXIT_MAC_BUSY = 3
   # Gates no single slow event explains: a tap that never reached its
   # handler, a run that hung, a second tap that started a second action.
   LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
@@ -51,6 +67,14 @@ class RunTapLatencyLane
   # The longest a cycle waits for the main run loop to settle before its first
   # event (SETTLE_CAP_MS in tap_latency_probe_helper.m).
   SETTLE_CAP_S = 1.5
+
+  # Between two shards other jobs use the Mac, so a shard first waits until
+  # the processors were at least this idle for this many seconds in a row,
+  # and measures anyway at the cap.
+  SETTLED_IDLE_PERCENT = 85
+  SETTLED_SECONDS = 3
+  SETTLED_WAIT_CAP_SECONDS = 30
+  WARM_UP_TAPS = 5
 
   GATE_LABELS = {
     "effect_added_p95_ms" => "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
@@ -107,6 +131,9 @@ class RunTapLatencyLane
       options.on("--record-baseline") { @records_baseline = true }
       options.on("--baseline-runs N", Integer) { |count| @baseline_run_count = count }
       options.on("--baseline PATH") { |path| @baseline_path = File.expand_path(path) }
+      options.on("--list-rows") { @lists_rows = true }
+      options.on("--shard N/M", %r{\A\d+/\d+\z}) { |shard| @shard = checked_shard(shard) }
+      options.on("--reference-dir DIR") { |dir| @reference_dir = File.expand_path(dir) }
       options.on("--report-only") { @reports_only = true }
       options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
     end.parse!(argv)
@@ -124,6 +151,7 @@ def merge_effect_thresholds(path)
 end
 
   def perform
+    return list_rows if @lists_rows
     FileUtils.mkdir_p(@out_dir)
     # The probe's hash names exactly what was measured (the SwiftKit and bridge
     # archives are linked into it), so a stale build shows up in the log.
@@ -133,6 +161,8 @@ end
     rows = rows_to_run
     return record_baseline(rows) if @records_baseline
 
+    start_shard if @shard
+    @outside_load.start if @outside_load
     summaries, probe_failures = run_rows(rows, @out_dir)
     # What --record-baseline would write from this one run, kept with every
     # run so a new runner image can be baselined from its output.
@@ -142,11 +172,12 @@ end
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
     # A row may hold a frame-cost gate as a known failure at its baseline,
     # as the contract gates do (thresholds.yml `effect_rows:`).
-    frame_costs = EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys)
+    frame_costs = first_pass_frame_costs(rows, summaries.keys)
     results.concat(EffectFrameCost.band_known_failures(frame_costs, rows.transform_values { |row| row.fetch("known_failures", []) },
                                                        baseline.fetch("rows", {}), @thresholds.fetch("tolerance"),
                                                        rows.transform_values { |row| row.fetch("known_failure_tolerance", {}) }))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
+    @outside_load.stop if @outside_load
     puts gate_table(results)
     puts
     crossed = results.select { |result| result[:status] == "FAIL" }
@@ -164,6 +195,7 @@ end
     pardoned.each do |result|
       puts "pardoned: #{result[:row]} / #{result[:gate]}: #{result[:reason]}"
     end
+    puts "cores other work kept busy during each row: #{rows.keys.map { |name| "#{name} #{outside_cores(name) || "not measured"}" }.join(", ")}" if @outside_load
     puts "rows run: #{rows.keys.join(",")}"
     pardon_note = pardoned.empty? ? "" : "; #{pardoned.size} single-event #{pardoned.size == 1 ? "miss" : "misses"} pardoned after a re-run"
     if crossed.empty?
@@ -173,12 +205,100 @@ end
       crossed.each do |result|
         puts "gate crossed: #{result[:row]} / #{result[:gate]}: measured #{format_value(result[:measured])}, #{result[:reason]}"
       end
+      if measured_on_a_busy_mac?(crossed)
+        most = crossed.map { |result| deciding_cores(result) }.max
+        puts "tap-latency lane: MAC BUSY (#{most} cores in use by other work; #{crossed.size} of #{results.size} gates crossed)"
+        return EXIT_MAC_BUSY
+      end
       puts "tap-latency lane: FAIL (#{crossed.size} of #{results.size} gates crossed#{pardon_note})"
       EXIT_GATE_CROSSED
     end
   end
 
   private
+
+  def list_rows
+    puts JSON.generate(@thresholds.fetch("rows").map do |name, row|
+      { "name" => name, "baseline_row" => row["effect"] ? row.fetch("baseline_row") : nil, "reference_only" => row["reference_only"] ? true : false }
+    end)
+    0
+  end
+
+  # A gate that crossed while the Mac was quiet is a crossed gate, whatever
+  # else ran during the other rows: only when every crossed gate was decided
+  # on a busy Mac does the shard say so instead of failing.
+  def measured_on_a_busy_mac?(crossed)
+    !@outside_load.nil? && crossed.all? { |result| OutsideLoad.too_busy?(deciding_cores(result)) }
+  end
+
+  # Of a gate's first measurement and its re-run's ({ result:, cores: }), the
+  # one that decides it, with the load it was measured under: the re-run's
+  # when it measured the gate, and otherwise the first (no re-run, or one that
+  # failed, was broken or left the gate unmeasured: its result is nil).
+  def deciding_measurement(first, second)
+    second && second[:result] ? second : first
+  end
+
+  # Prints both loads of a gate that took a re-run and which run decided it,
+  # and keeps the same in OUT/rerun/decisions.jsonl.
+  def note_decision(result, first_run, re_run, deciding)
+    puts "decided by the #{deciding[:run]}: #{result[:row]} / #{result[:gate]}; cores other work kept busy: " +
+         [first_run, re_run].map { |measurement| "#{measurement[:cores] || "not measured"} in the #{measurement[:run]}" }.join(", ")
+    FileUtils.mkdir_p(File.join(@out_dir, "rerun"))
+    File.write(File.join(@out_dir, "rerun", "decisions.jsonl"), JSON.generate("row" => result[:row], "gate" => result[:gate], "decided_by" => deciding[:run],
+                                                                            "first_run_cores" => first_run[:cores], "re_run_cores" => re_run[:cores]) + "\n", mode: "a")
+  end
+
+  # The cores other work kept busy during the measurement that decided a gate.
+  def deciding_cores(result)
+    result.fetch(:deciding_cores) { outside_cores(result[:row]) }
+  end
+
+  def outside_cores(name, row_dir = nil)
+    (@outside_cores || {})[[row_dir || @out_dir, name]]
+  end
+
+  # --shard N/M: M is at least 1 and N one of its shards.
+  def checked_shard(shard)
+    number, count = shard.split("/").map(&:to_i)
+    abort "run_tap_latency_lane.rb: --shard #{shard}: N must be from 1 to M" unless number.between?(1, count)
+    "#{number}/#{count}"
+  end
+
+  # The start of a shard. In a run that is one job, only the first row follows
+  # other work on the Mac; every other row follows a probe run. The wait and
+  # the warm-up run (measured by no gate) keep it so for every shard.
+  def start_shard
+    @outside_load = OutsideLoad.new
+    puts "shard #{@shard}: #{wait_for_a_settled_mac}"
+    return if @shard.start_with?("1/")
+    row = @thresholds.fetch("rows").fetch("press")
+    warm_up = row.merge("probe" => row.fetch("probe").merge("taps" => WARM_UP_TAPS))
+    environment = probe_environment(warm_up, File.join(@out_dir, "warm_up"))
+    FileUtils.mkdir_p(environment.fetch("PROBE_OUT"))
+    pid = Process.spawn(environment, @probe_path, out: File::NULL, err: File::NULL)
+    status = wait_for(pid, Time.now + SETTLED_WAIT_CAP_SECONDS)
+    puts "shard #{@shard}: warm-up run of #{WARM_UP_TAPS} taps #{status && status.success? ? "finished" : "did not finish"}"
+  end
+
+  def wait_for_a_settled_mac
+    started = Time.now
+    idle_seconds = 0
+    while Time.now - started < SETTLED_WAIT_CAP_SECONDS
+      idle = idle_percent
+      return "the processors' idle share cannot be read; measuring now" if idle.nil?
+      idle_seconds = idle >= SETTLED_IDLE_PERCENT ? idle_seconds + 1 : 0
+      return format("the Mac settled after %.0f s (%d%% idle)", Time.now - started, idle) if idle_seconds >= SETTLED_SECONDS
+    end
+    "the Mac had not settled after #{SETTLED_WAIT_CAP_SECONDS} s; measuring now"
+  end
+
+  # The processors' idle share over the next second, from iostat's second
+  # report (its first covers the time since the Mac started).
+  def idle_percent
+    columns = command_output("/usr/sbin/iostat", "-n", "0", "-w", "1", "-c", "2").lines.last.to_s.split
+    columns.size >= 3 && columns[2].match?(/\A\d+\z/) ? columns[2].to_i : nil
+  end
 
   # The rows this run measures: every row of thresholds.yml and every effect
   # row, less the reference-only rows no selected effect row is built on;
@@ -196,6 +316,7 @@ end
       selected = all_rows.reject { |_, row| row["reference_only"] }
     end
     needed = selected.select { |_, row| row["effect"] }.map { |_, row| row.fetch("baseline_row") }
+    needed = needed.reject { |name| measured_by_an_earlier_shard?(name) }
     all_rows.select { |name, _| selected.key?(name) || needed.include?(name) }
   end
 
@@ -260,6 +381,30 @@ end
     rows.select { |_, row| row["effect"] }.map { |name, row| [name, row.fetch("baseline_row")] }.to_h
   end
 
+  def measured_by_an_earlier_shard?(name)
+    !@reference_dir.nil? && File.file?(File.join(@reference_dir, name, "rows.txt"))
+  end
+
+  # The frame-cost gates of the first pass. An effect row is compared with
+  # the reference row this run measured, or else with the one an earlier
+  # shard of the same run did (--reference-dir), so every shard shares one
+  # measurement of each reference row, as the rows of one job do.
+  def first_pass_frame_costs(rows, list_of_measured_rows)
+    effect_reference_rows(rows).flat_map do |name, reference_name|
+      frame_costs_against(@out_dir, name, reference_name, list_of_measured_rows)
+    end
+  end
+
+  def frame_costs_against(row_dir, name, reference_name, first_pass_rows)
+    if first_pass_rows.include?(reference_name)
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name, reference_name], reference_dir: @out_dir)
+    elsif measured_by_an_earlier_shard?(reference_name)
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name, reference_name], reference_dir: @reference_dir)
+    else
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name])
+    end
+  end
+
   # Gives each crossed gate one event explains one re-run of its row, in
   # OUT/rerun; the gate becomes PARDONED when the re-run does not cross it,
   # and stays FAIL (with the re-run's value) when it does. Returns the
@@ -270,12 +415,17 @@ end
     list_of_candidates.group_by { |result| result[:row] }.each do |name, list_of_crossed|
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
-      summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
-      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
+      crossed_at_first = results.select { |result| result[:row] == name && result[:status] == "FAIL" }.map { |result| result[:gate] }
+      begin
+        summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
+        again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
+      rescue StandardError => error # samples that cannot be read
+        summary, failure, again = nil, "the re-run could not be read (#{error.class})", {}
+      end
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
-        newly_crossed = again.values.select { |result| result[:status] == "FAIL" && list_of_crossed.none? { |first| first[:gate] == result[:gate] } }
+        newly_crossed = again.values.select { |result| result[:status] == "FAIL" && !crossed_at_first.include?(result[:gate]) }
         newly_crossed.each { |result| puts "re-run of #{name} crossed #{result[:gate]} (#{format_value(result[:measured])}), which held in the first run" }
       end
       # A re-run that lost a tap, hung or started a second action proves
@@ -283,13 +433,18 @@ end
       broken = again.values.find { |result| LIST_OF_GATES_NEVER_PARDONED.include?(result[:gate]) && result[:status] == "FAIL" }
       failure ||= "the re-run crossed #{broken[:gate]}" if broken
       list_of_crossed.each do |result|
-        second = again[result[:gate]]
-        if second && second[:status] != "FAIL" && !broken
+        second = again[result[:gate]] unless broken
+        first_run = { run: "first run", result: result, cores: outside_cores(name) }
+        re_run = { run: "re-run", result: second, cores: outside_cores(name, rerun_dir) }
+        deciding = deciding_measurement(first_run, re_run)
+        result[:deciding_cores] = deciding[:cores]
+        note_decision(result, first_run, re_run, deciding)
+        if second && second[:status] != "FAIL"
           result[:status] = "PARDONED"
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          why = if broken || !second then failure || "the re-run did not measure #{result[:gate]}"
+          why = if !second then failure || "the re-run did not measure #{result[:gate]}"
                 else "crossed again in the re-run (#{format_value(second[:measured])})"
                 end
           result[:reason] = "#{result[:reason]}; not pardoned: #{why}"
@@ -306,10 +461,7 @@ end
   # is not pardoned and is not reported as newly crossed.
   def rerun_frame_cost_results(name, row, rerun_dir, first_pass_rows)
     return [] unless row["effect"]
-    reference_name = row.fetch("baseline_row")
-    run_rows = [name] + (first_pass_rows.include?(reference_name) ? [reference_name] : [])
-    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, run_rows, reference_dir: @out_dir)
-                   .reject { |result| result[:measured].nil? }
+    frame_costs_against(rerun_dir, name, row.fetch("baseline_row"), first_pass_rows).reject { |result| result[:measured].nil? }
   end
 
   # True when the gate would hold with one event taken out: one late tap in a
@@ -455,10 +607,12 @@ end
     settle_s = env["PROBE_SETTLE"] == "1" ? SETTLE_CAP_S : 0
     budget = env["PROBE_TAPS"].to_i * (env["PROBE_INTERVAL_MS"].to_f / 1000 + settle_s) + 45
     started = Time.now
+    cpu_before = children_cpu_seconds
     pid = Process.spawn(env, @probe_path, out: File.join(row_out_dir, "stdout.txt"), err: File.join(row_out_dir, "stderr.txt"))
     status = wait_for(pid, started + budget) do
       system("/usr/bin/sample", pid.to_s, "2", "-file", File.join(row_out_dir, "hang_sample.txt"), out: File::NULL, err: File::NULL)
     end
+    note_outside_cores(out_dir, name, started, cpu_before)
     unless status
       puts format("%-16s killed after %.0f s (hang sample in %s)", label, budget, row_out_dir)
       return [nil, "#{label}: no exit within #{budget.round} s"]
@@ -471,6 +625,18 @@ end
     analysis.write_files
     puts format("%-16s %3d taps in %.1f s", label, analysis.summary["taps"], Time.now - started)
     [analysis.summary, nil]
+  end
+
+  # The last run of a repeated row stands, as its summary does.
+  def note_outside_cores(out_dir, name, started, cpu_before)
+    return unless @outside_load
+    (@outside_cores ||= {})[[out_dir, name]] = @outside_load.between(started, Time.now, children_cpu_seconds - cpu_before)
+  end
+
+  # What finished child processes used: across one run, the probe.
+  def children_cpu_seconds
+    times = Process.times
+    times.cutime + times.cstime
   end
 
   # Wake on exit instead of sleeping up to 250 ms after every probe. Only
