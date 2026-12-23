@@ -164,7 +164,13 @@ import AppKit
                 "The last filter reuses the same buttons and transfers selection")
             verify(host.content.findComponent("open:1") == nil && sideAll.chosen && !sideAdopted.chosen,
                 "Filtering removes Mochi before the sidebar changes")
-            waitUntil { sideAdopted.chosen }
+            func waitForSidebar(_ button: BrandButton, status: BrandButton? = nil, _ ready: () -> Bool) {
+                waitUntil(ready)
+                if !ready() {
+                    verify(false, "Sidebar timeout, badge=\(button.badge), caption=\(status?.caption ?? button.caption), chosen=\(button.chosen)")
+                }
+            }
+            waitForSidebar(sideAdopted) { sideAdopted.chosen }
             settleChrome()
             verify(adopted.chosen && sideAdopted.chosen && !sideAll.chosen,
                 "The sidebar catches up with the adopted list")
@@ -179,7 +185,7 @@ import AppKit
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { keptSelection = sideAdopted.chosen }
             host.render("filter", "0")
             verify(sideAdopted.chosen && all.chosen, "The newest filter updates only the list on input")
-            waitUntil { sideAll.chosen }
+            waitForSidebar(sideAll) { sideAll.chosen }
             settleChrome()
             verify(keptSelection && sideAll.chosen, "Only the latest filter can sync the sidebar")
             verify(all.chosen && !adopted.chosen, "The first filter reclaims the same indicator")
@@ -239,7 +245,7 @@ import AppKit
             host.render("toggle", "3")
             verify(status?.caption == "Adopted" && adopted.caption == "Adopted (2)" && sideAdopted.badge == "1",
                 "Toggling Pip updates the card and list count before the sidebar badge")
-            waitUntil { sideAdopted.badge == "2" }
+            waitForSidebar(sideAdopted, status: status) { sideAdopted.badge == "2" }
             settleChrome()
             verify(sideAdopted.badge == "2" && status?.caption == "Adopted",
                 "The sidebar catches up with Pip's adoption")
