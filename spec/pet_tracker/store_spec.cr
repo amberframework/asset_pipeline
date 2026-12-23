@@ -2,6 +2,21 @@ require "spec"
 require "../../samples/pet_tracker/store"
 
 describe PetTracker::Store do
+  it "persists 400 graphemes and refuses the next one in drafts and archives" do
+    store = PetTracker::Store.new("06")
+    notes = "é" * 198 + "e\u0301" * 201 + "👩🏽‍⚕️"
+    store.dispatch("notes", notes)
+    store.draft.notes.should eq(notes)
+    store.dispatch("notes", notes + "🐈")
+    store.draft.notes.should eq(notes)
+    store.dispatch("save")
+    store.page.should eq("list")
+    restored = PetTracker::Store.new("07b", store.archive)
+    restored.pets.last.notes.should eq(notes)
+    restored.pets.last.notes += "🐈"
+    expect_raises(ArgumentError, "Invalid archive") { PetTracker::Store.new("07b", restored.archive) }
+  end
+
   describe "#initialize" do
     it "loads a saved pet even when its ID matches a removal fixture" do
       saved = [PetTracker::Pet.new(2_u32, "Scout", "Dog")].to_json

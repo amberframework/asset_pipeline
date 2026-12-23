@@ -275,3 +275,21 @@ describe UI::Web::Renderer do
     end
   end
 end
+
+describe UI::TextArea do
+  it "counts composed accents, combining marks and joined emoji as graphemes" do
+    area = UI::TextArea.new
+    area.helper_text = "Notes"
+    area.character_limit = 400_u16
+    area.text = "é" * 198 + "e\u0301" * 201 + "👩🏽‍⚕️"
+    renderer = branded_renderer
+    page = renderer.render_document(area, "Notes")
+    page.should contain("Notes<span>400 / 400</span>")
+    page.should contain(%(data-ap-grapheme-limit="400"))
+    page.should contain("Intl.Segmenter")
+    area.text += "🐈"
+    renderer.render(area).should contain("Notes<span>401 / 400</span>")
+    area.character_limit = nil
+    renderer.render_document(area, "Notes").should_not contain("Intl.Segmenter")
+  end
+end

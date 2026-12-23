@@ -166,6 +166,7 @@ module UI
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
         @generated_id_count = 0
+        @has_limited_editor = false
         view.accept(self)
         output
       ensure
@@ -193,6 +194,7 @@ module UI
           str << "</head>\n"
           str << "<body>\n"
           str << body_html
+          str << TEXT_AREA_SCRIPT if @has_limited_editor
           str << "\n</body>\n"
           str << "</html>\n"
         end
@@ -1273,6 +1275,37 @@ module UI
         end
       end
 
+      @has_limited_editor = false
+
+      # Delay clipping until the input method commits a composed character.
+      private TEXT_AREA_SCRIPT = <<-'HTML'
+        <script>
+        (() => {
+          const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+          for (const field of document.querySelectorAll("[data-ap-grapheme-limit]")) {
+            const limit = Number(field.dataset.apGraphemeLimit);
+            const counter = field.parentElement.querySelector("[data-ap-legend] span");
+            function update(event) {
+              if (event.isComposing) return;
+              const text = field.innerText;
+              let count = 0;
+              for (const part of segments.segment(text)) {
+                if (count === limit) {
+                  field.innerText = text.slice(0, part.index);
+                  window.getSelection()?.collapse(field, field.childNodes.length);
+                  break;
+                }
+                count++;
+              }
+              if (counter) counter.textContent = count + " / " + limit;
+            }
+            field.addEventListener("input", update);
+            field.addEventListener("compositionend", update);
+          }
+        })();
+        </script>
+        HTML
+
       def visit(view : UI::TextArea)
         el = Components::Elements::Div.new
         el.add_style("display: flex; flex-direction: column")
@@ -1282,6 +1315,10 @@ module UI
         textarea.set_attribute("contenteditable", view.is_editable ? "true" : "false")
         textarea.set_attribute("role", "textbox")
         textarea.set_attribute("aria-multiline", "true")
+        if limit = view.character_limit
+          @has_limited_editor = true
+          textarea.set_attribute("data-ap-grapheme-limit", limit.to_s)
+        end
         textarea.add_style("border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); padding: 8px; min-height: 80px; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary)")
         enforce_touch_target(textarea)
 
@@ -1309,7 +1346,7 @@ module UI
           footer << helper
           if limit = view.character_limit
             count = Components::Elements::Span.new
-            count << "#{view.text.size} / #{limit}"
+            count << "#{view.text.each_grapheme.size} / #{limit}"
             footer.add_child(count)
           end
           el.add_child(footer)

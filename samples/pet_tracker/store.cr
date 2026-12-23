@@ -23,9 +23,14 @@ module PetTracker
       adopted? ? "Adopted" : "Looking for a home"
     end
 
+    # Counts the same extended grapheme clusters as the native editor.
+    def self.valid_notes?(text : String) : Bool
+      text.each_grapheme.size <= 400
+    end
+
     def valid? : Bool
       id > 0 && !name.blank? && SPECIES.includes?(species) && PEOPLE.includes?(coordinator) &&
-        (1..12).includes?(age) && (1..99).includes?(group) && notes.size <= 400
+        (1..12).includes?(age) && (1..99).includes?(group) && Pet.valid_notes?(notes)
     end
   end
 
@@ -52,7 +57,10 @@ module PetTracker
         return
       end
       @pets = [Pet.new(1_u32, "Mochi", "Cat"), Pet.new(2_u32, "Rocky", "Dog", true)]
-      return if chapter == "07a" || chapter == "07b"
+      load_fixture(chapter) unless chapter == "07a" || chapter == "07b"
+    end
+
+    private def load_fixture(chapter : String) : Nil
       case chapter
       when "01", "02"
         @pets.clear
@@ -115,7 +123,7 @@ module PetTracker
         return
       end
       if page == "edit"
-        index = pets.index { |p| p.id == draft.id }
+        index = pets.index { |record| record.id == draft.id }
         return unless index
         pets[index] = draft.dup
       else
@@ -132,19 +140,7 @@ module PetTracker
     def dispatch(action : String, value : String = "") : Nil
       case page
       when "signin"
-        case action
-        when "email"    then @email = value
-        when "password" then @password = value
-        when "eye"      then @revealed = !revealed?
-        when "remember" then @remember = !remember?
-        when "signin", "passkey"
-          if action == "passkey" || valid_submission?(action)
-            @page = "loading"
-            @error = ""
-          else
-            @error = "Check your email and password."
-          end
-        end
+        signin_action(action, value)
       when "loading"
         @page = "list" if action == "loaded"
       when "list"
@@ -153,13 +149,29 @@ module PetTracker
         if action == "cancel"
           @page = "edit"
         elsif action == "confirm"
-          @pets.reject! { |p| p.id == draft.id }
+          @pets.reject! { |record| record.id == draft.id }
           @notice = "#{draft.name} was removed."
           @revision += 1
           @page = "list"
         end
       when "add", "edit"
         form_action(action, value)
+      end
+    end
+
+    private def signin_action(action : String, value : String) : Nil
+      case action
+      when "email"    then @email = value
+      when "password" then @password = value
+      when "eye"      then @revealed = !revealed?
+      when "remember" then @remember = !remember?
+      when "signin", "passkey"
+        if action == "passkey" || valid_submission?(action)
+          @page = "loading"
+          @error = ""
+        else
+          @error = "Check your email and password."
+        end
       end
     end
 
@@ -172,9 +184,7 @@ module PetTracker
         return unless index && index <= 2
         @filter = index
       when "open", "toggle"
-        id = value.to_u32?
-        return unless id
-        position = @pets.index { |record| record.id == id }
+        position = pet_position(value)
         return unless position
         pet = @pets[position]
         if action == "toggle"
@@ -197,6 +207,11 @@ module PetTracker
       @notice = ""
     end
 
+    private def pet_position(value : String) : Int32?
+      id = value.to_u32?
+      @pets.index { |record| record.id == id } if id
+    end
+
     private def form_action(action : String, value : String) : Nil
       case action
       when "cancel", "back"
@@ -205,27 +220,41 @@ module PetTracker
       when "name"
         @draft.name = value
         @error = "" unless value.blank?
+      when "filter" then leave_with_filter(value)
+      when "remove" then @page = "confirm" if page == "edit"
+      when "save"   then save
+      else
+        edit_draft(action, value)
+      end
+    end
+
+    private def leave_with_filter(value : String) : Nil
+      return unless full? && page == "edit"
+      index = value.to_u8?
+      return unless index && index <= 2
+      @page = "list"
+      @error = ""
+      list_action("filter", value)
+    end
+
+    private def edit_draft(action : String, value : String) : Nil
+      case action
       when "species" then @draft.species = value if SPECIES.includes?(value)
       when "adopt"   then @draft.adopted = !draft.adopted?
       when "toggle"
         @draft.adopted = !draft.adopted? if page == "edit" && value.to_u32? == draft.id
-      when "filter"
-        return unless full? && page == "edit"
-        if index = value.to_u8?
-          return unless index <= 2
-          @page = "list"
-          @error = ""
-          list_action(action, value)
-        end
-      when "remove" then @page = "confirm" if page == "edit"
-      when "save"   then save
-      when "notes"  then @draft.notes = value if full? && value.size <= 400
       when "person" then @draft.coordinator = PEOPLE[((PEOPLE.index(draft.coordinator) || 0) + 1) % PEOPLE.size]
-      when "age", "group"
-        if full? && (number = value.to_u8?)
-          @draft.age = number if action == "age" && (1..12).includes?(number)
-          @draft.group = number if action == "group" && (1..99).includes?(number)
-        end
+      else
+        edit_details(action, value) if full?
+      end
+    end
+
+    private def edit_details(action : String, value : String) : Nil
+      if action == "notes"
+        @draft.notes = value if Pet.valid_notes?(value)
+      elsif number = value.to_u8?
+        @draft.age = number if action == "age" && (1..12).includes?(number)
+        @draft.group = number if action == "group" && (1..99).includes?(number)
       end
     end
   end

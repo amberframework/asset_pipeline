@@ -3,6 +3,10 @@ name: Pet Tracker public views
 on:
   pull_request:
 
+concurrency:
+  group: pet-tracker-public-views-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -24,6 +28,7 @@ jobs:
         env:
           CRYSTAL: crystal
         run: bash samples/pet_tracker/web_capture.sh
+      - run: ruby spec/pet_tracker/notes_test.rb pet-html/06.html
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pet-web
