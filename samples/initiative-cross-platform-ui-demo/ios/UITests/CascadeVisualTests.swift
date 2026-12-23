@@ -24,8 +24,7 @@ final class CascadeVisualTests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertTrue(submit.isEnabled)
         XCTAssertTrue(submit.isHittable)
-        // In compatibility mode the application and the screen use
-        // different coordinates. The viewport and its controls share one.
+        // The scroll view and its controls share one coordinate space.
         let viewport = app.scrollViews.firstMatch
         XCTAssertTrue(viewport.exists)
         XCTAssertTrue(viewport.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
