@@ -24,16 +24,14 @@
 //   titlebar          → .bar
 //   system_resolved   → SKIP (no modifier)
 //
-// Used by NavigationSplitViewFacade / SheetFacade / PopoverFacade for
-// `.background()` / `.presentationBackground()` dispatch, and by
-// TabViewFacade / ToolbarFacade which pass the SwiftUI `.bar` Material to
-// `.toolbarBackground(_:for:)`.
+// Used by NavigationSplitViewFacade, SheetFacade, PopoverFacade,
+// TabViewFacade and ToolbarFacade through the three functions at the end of
+// this file. They apply before iOS 26 and macOS 26. From 26 on the system
+// draws sidebars, sheets, popovers and bars in its own Liquid Glass, so they
+// return the view unchanged and the key has no effect.
 //
 // Per the brief.yml A1 spike: SwiftUI Material on iOS 16.4+ / macOS 13.3+
-// exposes all the cases used here. The `.glassEffect()` Liquid Glass path
-// for iOS 26+ / macOS 26+ is handled inside each facade via its own
-// `#available` guard — it is system-resolved and AppleSemantic only
-// advisory on that path.
+// exposes all the cases used here.
 
 import SwiftUI
 
@@ -75,5 +73,35 @@ public enum MaterialSemanticResolver {
         default:
             return nil
         }
+    }
+
+    // A glass effect belongs to the view it is put on, and its default shape
+    // is a capsule. On a whole pane, sheet or bar host it would lay an oval of
+    // glass over the content, so these functions leave glass to the system.
+
+    /// The background of a split view's sidebar pane.
+    static func sidebarBackground(_ sidebar: AnyView, key: String) -> AnyView {
+        if #available(iOS 26.0, macOS 26.0, *) { return sidebar }
+        guard let material = material(for: key) else { return sidebar }
+        return AnyView(sidebar.background(material))
+    }
+
+    /// The background of a presented sheet or popover.
+    static func presentationBackground(_ body: AnyView, key: String) -> AnyView {
+        if #available(iOS 26.0, macOS 26.0, *) { return body }
+        if #available(iOS 16.4, macOS 13.3, *), let material = material(for: key) {
+            return AnyView(body.presentationBackground(material))
+        }
+        return body
+    }
+
+    /// The background of a tab bar or toolbar: the material *key* names, or
+    /// the standard bar.
+    static func barBackground(_ content: AnyView, key: String?) -> AnyView {
+        if #available(iOS 26.0, macOS 26.0, *) { return content }
+        if #available(iOS 16.0, macOS 13.0, *) {
+            return AnyView(content.toolbarBackground(material(for: key) ?? .bar, for: .automatic))
+        }
+        return content
     }
 }

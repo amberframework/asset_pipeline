@@ -49,26 +49,11 @@ public class TabViewFacade: NSObject {
             #endif
         }
 
-        content = barBackground(content, materialSemantic: overrides.materialSemantic)
+        content = MaterialSemanticResolver.barBackground(content, key: overrides.materialSemantic)
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(TabHost(storage: storage, content: content))
     }
 
-    /// The tab bar's background on systems before iOS 26 and macOS 26: the
-    /// material *materialSemantic* names, or the standard bar.
-    ///
-    /// From 26 on the system draws the bar in its own Liquid Glass, so this
-    /// adds nothing, and `materialSemantic` has no effect there. A glass
-    /// effect belongs to the view it is put on: on the TabView it would cover
-    /// the content of every tab with a capsule of glass.
-    static func barBackground(_ tabs: AnyView, materialSemantic: String?) -> AnyView {
-        if #available(iOS 26.0, macOS 26.0, *) { return tabs }
-        if #available(iOS 16.0, macOS 13.0, *) {
-            let material = MaterialSemanticResolver.material(for: materialSemantic ?? "system_resolved") ?? .bar
-            return AnyView(tabs.toolbarBackground(material, for: .automatic))
-        }
-        return tabs
-    }
 }
 
 private struct TabHost<Content: View>: View {
