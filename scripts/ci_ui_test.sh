@@ -68,7 +68,15 @@ fi
 SCAN
 cat > compare <<'COMPARE'
 #!/bin/bash
-slug=$(cat "$4") || exit 1
+slug=$(head -1 "$4") || exit 1
+if [[ "$2" = "$PWD/tmp/audit/$slug.png" ]]; then
+  # One picture of a screen against its first picture.
+  [[ "$6" = "docs/initiative-cross-platform-ui/baselines/$SURFACE/$slug-light.tolerance.json" ]] || exit 1
+  echo "$4" >> pictures
+  if [[ "$4" = "$PWD/tmp/audit/$DRIFT.png" ]]; then echo '[FAIL] pixel_diff=5001 max=5000'; exit 1; fi
+  echo '[PASS] pixel_diff=5000 max=5000'
+  exit
+fi
 echo "$slug" >> screens
 [[ "$2" = "docs/initiative-cross-platform-ui/baselines/$SURFACE/$slug-light.png" && "$slug" != "$FAIL_SCREEN" ]]
 COMPARE
@@ -112,8 +120,23 @@ reject 1 'Missing web HTML: output/initiative-demo/demo-sign-in-light.html' bash
 rm output/initiative-demo/demo-sign-in-light.html
 reject 1 'Missing web HTML: output/initiative-demo/demo-sign-in-light.html' bash "$audit" web
 
+# Pictures 2 to 5 of every screen meet picture 1, and the spread is listed.
+check_spread() {
+  while read -r slug; do
+    for picture in 2 3 4 5; do echo "$PWD/tmp/audit/$slug-again-$picture.png"; done
+  done < expected | diff - pictures
+  while read -r slug; do
+    grep -Fx "$1 $slug pictures 2 to 5 differ from picture 1 by 5000 5000 5000 5000 pixels" log
+  done < expected
+}
 export SURFACE=macos SIZE=1440x1280
+: > pictures
 check_screens macos
+check_spread macos
+# One pixel past the limit in one later picture is a failure.
+DRIFT=demo-detail-again-5 reject 1 \
+  'macos demo-detail picture 5 differs from picture 1: [FAIL] pixel_diff=5001 max=5000' bash "$audit" macos
+grep -Fx 'macos demo-detail pictures 2 to 5 differ from picture 1 by 5000 5000 5000 5001 pixels' log
 # The first failure must survive all four later successes.
 : > screens
 FAIL_SCREEN=demo-sign-in reject 1 'Visual comparison failed for macos demo-sign-in' bash "$audit" macos
@@ -127,40 +150,98 @@ done
 rm "$DEMO/macos/bin/cascade"
 reject 1 'Missing executable: demo/macos/bin/cascade' bash "$audit" macos
 
-# The simulator can still show only its status bar after launch.
+# The fake app signals from launch SIGNAL_AT on, its display has content from
+# launch CONTENT_AT on, and its pictures stop changing at picture STILL_AT.
 cat > xcrun <<'SIMULATOR'
 #!/bin/bash
 echo "$*" >> simctl
 case "$2" in
   create) test "$4" = 'iPhone 17' && echo device ;;
   bootstatus) if [[ "$FAIL_BOOT" = 1 ]]; then echo 'Boot failed' >&2; exit 2; fi ;;
-  launch) test ! -e launched || exit 1; echo "$6" > launched; echo 0 > attempts ;;
-  io)
-    count=$(($(cat attempts) + 1))
-    echo "$count" > attempts
-    if (( count < READY_AT )); then echo blank; else cat launched; fi > "$5"
+  status_bar) [[ "$3 $4 $5 $6" = 'device override --time 9:41' ]] ;;
+  get_app_container) [[ "$5" = data ]] && echo "$PWD/container" ;;
+  launch)
+    test ! -e launched || exit 1
+    test "$FAIL_LAUNCH" != 1 || exit 1
+    test ! -e container/tmp/cascade-drawn || exit 1
+    [[ "$5 $7 $8" = '-DemoSlug -DrawnSignal cascade-drawn' ]] || exit 1
+    echo "$6" > launched
+    echo 0 > shots
+    echo $(($(cat launches) + 1)) > launches
+    if (( $(cat launches) >= SIGNAL_AT )); then echo -n "$6" > container/tmp/cascade-drawn; fi
     ;;
-  terminate) rm launched && test "$(cat attempts)" = "$READY_AT" ;;
-  shutdown) test "$FAIL_BOOT" != 1 ;;
+  io)
+    count=$(($(cat shots) + 1))
+    echo "$count" > shots
+    if (( $(cat launches) < CONTENT_AT )); then echo blank > "$5"; exit; fi
+    { cat launched; if (( count < STILL_AT )); then echo "$count"; fi; } > "$5"
+    ;;
+  terminate) rm launched ;;
 esac
 SIMULATOR
-printf '#!/bin/bash\nexit 0\n' > sleep
-cp sleep tar
+printf '#!/bin/bash\necho x >> sleeps\n' > sleep
+printf '#!/bin/bash\nexit 0\n' > tar
 chmod +x xcrun sleep tar
-export SURFACE=ios SIZE=1206x2622
+mkdir -p container/tmp
+export SURFACE=ios SIZE=1206x2622 SIGNAL_AT=1 CONTENT_AT=1 STILL_AT=1
 printf '%s\n' 'simctl shutdown device' 'simctl delete device' > cleanup
 FAIL_BOOT=1 reject 2 'Boot failed' bash "$audit" ios
 tail -n 2 simctl | diff cleanup -
 echo 'simctl terminate device com.assetpipeline.cascade.CascadeDemo' > teardown
 cat cleanup >> teardown
-READY_AT=1 check_screens ios
+fresh() {
+  echo 0 > launches
+  : > pictures
+  : > screens
+  : > sleeps
+  : > simctl
+}
+
+fresh
+check_screens ios
+check_spread ios
+test "$(cat launches)" = 25
 tail -n 3 simctl | diff teardown -
-READY_AT=5 check_screens ios
-tail -n 3 simctl | diff teardown -
-: > screens
-READY_AT=6 reject 1 'No iOS content for demo-sign-in after 5 captures' bash "$audit" ios
-test "$(cat attempts)" = 5
-test ! -s screens
+if grep -F 'Blank iOS launch' log; then exit 1; fi
+
+# Every blank launch is named, and the third may still succeed.
+for blank in SIGNAL_AT CONTENT_AT; do
+  if [[ $blank = SIGNAL_AT ]]; then reason='no drawn signal after 30 seconds'
+  else reason='the app reported a drawn screen, the display is one color'; fi
+  rm -f tmp/audit/*-blank-*.png
+  fresh
+  export "$blank=3"
+  check_screens ios
+  test "$(cat launches)" = 27
+  for launch in 1 2; do
+    grep -Fx "::warning title=Blank iOS launch::demo-sign-in launch $launch of 3: $reason" log
+    test -s "tmp/audit/demo-sign-in-blank-$launch.png"
+  done
+  test "$(grep -Fc 'Blank iOS launch' log)" = 2
+  fresh
+  export "$blank=4"
+  reject 1 'No iOS content for demo-sign-in after 3 launches' bash "$audit" ios
+  test "$(cat launches)" = 3
+  test ! -s screens
+  tail -n 3 simctl | diff teardown -
+  export "$blank=1"
+done
+
+# A moving screen is photographed until two pictures agree, ten at most.
+fresh
+STILL_AT=9 check_screens ios
+if grep -F 'iOS screen keeps moving' log; then exit 1; fi
+fresh
+STILL_AT=10 check_screens ios
+grep -Fx '::warning title=iOS screen keeps moving::demo-sign-in still changed in picture 10' log
+test "$(cat shots)" = 10
+
+# A picture that misses its reference is final: 25 launches, no more.
+fresh
+FAIL_SCREEN=demo-tier-three reject 1 'Visual comparison failed for ios demo-tier-three' bash "$audit" ios
+test "$(cat launches)" = 25
+fresh
+FAIL_LAUNCH=1 reject 1 'Could not launch demo-sign-in' bash "$audit" ios
 tail -n 3 simctl | diff teardown -
 
 # Exercise the standalone AppKit lane with two distinguishable object files.

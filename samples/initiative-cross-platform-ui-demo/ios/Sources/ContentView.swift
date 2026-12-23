@@ -28,6 +28,7 @@ struct CascadeHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         if let view = CascadeBridge.render(slug: slug) {
+            DrawnSignal.start(for: view, slug: slug)
             return view
         }
         let fallback = UILabel()
