@@ -12,7 +12,7 @@ related: []
 
 A box creates a visually distinct group of logically related information and components.
 
-![A stylized representation of a group of interface elements within a rounded rectangle. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-box-intro.png)
+[Picture: A stylized representation of a group of interface elements within a rounded rectangle. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/boxes) `components-box-intro.png`
 
 By default, a box uses a visible border or background color to separate its contents from the rest of the interface. A box can also include a title.
 

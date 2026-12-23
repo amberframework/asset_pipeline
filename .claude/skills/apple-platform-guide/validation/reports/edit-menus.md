@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Edit menus -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-edit-menu-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/edit-menus), picture `components-edit-menu-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/edit-menus-macos-light.png)
+macOS light capture: `../screenshots/edit-menus-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/edit-menus-macos-dark.png)
+macOS dark capture: `../screenshots/edit-menus-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/edit-menus-ios-light.png)
+iOS light capture: `../screenshots/edit-menus-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/edit-menus-ios-dark.png)
+iOS dark capture: `../screenshots/edit-menus-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

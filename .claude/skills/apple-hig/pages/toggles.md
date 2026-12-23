@@ -12,7 +12,7 @@ related: []
 
 A toggle lets people choose between a pair of opposing states, like on and off, using a different appearance to indicate each state.
 
-![A stylized representation of two labeled switch controls. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-toggles-intro.png)
+[Picture: A stylized representation of two labeled switch controls. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/toggles) `components-toggles-intro.png`
 
 A toggle can have various styles, such as switch and checkbox, and different platforms can use these styles in different ways. For guidance, see [Platform considerations](./toggles.md).
 
@@ -36,15 +36,15 @@ In addition to toggles, all platforms also support buttons that behave like togg
 
 **Change the default color of a switch only if necessary.** The default green color tends to work well in most cases, but you might want to use your app’s accent color instead. Be sure to use a color that provides enough contrast with the uncolored appearance to be perceptible.
 
-![An illustration of two list rows, one with an active switch toggle and one with an inactive switch toggle. The active toggle is tinted green with the standard switch color.](../images/toggles-ios-default-color.png)
+[Picture: An illustration of two list rows, one with an active switch toggle and one with an inactive switch toggle. The active toggle is tinted green with the standard switch color.](https://developer.apple.com/design/human-interface-guidelines/toggles) `toggles-ios-default-color.png`
 
-![An illustration of two list rows, one with an active switch toggle and one with an inactive switch toggle. The active toggle is tinted purple with a custom switch color.](../images/toggles-ios-custom-color.png)
+[Picture: An illustration of two list rows, one with an active switch toggle and one with an inactive switch toggle. The active toggle is tinted purple with a custom switch color.](https://developer.apple.com/design/human-interface-guidelines/toggles) `toggles-ios-custom-color.png`
 
 **Outside of a list, use a button that behaves like a toggle, not a switch.** For example, the Phone app uses a toggle on the filter button to let users filter their recent calls.  The app adds a blue highlight to indicate when the toggle is active, and removes it when the toggle is inactive.
 
-![A screenshot of the top half of the Phone app on iPhone, showing the filtered list of recent missed calls. The filter button in the top trailing corner has a blue highlight, indicating that the toggle is active.](../images/toggles-ios-phone-filter-on.png)
+[Picture: A screenshot of the top half of the Phone app on iPhone, showing the filtered list of recent missed calls. The filter button in the top trailing corner has a blue highlight, indicating that the toggle is active.](https://developer.apple.com/design/human-interface-guidelines/toggles) `toggles-ios-phone-filter-on.png`
 
-![A screenshot of the top half of the Phone app on iPhone, showing all recent calls. The filter button in the top trailing corner has no highlight, indicating that the toggle is inactive.](../images/toggles-ios-phone-filter-off.png)
+[Picture: A screenshot of the top half of the Phone app on iPhone, showing all recent calls. The filter button in the top trailing corner has no highlight, indicating that the toggle is inactive.](https://developer.apple.com/design/human-interface-guidelines/toggles) `toggles-ios-phone-filter-off.png`
 
 **Avoid supplying a label that explains the button’s purpose.** The interface icon you create — combined with the alternative background appearances you supply — help people understand what the button does. For developer guidance, see [changesSelectionAsPrimaryAction](https://developer.apple.com/documentation/UIKit/UIButton/changesSelectionAsPrimaryAction).
 
@@ -68,7 +68,7 @@ A checkbox is a small, square button that’s empty when the button is off, cont
 
 **Use a checkbox instead of a switch if you need to present a hierarchy of settings.** The visual style of checkboxes helps them align well and communicate grouping. By using alignment — generally along the leading edge of the checkboxes — and indentation, you can show dependencies, such as when the state of a checkbox governs the state of subordinate checkboxes.
 
-![An illustration showing a layout that includes two levels of checkboxes.](../images/checkbox-alignment.png)
+[Picture: An illustration showing a layout that includes two levels of checkboxes.](https://developer.apple.com/design/human-interface-guidelines/toggles) `checkbox-alignment.png`
 
 **Consider using radio buttons if you need to present a set of more than two mutually exclusive options.** When people need to choose from options in addition to just “on” or “off,” using multiple radio buttons can help you clarify each option with a unique label.
 
@@ -76,23 +76,23 @@ A checkbox is a small, square button that’s empty when the button is off, cont
 
 **Accurately reflect a checkbox’s state in its appearance.** A checkbox’s state can be on, off, or mixed. If you use a checkbox to globally turn on and off multiple subordinate checkboxes, show a mixed state when the subordinate checkboxes have different states. For example, you might need to present a text-style setting that turns all styles on or off, but also lets people choose a subset of individual style settings like bold, italic, or underline. For developer guidance, see [allowsMixedState](https://developer.apple.com/documentation/AppKit/NSButton/allowsMixedState).
 
-![An illustration that shows a checkbox with the on state, which looks like a small rounded square with blue fill and a white checkmark.](../images/checkbox-selected.png)
+[Picture: An illustration that shows a checkbox with the on state, which looks like a small rounded square with blue fill and a white checkmark.](https://developer.apple.com/design/human-interface-guidelines/toggles) `checkbox-selected.png`
 
-![An illustration that shows a checkbox with the off state, which looks like a small rounded square with no fill.](../images/checkbox-deselected.png)
+[Picture: An illustration that shows a checkbox with the off state, which looks like a small rounded square with no fill.](https://developer.apple.com/design/human-interface-guidelines/toggles) `checkbox-deselected.png`
 
-![An illustration that shows a checkbox with the mixed state, which looks like a small rounded square with blue fill and a white hyphen.](../images/checkbox-mixed.png)
+[Picture: An illustration that shows a checkbox with the mixed state, which looks like a small rounded square with blue fill and a white hyphen.](https://developer.apple.com/design/human-interface-guidelines/toggles) `checkbox-mixed.png`
 
 #### Radio buttons
 
 A radio button is a small, circular button followed by a label. Typically displayed in groups of two to five, radio buttons present a set of mutually exclusive choices.
 
-![An illustration that shows five items in a column, each with a radio button preceding the text Radio Button Label. The radio button for the third item is filled, indicating that it's selected.](../images/radio-button-example.png)
+[Picture: An illustration that shows five items in a column, each with a radio button preceding the text Radio Button Label. The radio button for the third item is filled, indicating that it's selected.](https://developer.apple.com/design/human-interface-guidelines/toggles) `radio-button-example.png`
 
 A radio button’s state is either selected (a filled circle) or deselected (an empty circle). Although a radio button can also display a mixed state (indicated by a dash), this state is rarely useful because you can communicate multiple states by using additional radio buttons. If you need to show that a setting or item has a mixed state, consider using a checkbox instead.
 
-![An illustration that shows a selected radio button, which looks like a white dot centered in a small circle with a dark fill.](../images/radio-button-selected.png)
+[Picture: An illustration that shows a selected radio button, which looks like a white dot centered in a small circle with a dark fill.](https://developer.apple.com/design/human-interface-guidelines/toggles) `radio-button-selected.png`
 
-![An illustration that shows a deselected radio button, which looks like a small, empty circle.](../images/radio-button-deselected.png)
+[Picture: An illustration that shows a deselected radio button, which looks like a small, empty circle.](https://developer.apple.com/design/human-interface-guidelines/toggles) `radio-button-deselected.png`
 
 **Prefer a set of radio buttons to present mutually exclusive options.** If you need to let people choose multiple options in a set, use checkboxes instead.
 
@@ -102,7 +102,7 @@ A radio button’s state is either selected (a filled circle) or deselected (an 
 
 **Use consistent spacing when you display radio buttons horizontally.** Measure the space needed to accommodate the longest button label, and use that measurement consistently.
 
-![An illustration that shows three items in a row, with a radio button preceding each item. The first and third items have long text labels, while the second has a short label. The horizontal space each item occupies is equal. A filled radio button precedes the second item, indicating that it's selected.](../images/radio-button-equal-spacing.png)
+[Picture: An illustration that shows three items in a row, with a radio button preceding each item. The first and third items have long text labels, while the second has a short label. The horizontal space each item occupies is equal. A filled radio button precedes the second item, indicating that it's selected.](https://developer.apple.com/design/human-interface-guidelines/toggles) `radio-button-equal-spacing.png`
 
 ## Resources
 

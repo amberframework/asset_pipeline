@@ -12,17 +12,17 @@ related: []
 
 A token field is a type of text field that can convert text into *tokens* that are easy to select and manipulate.
 
-![A stylized representation of a text field containing a person's name formatted as a token. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-token-field-intro.png)
+[Picture: A stylized representation of a text field containing a person's name formatted as a token. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/token-fields) `components-token-field-intro.png`
 
 For example, Mail uses token fields for the address fields in the compose window. As people enter recipients, Mail converts the text that represents each recipient’s name into a token. People can select these recipient tokens and drag to reorder them or move them into a different field.
 
 You can configure a token field to present people with a list of suggestions as they enter text into the field. For example, Mail suggests recipients as people type in an address field. When people select a suggested recipient, Mail inserts the recipient into the field as a token.
 
-![A partial screenshot of a Mail compose window in which tokens represent some recipients.](../images/token-fields-suggestion.png)
+[Picture: A partial screenshot of a Mail compose window in which tokens represent some recipients.](https://developer.apple.com/design/human-interface-guidelines/token-fields) `token-fields-suggestion.png`
 
 An individual token can also include a contextual menu that offers information about the token or editing options. For example, a recipient token in Mail includes a contextual menu with commands for editing the recipient name, marking the recipient as a VIP, and viewing the recipient’s contact card, among others.
 
-![A partial screenshot of a Mail compose window in which one recipient token reveals a menu of commands.](../images/token-fields-contextual.png)
+[Picture: A partial screenshot of a Mail compose window in which one recipient token reveals a menu of commands.](https://developer.apple.com/design/human-interface-guidelines/token-fields) `token-fields-contextual.png`
 
 Tokens can also represent search terms in some situations; for guidance, see [Search fields](./search-fields.md).
 

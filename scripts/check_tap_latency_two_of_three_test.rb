@@ -37,6 +37,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
     poster.define_singleton_method(:touches_native_ui?) { |_paths| true }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
+    poster.define_singleton_method(:lane_pool_path) { nil }
     poster.define_singleton_method(:start_run) do |label|
       test.instance_variable_set(:@starts, test.instance_variable_get(:@starts) + 1)
       @run_id = "#{label}-#{test.instance_variable_get(:@starts)}"
@@ -107,6 +108,85 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     JSON.parse(File.read(File.join(@work, "state", "pardon_history.json")))
   end
 
+  def test_pool_queue_yields_between_both_retries_without_losing_a_run
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    events = []
+    waiting = [true, true, false, true, false]
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number]
+      waiting.shift
+    end
+    @poster.define_singleton_method(:sleep) { |_seconds| events << [:yield, @run_number] }
+    check
+    assert_equal [[:queue, 2], [:yield, 2], [:queue, 2], [:yield, 2], [:queue, 2],
+                  [:queue, 3], [:yield, 3], [:queue, 3]], events
+    assert_equal 3, @starts
+    assert_equal [nil, 2, 3], history.fetch("press").map { |entry| entry["run"] }
+    assert_equal 1, @baselines.uniq.size
+    assert_equal "success", final_status[1]
+    assert_includes final_status[2], "run 1 FAIL 1, run 2 PASS, run 3 PASS"
+  end
+
+  def test_pool_queue_rechecks_the_head_after_yielding_before_run_two
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    waiting = [true, false]
+    @poster.define_singleton_method(:pool_jobs_waiting?) { waiting.shift }
+    test = self
+    @poster.define_singleton_method(:sleep) { |_seconds| test.instance_variable_set(:@head, "b" * 40) }
+    check
+    assert_equal 1, @starts
+    assert_equal "success", final_status[1]
+    assert_includes final_status[2], "Superseded by a newer head; no verdict"
+  end
+
+  def test_pool_queue_clear_at_zero_seconds_retries_without_sleeping
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    events = []
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number]
+      false
+    end
+    @poster.define_singleton_method(:sleep) { |_seconds| events << [:yield, @run_number] }
+    Process.stub(:clock_gettime, ->(_clock) { 0 }) { check }
+    assert_equal [[:queue, 2], [:queue, 3]], events
+    assert_equal 3, @starts
+    assert_equal "success", final_status[1]
+  end
+
+  def test_pool_queue_clearing_one_second_before_the_wait_limit_finishes_the_retry
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    elapsed = 0
+    waiting = [true, true, false, false]
+    events = []
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number, elapsed]
+      waiting.shift
+    end
+    @poster.define_singleton_method(:sleep) do |_seconds|
+      events << [:yield, @run_number, elapsed]
+      # Hold the clock at the last valid second for both the busy and clear polls.
+      elapsed = CheckTapLatencyForOpenBranches::POOL_YIELD_LIMIT_SECONDS - 1
+    end
+    Process.stub(:clock_gettime, ->(_clock) { elapsed }) { check }
+    assert_equal [[:queue, 2, 0], [:yield, 2, 0], [:queue, 2, 7199], [:yield, 2, 7199],
+                  [:queue, 2, 7199], [:queue, 3, 7199]], events
+    assert_equal 3, @starts
+    assert_equal "success", final_status[1]
+  end
+
+  def test_pool_queue_at_the_wait_limit_keeps_the_claim_and_reports_an_error
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    @poster.define_singleton_method(:pool_jobs_waiting?) { true }
+    elapsed = 0
+    @poster.define_singleton_method(:sleep) { |seconds| elapsed += seconds }
+    Process.stub(:clock_gettime, ->(_clock) { elapsed }) { check }
+    assert_equal 7200, elapsed
+    assert_equal 1, @starts
+    assert_equal ["pending", "Yielding to other jobs before run 2"], @statuses[-2][1..2]
+    assert_equal "error", final_status[1]
+    assert_includes File.read(File.join(@work, "logs/status_check.log")), "CheckRefused: Mac still busy after yielding for 2 hours"
+  end
+
   def test_a_first_run_that_passes_is_the_only_run
     @outputs = [pass]
     check
@@ -163,6 +243,20 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     check
     assert_equal 2, @starts
     assert_includes final_status[2], "2 gates failed in 2 of 2 runs"
+  end
+
+  def test_release_heads_keep_pardons_without_counting_them_as_main
+    @poster.define_singleton_method(:release_head) { |candidate| candidate[:sha] }
+    @outputs = [pass(["toggle"]), pass(["toggle"]), pass(["toggle"]), failed_run("effect_01 / stall_count")]
+    4.times { @poster.send(:check_and_report, { sha: SHA, pull_number: nil, release_branch: "release/1" }) }
+    assert_equal 4, @starts
+    assert_equal ["release/1"] * 4, history.fetch("toggle").map { |entry| entry["branch"] }
+    assert_equal 3, history.fetch("toggle").count { |entry| entry["pardoned"] }
+    record = JSON.parse(File.read(File.join(@work, "state", "investigations.json"))).fetch("toggle")
+    assert_empty @poster.send(:list_of_main_runs, record)
+    refute File.exist?(File.join(@work, "state", "effect_regressions_on_main.jsonl"))
+    assert_empty @comments
+    assert_empty @table_comments
   end
 
   def test_main_runs_once

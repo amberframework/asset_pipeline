@@ -12,7 +12,7 @@ related: []
 
 Onboarding can help people get a quick start using your app or game.
 
-![A sketch of a waving hand, suggesting a gesture of welcoming. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](../images/patterns-onboarding-intro.png)
+[Picture: A sketch of a waving hand, suggesting a gesture of welcoming. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/onboarding) `patterns-onboarding-intro.png`
 
 Ideally, people can understand your app or game simply by experiencing it, but if onboarding is necessary, design a flow that’s fast, fun, and optional. When available, onboarding occurs after [Launching](./launching.md) is complete — it isn’t part of the launch experience.
 

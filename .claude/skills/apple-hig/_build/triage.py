@@ -387,7 +387,8 @@ def load_priority_map(matrix_path: Path) -> dict:
 # HIG page image extraction
 # -------------------------------------------------------------------------
 
-IMAGE_LINE_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+# pin_images.py writes a picture as: [Picture: description](Apple's page) `<name>`
+PICTURE_LINK_RE = re.compile(r"\[Picture: .*?\]\(https://[^)\s]+\) `([^`]+)`")
 
 
 def find_first_image(page_path: Path) -> str | None:
@@ -398,21 +399,11 @@ def find_first_image(page_path: Path) -> str | None:
     if not page_path.exists():
         return None
     for line in page_path.read_text().splitlines():
-        m = IMAGE_LINE_RE.search(line)
-        if m:
-            raw = m.group(1).strip()
-            # The pages reference ../images/<file>.png ; emit relative to
-            # apple-platform-guide/validation/ (which sits next to apple-hig),
-            # so we use ../apple-hig/images/<file> per the plan's spot-check.
-            if raw.startswith("../images/"):
-                fname = raw[len("../images/"):]
-            elif raw.startswith("images/"):
-                fname = raw[len("images/"):]
-            elif raw.startswith("./images/"):
-                fname = raw[len("./images/"):]
-            else:
-                # external URL or unexpected — skip
-                continue
+        match = PICTURE_LINK_RE.search(line)
+        if match:
+            # Emit relative to apple-platform-guide/validation/ (which sits
+            # next to apple-hig), per the plan's spot-check.
+            fname = match.group(1)
             return f"../apple-hig/images/{fname}"
     return None
 

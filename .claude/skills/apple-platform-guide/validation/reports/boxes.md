@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Boxes -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-box-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/boxes), picture `components-box-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/boxes-macos-light.png)
+macOS light capture: `../screenshots/boxes-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/boxes-macos-dark.png)
+macOS dark capture: `../screenshots/boxes-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/boxes-ios-light.png)
+iOS light capture: `../screenshots/boxes-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/boxes-ios-dark.png)
+iOS dark capture: `../screenshots/boxes-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

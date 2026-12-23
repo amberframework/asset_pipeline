@@ -9,14 +9,14 @@ module Components
         super("br", **attrs)
       end
     end
-    
+
     # Represents the <hr> element - thematic break
     class Hr < VoidElement
       def initialize(**attrs)
         super("hr", **attrs)
       end
     end
-    
+
     # Represents the <area> element - clickable area in image map
     class Area < VoidElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `href` is URL-bearing,
@@ -34,11 +34,11 @@ module Components
       # Validate area-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "shape"
           valid_shapes = ["default", "rect", "circle", "poly"]
-          if value && !valid_shapes.includes?(value)
+          if value && !keyword?(value, valid_shapes)
             raise ArgumentError.new("Invalid shape value: #{value}")
           end
         when "coords"
@@ -49,7 +49,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <base> element - document base URL
     class Base < VoidElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `href` sets the document's
@@ -68,7 +68,7 @@ module Components
       # Validate base-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "target"
           valid_targets = ["_blank", "_self", "_parent", "_top"]
@@ -76,7 +76,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <wbr> element - line break opportunity
     class Wbr < VoidElement
       def initialize(**attrs)

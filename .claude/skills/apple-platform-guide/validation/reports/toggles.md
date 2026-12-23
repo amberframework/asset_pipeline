@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Toggles — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-toggles-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/toggles), picture `components-toggles-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/toggles-macos-light.png)
+macOS light capture: `../screenshots/toggles-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/toggles-macos-dark.png)
+macOS dark capture: `../screenshots/toggles-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/toggles-ios-light.png)
+iOS light capture: `../screenshots/toggles-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/toggles-ios-dark.png)
+iOS dark capture: `../screenshots/toggles-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

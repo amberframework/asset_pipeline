@@ -12,7 +12,7 @@ related: []
 
 HomeKit lets people securely control connected accessories in their homes using Siri or the Home app on iPhone, iPad, Apple Watch, and Mac.
 
-![A sketch of the HomeKit icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-HomeKit-intro.png)
+[Picture: A sketch of the HomeKit icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/homekit) `technologies-HomeKit-intro.png`
 
 In iOS, the Home app also lets people manage and configure accessories.
 
@@ -101,10 +101,10 @@ A *zone* represents an area in the home that contains multiple rooms, such as *u
 
 |  | Example service names |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Reading lamp |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | 📚 lamp |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | 2nd garage door |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | #2 garage door |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Reading lamp |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | 📚 lamp |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | 2nd garage door |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | #2 garage door |
 
 **Help people avoid creating names that include location information.** Although it’s natural for someone to use “kitchen light” to name a light in the kitchen, including the room name in the service name can lead to unpredictable results when controlling the accessory by voice. Your app can detect service names that duplicate location information and help people fix them. For example, you might present a post-setup experience that removes the room or zone from a service name and encourages people to assign the accessory to that room or zone instead.
 
@@ -176,11 +176,11 @@ Your app can display still images or streaming video from a connected HomeKit IP
 
 Use the HomeKit icon in setup or instructional communications related to HomeKit technology.
 
-![The HomeKit icon.](../images/homekit-glyph@2x.png)
+[Picture: The HomeKit icon.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-glyph@2x.png`
 
 In addition, you can use the Apple Home app icon when referencing the Apple Home app or in a button that opens the Apple Home app [product page](https://itunes.apple.com/us/app/home/id1110145103?mt=8) in the App Store.
 
-![The Apple Home app icon, which includes a stylized house with a chimney on the right side of its roof, depicted in graduated shades of orange.](../images/homeapp-icon.png)
+[Picture: The Apple Home app icon, which includes a stylized house with a chimney on the right side of its roof, depicted in graduated shades of orange.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homeapp-icon.png`
 
 **Use only Apple-provided icons.** Don’t create your own HomeKit or Home app icon design or attempt to mimic the Apple-provided designs. Download HomeKit icons in [Resources](https://developer.apple.com/design/resources/).
 
@@ -192,53 +192,53 @@ You have several options for displaying the HomeKit icon.
 
 Use the HomeKit icon on white or light backgrounds when other technology icons appear in black.
 
-![A black outlined HomeKit icon.](../images/homekit-black-icon-set.png)
+[Picture: A black outlined HomeKit icon.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-black-icon-set.png`
 
 #### White HomeKit icon
 
 Use the HomeKit icon on black or dark backgrounds when other technology icons appear in white.
 
-![A white outlined HomeKit icon.](../images/homekit-white-icon-set.png)
+[Picture: A white outlined HomeKit icon.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-white-icon-set.png`
 
 #### Custom color HomeKit icon
 
 Use a custom color when other technology icons appear in the same color.
 
-![A blue outlined HomeKit icon.](../images/homekit-custom-color-icon-set.png)
+[Picture: A blue outlined HomeKit icon.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-custom-color-icon-set.png`
 
 **Position the HomeKit icon consistently with other technology icons.** When other technology icons are contained within shapes, treat the HomeKit icon in the same manner.
 
-![An illustration of three app icons listed in a horizontal row. Text above the icons reads 'Integrate with'. The leftmost app icon is the HomeKit icon in a circle, above the text 'Apple HomeKit'. The remaining two app icons contain squares with dashed frames witihn circles, above text that reads 'Technology'.](../images/homekit-settings.png)
+[Picture: An illustration of three app icons listed in a horizontal row. Text above the icons reads 'Integrate with'. The leftmost app icon is the HomeKit icon in a circle, above the text 'Apple HomeKit'. The remaining two app icons contain squares with dashed frames witihn circles, above text that reads 'Technology'.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-settings.png`
 
 **Use the HomeKit icon noninteractively.** Don’t use the icon and the name *HomeKit* in custom interactive elements or buttons. You can use the Apple Home app icon to open the app’s product page in the App Store.
 
-![An illustration of an incorrectly used HomeKit icon in a circular button styled with a chrome appearance.](../images/homekit-donot1.png)
+[Picture: An illustration of an incorrectly used HomeKit icon in a circular button styled with a chrome appearance.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-donot1.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png`
 
-![An illustration of a button incorrectly titled 'HomeKit' with a custom gradient background.](../images/homekit-donot2.png)
+[Picture: An illustration of a button incorrectly titled 'HomeKit' with a custom gradient background.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-donot2.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png`
 
 **Don’t use the HomeKit icon within text or as a replacement for the word HomeKit.** See [Referring to HomeKit](./homekit.md) to learn how to properly reference HomeKit in text.
 
-![The first in a series of images showing examples of the HomeKit icon when used in text. In this example, the icon correctly appears first in the line, and then the text 'Lights set with HomeKit.'](../images/homekit-lights-right.png)
+[Picture: The first in a series of images showing examples of the HomeKit icon when used in text. In this example, the icon correctly appears first in the line, and then the text 'Lights set with HomeKit.'](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-lights-right.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png`
 
-![The second in a series of images showing examples of the HomeKit icon when used in text. This example depicts the icon incorrectly positioned after the word 'with' in the text 'Lights set with HomeKit.'](../images/homekit-lights-wrong1.png)
+[Picture: The second in a series of images showing examples of the HomeKit icon when used in text. This example depicts the icon incorrectly positioned after the word 'with' in the text 'Lights set with HomeKit.'](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-lights-wrong1.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png`
 
-![The third in a series of images showing examples of the HomeKit icon when used in text. This example depicts the icon incorrectly positioned at the end of the line of text that reads 'Lights set with'.](../images/homekit-lights-wrong2.png)
+[Picture: The third in a series of images showing examples of the HomeKit icon when used in text. This example depicts the icon incorrectly positioned at the end of the line of text that reads 'Lights set with'.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-lights-wrong2.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png`
 
 **Pair the icon with the name *HomeKit* correctly.** You can show the name below or beside the icon if other technologies are referenced in this way. Use the same font that’s used on the rest of your layout. For related guidance, see [Referring to HomeKit](./homekit.md).
 
-![An illustration of a view containing setup information within an app. The top of the view includes the title 'Setup' above a divider line. Three rows with icons, text, and disclosure buttons for displaying additional information appear below the divider. The first row includes the HomeKit icon followed by the word 'HomeKit'. The other  two rows display dashed squares representing other app icons, each followed by the word 'Name'.](../images/homekit-setup.png)
+[Picture: An illustration of a view containing setup information within an app. The top of the view includes the title 'Setup' above a divider line. Three rows with icons, text, and disclosure buttons for displaying additional information appear below the divider. The first row includes the HomeKit icon followed by the word 'HomeKit'. The other  two rows display dashed squares representing other app icons, each followed by the word 'Name'.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-setup.png`
 
-![An illustration of a view containing a grid of four app buttons. The top of the view includes the title 'Apps' above a divider line. Two rows of buttons and labels appear below the divider. The first button in the first row includes the Apple Home app icon, and appears above the text 'Apple Home'. The remaining buttons include dashed squares representing other app icons, and each appears above the text 'App Name'.](../images/homekit-apps.png)
+[Picture: An illustration of a view containing a grid of four app buttons. The top of the view includes the title 'Apps' above a divider line. Two rows of buttons and labels appear below the divider. The first button in the first row includes the Apple Home app icon, and appears above the text 'Apple Home'. The remaining buttons include dashed squares representing other app icons, and each appears above the text 'App Name'.](https://developer.apple.com/design/human-interface-guidelines/homekit) `homekit-apps.png`
 
 ## Referring to HomeKit
 
@@ -255,8 +255,8 @@ Use a custom color when other technology icons appear in the same color.
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Use HomeKit to turn on your lights from your iPhone or iPad. |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | Use HomeKit to turn on your lights from your iOS devices. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Use HomeKit to turn on your lights from your iPhone or iPad. |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | Use HomeKit to turn on your lights from your iOS devices. |
 
 See [Guidelines for Using Apple Trademarks](https://www.apple.com/legal/intellectual-property/guidelinesfor3rdparties.html).
 
@@ -268,37 +268,37 @@ See [Guidelines for Using Apple Trademarks](https://www.apple.com/legal/intellec
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | [Brand] lightbulbs work with HomeKit. |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | HomeKit-enabled thermostat. |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | You can use HomeKit with [App Name]. |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | HomeKit lightbulbs. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | [Brand] lightbulbs work with HomeKit. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | HomeKit-enabled thermostat. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | You can use HomeKit with [App Name]. |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | HomeKit lightbulbs. |
 
 **Don’t suggest that HomeKit is performing an action or function.**
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Back door is unlocked with HomeKit. |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | HomeKit unlocked the back door. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Back door is unlocked with HomeKit. |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | HomeKit unlocked the back door. |
 
 **Use the name *Apple* with the name *HomeKit*, if desired.**
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Compatible with Apple HomeKit. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Compatible with Apple HomeKit. |
 
 **Use the name *HomeKit* for setup, configuration, and instructions, if desired.**
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Open HomeKit settings. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Open HomeKit settings. |
 
 **Use the app name *Apple Home* whenever referring specifically to the app.** On the first mention of the app in body copy, use the complete name *Apple Home*. Subsequent mentions can refer to the Home app.
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Open the Apple Home app. |
-| ![A checkmark in a circle to indicate correct usage.](../images/checkmark.png) | Open the Apple Home app. Your accessory and room will now appear in the Home app. |
-| ![An X in a circle to indicate incorrect usage.](../images/crossout.png) | Open Home. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Open the Apple Home app. |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `checkmark.png` | Open the Apple Home app. Your accessory and room will now appear in the Home app. |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/homekit) `crossout.png` | Open Home. |
 
 ## Platform considerations
 

@@ -12,7 +12,7 @@ related: []
 
 Near-field communication (NFC) allows devices within a few centimeters of each other to exchange information wirelessly.
 
-![A sketch of progressively larger curved lines extending toward the right, suggesting near-field communication. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-nfc-intro.png)
+[Picture: A sketch of progressively larger curved lines extending toward the right, suggesting near-field communication. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/nfc) `technologies-nfc-intro.png`
 
 iOS apps running on supported devices can use NFC scanning to read data from electronic tags attached to real-world objects. For example, a person can scan a toy to connect it with a video game, a shopper can scan an in-store sign to access coupons, or a retail employee can scan products to track inventory.
 
@@ -20,7 +20,7 @@ iOS apps running on supported devices can use NFC scanning to read data from ele
 
 An app can support single- or multiple-object scanning when the app is active, and display a scanning sheet whenever people are about to scan something.
 
-![An illustration of a scanning sheet on iPhone, which includes the text Ready to Scan and Hold your device near the NFC tag, and a Cancel button.](../images/nfc-ready-to-scan.png)
+[Picture: An illustration of a scanning sheet on iPhone, which includes the text Ready to Scan and Hold your device near the NFC tag, and a Cancel button.](https://developer.apple.com/design/human-interface-guidelines/nfc) `nfc-ready-to-scan.png`
 
 **Don’t encourage people to make contact with physical objects.** To scan a tag, an iOS device must simply be within close proximity of the tag. It doesn’t need to actually touch the tag. Use terms like *scan* and *hold near* instead of *tap* and *touch* when asking people to scan objects.
 
@@ -41,7 +41,7 @@ An app can support single- or multiple-object scanning when the app is active, a
 
 Background tag reading lets people scan tags quickly any time, without needing to first open your app and initiate scanning. On devices that support background tag reading, the system automatically looks for nearby compatible tags whenever the screen is illuminated. After detecting and matching a tag with an app, the system shows a notification that the people can tap to send the tag data to the app for processing. Note that background reading isn’t available when an NFC scanning sheet is visible, Wallet or Apple Pay are in use, cameras are in use, the device is in Airplane Mode, and the device is locked after a restart.
 
-![An illustration of a notification banner above the Home screen on iPhone, which offers an opportunity to open a specific app to process NFC tag data detected nearby.](../images/nfc-background.png)
+[Picture: An illustration of a notification banner above the Home screen on iPhone, which offers an opportunity to open a specific app to process NFC tag data detected nearby.](https://developer.apple.com/design/human-interface-guidelines/nfc) `nfc-background.png`
 
 **Support both background and in-app tag reading.** Your app must still provide an in-app way to scan tags, for people with devices that don’t support background tag reading.
 

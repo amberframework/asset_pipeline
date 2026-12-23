@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Image wells -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-image-well-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/image-wells), picture `components-image-well-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/image-wells-macos-light.png)
+macOS light capture: `../screenshots/image-wells-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/image-wells-macos-dark.png)
+macOS dark capture: `../screenshots/image-wells-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/image-wells-ios-light.png)
+iOS light capture: `../screenshots/image-wells-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/image-wells-ios-dark.png)
+iOS dark capture: `../screenshots/image-wells-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

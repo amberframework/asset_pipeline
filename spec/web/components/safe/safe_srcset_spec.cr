@@ -49,27 +49,32 @@ describe Components::SafeSrcSet do
       Components::SafeSrcSet.parse!("a.jpg 2x").to_s.should eq("a.jpg 2x")
     end
 
-    # "0w", "1.5w" and "0x" are accepted by the current descriptor pattern; the HTML Living Standard
-    # (4.8.4.2.1) allows only integers above zero for w descriptors and densities above zero for x
-    # descriptors. Tracked in #196.
-    context "at the boundary: the smallest whole and fractional descriptors of both kinds" do
-      it "accepts the smallest whole and fractional descriptors of both kinds" do
-        Components::SafeSrcSet.parse!("a.jpg 0w, b.jpg 0x, c.jpg 1.5x, d.jpg 1.5w").to_s.should eq("a.jpg 0w, b.jpg 0x, c.jpg 1.5x, d.jpg 1.5w")
+    # HTML Living Standard §4.8.4.2.1 (srcset), §§2.3.4.2–3 (numbers).
+    it "preserves the exact byte length of a long width descriptor" do
+      input = "photo.jpg #{"9" * 4096}w"
+      output = Components::SafeSrcSet.parse!(input).to_s
+      output.bytesize.should eq(input.bytesize)
+      output.should eq(input)
+    end
+
+    context "at the boundary of a positive descriptor" do
+      it "keeps positive integer widths and fractional or exponent densities" do
+        {"1w", "01w", "99999999999w", "1x", ".5x", "1.5x", "0.01x", "1e-2x", ".5E+1x"}.each do |descriptor|
+          candidate = "a.jpg #{descriptor}"
+          Components::SafeSrcSet.parse!(candidate).to_s.should eq(candidate)
+        end
       end
     end
 
-    context "just past the boundary: malformed and doubled descriptors" do
-      it "refuses a fraction without a leading digit, a trailing dot, a sign and an uppercase unit" do
-        {".5x", "1.x", "-1x", "1X"}.each do |descriptor|
-          expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /invalid descriptor "#{Regex.escape(descriptor)}"/) do
-            Components::SafeSrcSet.parse!("a.jpg #{descriptor}")
-          end
-        end
-      end
-
-      it "refuses a second descriptor on one candidate" do
-        expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /invalid descriptor "1x 2x"/) do
-          Components::SafeSrcSet.parse!("a.jpg 1x 2x")
+    context "just past the boundary of a positive descriptor" do
+      {"0w", "00w", "1.5w", "1e2w", "0x", "0.0x", ".0x", "0e2x", "1.x", "-1x",
+       "+1x", "1X", "1x 2x", "1ex", "x", "w", "١w"}.each do |descriptor|
+        it "refuses #{descriptor.inspect} and discards the entire list" do
+          candidate = "b.jpg #{descriptor}"
+          input = "a.jpg 1x, #{candidate}, c.jpg 3x"
+          error = expect_raises(Components::SafeSrcSet::UnsafeSrcSetError) { Components::SafeSrcSet.parse!(input) }
+          error.message.should eq(%(SafeSrcSet: invalid descriptor #{descriptor.inspect} on candidate #{candidate.inspect} (expected e.g. "2x" or "480w")))
+          Components::SafeSrcSet.parse(input).should be_nil
         end
       end
     end
