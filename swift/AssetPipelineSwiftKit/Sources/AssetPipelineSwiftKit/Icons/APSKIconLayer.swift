@@ -93,7 +93,7 @@ public final class APSKIconLayer: CALayer {
     }
 
     /// Moves to the filled or outline look over *duration* seconds on
-    /// *timing*. With *reduceMotion*, it is a 100 ms linear cross-fade,
+    /// *timing*. With *reduceMotion*, it is a 150 ms linear cross-fade,
     /// as the design guide's Reduce Motion rule says.
     public func setFilled(_ filled: Bool, duration: CFTimeInterval, timing: CAMediaTimingFunction,
                           reduceMotion: Bool) {
@@ -101,24 +101,24 @@ public final class APSKIconLayer: CALayer {
         isFilled = filled
         for (index, element) in elementLayers.enumerated() {
             addColorAnimation("fillColor", on: element.layer, from: before[index].0, to: element.layer.fillColor,
-                              duration: reduceMotion ? 0.1 : duration,
+                              duration: reduceMotion ? AssetPipelineMotion.durationReducedMotion : duration,
                               timing: reduceMotion ? CAMediaTimingFunction(name: .linear) : timing)
             addColorAnimation("strokeColor", on: element.layer, from: before[index].1, to: element.layer.strokeColor,
-                              duration: reduceMotion ? 0.1 : duration,
+                              duration: reduceMotion ? AssetPipelineMotion.durationReducedMotion : duration,
                               timing: reduceMotion ? CAMediaTimingFunction(name: .linear) : timing)
         }
     }
 
     /// Draws every stroke in from nothing over *duration* seconds on *timing*.
     /// With *reduceMotion*, the strokes appear whole and the icon cross-fades
-    /// in over 100 ms.
+    /// in over 150 ms.
     public func drawIn(duration: CFTimeInterval, timing: CAMediaTimingFunction, reduceMotion: Bool) {
         drawProgress = 1
         if reduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1
-            fade.duration = 0.1
+            fade.duration = AssetPipelineMotion.durationReducedMotion
             fade.timingFunction = CAMediaTimingFunction(name: .linear)
             add(fade, forKey: "apsk.icon.drawIn")
             return

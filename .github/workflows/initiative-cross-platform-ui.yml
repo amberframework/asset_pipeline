@@ -12,6 +12,23 @@ on:
     tags:
       - '**'
   workflow_dispatch:
+    inputs:
+      swiftkit:
+        description: Check SwiftKit, native controls, icons, layout, Pet Tracker restarts, focus and latency on Mac
+        type: boolean
+        default: false
+      pet:
+        description: Capture Pet Tracker on the simulator
+        type: boolean
+        default: false
+      theme:
+        description: Capture the system and Amber control trees only
+        type: boolean
+        default: false
+      inventory:
+        description: Capture the native component inventory only
+        type: boolean
+        default: false
 
 # Cancel superseded runs on the same PR to keep CI minutes bounded.
 concurrency:
@@ -28,6 +45,22 @@ env:
   DEMO: samples/initiative-cross-platform-ui-demo
 
 jobs:
+  swiftkit:
+    if: inputs.swiftkit && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/pet-tracker.yml
+    with:
+      swiftkit: true
+
+  pet-tracker:
+    if: inputs.pet && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/pet-tracker.yml
+
+  native-inventory:
+    if: github.event_name == 'workflow_dispatch' && (inputs.inventory || inputs.theme)
+    uses: ./.github/workflows/native-inventory.yml
+    with:
+      theme: ${{ inputs.theme }}
+
   # macOS runs only at release time (tags, release/** branches, manual runs)
   # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
   macos-decision:
@@ -43,6 +76,7 @@ jobs:
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
+        if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
         id: decide
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -58,6 +92,7 @@ jobs:
           esac
 
   lint:
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -84,6 +119,7 @@ jobs:
       - run: make lint CRYSTAL=crystal SHARDS=shards
 
   test-web-linux:
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Spec lane (web, Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -156,6 +192,7 @@ jobs:
       - run: echo "iOS native specs are a placeholder. No examples run." >> "$GITHUB_STEP_SUMMARY"
 
   test-android:
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Android native specs (placeholder, 0 examples)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -10,7 +10,7 @@ private VISION_ICON_NAMES = %w[
   phone handset globe watch devices components layers sparkle film hand broadcast
   compass palette eye tag edit copy trash block note bell morph accordion gauge link
 ]
-private ADDED_ICON_NAMES = %w[share cursor pin sparkle-filled]
+private ADDED_ICON_NAMES = %w[share cursor pin sparkle-filled wrench hammer people crystal cat dog rabbit paw home heart mail lock]
 
 private def shipped_sprite : UI::Icons::Sprite
   UI::Icons::Sprite.shipped
@@ -25,9 +25,9 @@ private def swift_case_values(swift_text : String) : Array(String)
 end
 
 describe "the shipped icon set" do
-  it "holds 60 icons: the 56 from the vision page and the four added ones" do
+  it "holds 72 icons including the eight new Pet Tracker symbols" do
     names = shipped_sprite.list_of_icon_names
-    names.size.should eq(60)
+    names.size.should eq(72)
     names.should eq(VISION_ICON_NAMES + ADDED_ICON_NAMES)
     names.uniq.size.should eq(names.size)
   end
@@ -46,7 +46,7 @@ describe "the shipped icon set" do
     end
   end
 
-  it "names the same 60 icons in the sprite, the Swift file and the Crystal enum" do
+  it "names the same 72 icons in the sprite, the Swift file and the Crystal enum" do
     sprite_names = shipped_sprite.list_of_icon_names
     swift_case_values(File.read(UI::Icons::Generator::SWIFT_PATH)).should eq(sprite_names)
     UI::Icon::Glyph.values.map { |glyph| UI::Icon.named(glyph).sprite_name }.should eq(sprite_names)

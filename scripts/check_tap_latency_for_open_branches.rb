@@ -1094,18 +1094,19 @@ class TapLatencyShardResults
 end
 
 class CheckTapLatencyForOpenBranches
-  NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
+  NATIVE_UI_PATHS = %w[samples/pet_tracker/ samples/cross_platform/fonts/ src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
                        scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
                        .github/workflows/tap-latency-macos.yml].freeze
   # A branch that edits these can change its own gate or verdict; the comment
   # says so (prefixes end in /).
-  LIST_OF_GATE_PATHS = %w[spec/native_macos/latency/ Makefile].freeze
+  PET_HARNESS = %w[build.sh film.sh mac_take.sh Film.swift].map { |file| "samples/pet_tracker/#{file}" }.freeze
+  LIST_OF_GATE_PATHS = (%w[spec/native_macos/latency/ Makefile] + PET_HARNESS).freeze
   # The lane, the probe and what builds them: a diff touching any of these
   # changes every row, so no row is tracked as broken on main for it.
-  LIST_OF_LANE_AND_PROBE_PATHS = %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
+  LIST_OF_LANE_AND_PROBE_PATHS = (PET_HARNESS + %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
                                     scripts/check_tap_latency_for_open_branches.rb .github/workflows/tap-latency-macos.yml
                                     shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
-                                    swift/AssetPipelineSwiftKit/Package.resolved].freeze
+                                    swift/AssetPipelineSwiftKit/Package.resolved]).freeze
   GITHUB_FILES_LIST_LIMIT = 3000
   # Superseded heads (the lane owner, 2026-12-06): while a pull request's
   # build or lane runs, the poster reads its head this often, and stops the
@@ -1124,7 +1125,7 @@ class CheckTapLatencyForOpenBranches
   # LATENCY_PROBE), and the build job's limits: an ordinary pool job, so it
   # never holds the whole Mac.
   PROBE_TARGET = "build/latency-macos/tap_latency_probe"
-  LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
+  LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/pet_tracker_latency_test.rb spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
   LANE_SCRIPT = "spec/native_macos/latency/run_tap_latency_lane.rb"
   BUILD_DEADLINE_SECONDS = (120 + 30 + 10) * 60
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
@@ -2297,6 +2298,7 @@ class CheckTapLatencyForOpenBranches
     @lane_row_listing = nil
     @shard = nil
     @probe_sha256 = nil
+    @pet_sha256 = nil
     @every_row_needed = nil
     @candidate = nil
   end
@@ -2493,6 +2495,13 @@ class CheckTapLatencyForOpenBranches
     FileUtils.rm_rf(kept)
     FileUtils.mkdir_p(kept)
     FileUtils.cp(target, File.join(kept, "tap_latency_probe"))
+    bundle = File.join(File.dirname(target), "pet/PetTracker.app")
+    if File.directory?(bundle)
+      cached = File.join(kept, "PetTracker.app")
+      FileUtils.cp_r(bundle, cached)
+      @pet_sha256 = pet_bundle_digest(cached)
+      File.write(File.join(kept, "pet.sha256"), @pet_sha256)
+    end
     File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing
     File.write(File.join(kept, "lane_rows.json"), JSON.generate(@lane_row_listing)) if @lane_row_listing
     @probe_sha256 = Digest::SHA256.file(target).hexdigest
@@ -2500,6 +2509,15 @@ class CheckTapLatencyForOpenBranches
     @effect_row_listing = listing
     log("#{sha}: built the probe (sha256 #{@probe_sha256[0, 16]}) and kept it in #{kept}")
     nil
+  end
+
+  # A kept probe is restored into a fresh checkout with make -o. Keep
+  # the story executable and resources together and verify both on reuse.
+  def pet_bundle_digest(directory)
+    paths = Dir.glob(File.join(directory, "**", "*")).sort.select { |file| File.file?(file) }
+    Digest::SHA256.hexdigest(paths.map do |file|
+      [file.delete_prefix(directory), Digest::SHA256.file(file).hexdigest].join("\0")
+    end.join("\n"))
   end
 
   # The JSON array on the last line a listing step wrote, or nil.
@@ -2524,7 +2542,23 @@ class CheckTapLatencyForOpenBranches
       FileUtils.rm_rf(kept)
       return false
     end
-    FileUtils.mkdir_p(File.dirname(target))
+    base = File.dirname(target)
+    if File.file?(File.expand_path("../../spec/native_macos/latency/pet_tracker_latency.rb", base))
+      directory = File.join(kept, "PetTracker.app")
+      manifest = File.join(kept, "pet.sha256")
+      return false unless File.file?(manifest)
+      digest = File.read(manifest).strip
+      unless File.file?(File.join(directory, "Contents/MacOS/PetTracker")) && digest == pet_bundle_digest(directory)
+        log("#{kept}: the kept Pet Tracker no longer matches its hash; building again")
+        FileUtils.rm_rf(kept)
+        return false
+      end
+      @pet_sha256 = digest
+      FileUtils.mkdir_p(File.join(base, "pet"))
+      FileUtils.cp_r(directory, File.join(base, "pet"))
+      File.chmod(0o755, File.join(base, "pet/PetTracker.app/Contents/MacOS/PetTracker"))
+    end
+    FileUtils.mkdir_p(base)
     FileUtils.cp(probe, target)
     FileUtils.chmod(0o755, target)
     @effect_row_listing = read_listing(File.join(kept, "effect_rows.json"))
@@ -2540,7 +2574,7 @@ class CheckTapLatencyForOpenBranches
     File.join(@lane_tmp, "lane_rows.json")
   end
 
-  # The build job: the probe, the lane's two unit-test files, and the
+  # The build job: the probe, the lane's unit-test files, and the
   # effect rows the probe lists and every row the lane has, in the lane's sandbox, as an ordinary pool
   # job (4 cores, never the whole Mac).
   def build_command(sha)
@@ -2582,7 +2616,7 @@ class CheckTapLatencyForOpenBranches
   # in for main's full one. "sharded": a verdict cached by a poster from before
   # the shards may come from a lane that lost the Mac, so it is never found.
   def verdict_cache_key(sha)
-    ["sharded", sha, @probe_sha256, rows_digest, toolchain_id, machine_class].join("|")
+    ["sharded", sha, @probe_sha256, *@pet_sha256, rows_digest, toolchain_id, machine_class].join("|")
   end
 
   def verdict_cache_path
@@ -3028,6 +3062,7 @@ class CheckTapLatencyForOpenBranches
   def gate_files_digest
     files = Dir.glob(File.join(@checkout_dir, LANE_BASELINE_DIR, "**", "*")).select { |path| File.file?(path) }.sort
     files << File.join(@checkout_dir, "Makefile")
+    PET_HARNESS.each { |path| files << File.join(@checkout_dir, path) }
     files << @baseline_override if @baseline_override
     Digest::SHA256.hexdigest(files.select { |path| File.file?(path) }.map { |path| "#{File.basename(path)} #{Digest::SHA256.file(path).hexdigest}" }.join("\n"))
   end
@@ -3288,7 +3323,7 @@ class CheckTapLatencyForOpenBranches
     direction = line[/(?:gate is|allowed) (>=|<=)/, 1]
     return direction == ">=" if direction
     lane_rules.fetch("higher_is_better", []).include?(gate) || LIST_OF_LANE_HIGHER_IS_BETTER_GATES.include?(gate) ||
-      gate.end_with?("_percent")
+      gate.end_with?("_percent") || gate.end_with?("_fps")
   end
 
   def number_or_nil(text)

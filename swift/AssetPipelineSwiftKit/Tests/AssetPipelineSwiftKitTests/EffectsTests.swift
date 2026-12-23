@@ -130,10 +130,10 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(effect.attachCount, 2)
     }
 
-    func testTheReducedMotionCrossFadeIsOneHundredMilliseconds() {
+    func testTheReducedMotionCrossFadeIsOneHundredFiftyMilliseconds() {
         let transition = APSKEffectEnvironment.reducedMotionCrossFade()
         XCTAssertEqual(transition.type, .fade)
-        XCTAssertEqual(transition.duration, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(transition.duration, 0.150, accuracy: 0.0001)
     }
 
     func testLayerBuildersSetTheirInputs() {
@@ -177,5 +177,19 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(Double(snappy.stiffness), 438.65, accuracy: 0.01)
         XCTAssertEqual(Double(snappy.damping), 35.60, accuracy: 0.01)
         XCTAssertEqual(snappy.duration, snappy.settlingDuration)
+    }
+}
+
+extension EffectsTests {
+    func testRevealCapsDelayAndRemovesItUnderReduceMotion() {
+        for (index, delay): (UInt32, Double) in [(0, 0), (1, 0.03), (5, 0.15), (6, 0.15), (.max, 0.15)] {
+            let regular = APSKReveal.fade(position: index, reduced: false, now: 10)
+            XCTAssertEqual(regular.beginTime, 10 + delay, accuracy: 0.00001)
+            XCTAssertEqual(regular.duration, 0.15)
+            let reduced = APSKReveal.fade(position: index, reduced: true, now: 10)
+            XCTAssertEqual(reduced.beginTime, 10)
+            XCTAssertEqual(reduced.duration, 0.15)
+            XCTAssertEqual(reduced.keyPath, "opacity")
+        }
     }
 }

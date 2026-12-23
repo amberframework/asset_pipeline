@@ -121,6 +121,7 @@ final class APSKHostingWindowSentinel: UIView {
 /// wraps its content in an `AnyView` at `HostingHelpers.host` entry.
 @available(iOS 13.0, tvOS 13.0, *)
 final class APSKAttachingHostingController: UIHostingController<AnyView> {
+    var hostsTextInput = false
     private weak var sentinel: APSKHostingWindowSentinel?
 
     override func viewDidLoad() {
@@ -135,6 +136,7 @@ final class APSKAttachingHostingController: UIHostingController<AnyView> {
         s.onWindowChange = { [weak self] window in
             guard let self = self else { return }
             if window != nil {
+                if self.hostsTextInput, let window { BackgroundClick.install(on: window) }
                 self.attachIfNeeded()
             } else {
                 self.detachIfNeeded()
@@ -216,12 +218,14 @@ enum HostingHelpers {
         // When no tint has been installed (`APSKRuntime.brandTint == nil`)
         // SwiftUI's system accent colour shows through unchanged.
         let tinted: AnyView
-        if let tint = APSKRuntime.brandTint {
+        if let theme = NativeTheme.current {
+            tinted = AnyView(view.font(theme.font()).foregroundStyle(theme.color(\.ink)).tint(theme.accent()))
+        } else if let tint = APSKRuntime.brandTint {
             tinted = AnyView(view.tint(tint))
         } else {
             tinted = AnyView(view)
         }
-        let sized = AnyView(tinted.frame(minWidth: 1, minHeight: 1))
+        let sized = AnyView(tinted.frame(minWidth: 1, minHeight: 1).modifier(APSKDefaultTransaction()))
 
         let platformView: APSKPlatformView
         let lifetimeOwner: AnyObject
@@ -246,6 +250,7 @@ enum HostingHelpers {
         // see the unmodified UIHostingController.view, identical to the
         // pre-Rem-3 path.
         let controller = APSKAttachingHostingController(rootView: sized)
+        controller.hostsTextInput = textContent != nil
         if #available(iOS 16.0, *) {
             controller.sizingOptions = [.intrinsicContentSize]
         }

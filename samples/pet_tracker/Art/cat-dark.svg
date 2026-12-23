@@ -1,0 +1,22 @@
+<svg class="pet-portrait-svg" width="220" height="140" viewBox="0 0 220 140" preserveAspectRatio="xMidYMid meet" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mochi the ginger tabby cat"><rect x="-180" y="-20" width="580" height="190" fill="#2a201a"/>
+<circle cx="110" cy="64" r="54" fill="#3b2a1f"/>
+<path d="M-180 100c140-10 440-10 580 0v60h-580v-60Z" fill="#1d1612"/>
+<!-- Cozy body & curled tail -->
+<ellipse cx="110" cy="112" rx="46" ry="26" fill="#d98943"/>
+<path d="M148 118c16-4 24-15 21-26-2-7-10-9-14-3" stroke="#d98943" stroke-width="11" stroke-linecap="round" fill="none"/>
+<ellipse cx="110" cy="118" rx="22" ry="15" fill="#f2ba7e" opacity="0.65"/>
+<!-- Ginger tabby head & pointed ears -->
+<path d="M77 62 70 24l29 19h22l29-19-7 38c4 9 3 22-6 31-8 9-18 12-27 12s-19-3-27-12c-9-9-10-22-6-31Z" fill="#f2ba7e" stroke="#7c421c" stroke-width="2" stroke-linejoin="round"/>
+<path d="M76 34 79 54 93 45 76 34Z" fill="#c97663"/>
+<path d="M144 34 141 54 127 45 144 34Z" fill="#c97663"/>
+<!-- Tabby forehead stripes -->
+<path d="M102 44v11M110 42v13M118 44v11" stroke="#7c421c" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M76 66h10M75 74h9M134 66h10M136 74h9" stroke="#7c421c" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+<!-- Eyes, pink nose, smile & whiskers -->
+<circle cx="94" cy="71" r="4.6" fill="#211914"/>
+<circle cx="126" cy="71" r="4.6" fill="#211914"/>
+<circle cx="95.5" cy="69.4" r="1.5" fill="#fff8ef"/>
+<circle cx="127.5" cy="69.4" r="1.5" fill="#fff8ef"/>
+<path d="M105.5 80h9L110 85l-4.5-5Z" fill="#c75948"/>
+<path d="M110 85c-2.6 4-7 4-9.2 1.8M110 85c2.6 4 7 4 9.2 1.8" stroke="#211914" stroke-width="2" stroke-linecap="round"/>
+<path d="M62 76l20 2M63 84l19-1M158 76l-20 2M157 84l-19-1" stroke="#7c421c" stroke-width="1.6" stroke-linecap="round" opacity="0.72"/></svg>

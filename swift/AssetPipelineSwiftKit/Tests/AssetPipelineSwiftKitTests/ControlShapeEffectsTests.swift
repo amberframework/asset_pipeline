@@ -34,6 +34,12 @@ private func apply(_ transform: CATransform3D, to point: CGPoint, around anchor:
 
 final class ControlShapeEffectsTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // Motion cases must not depend on the runner's accessibility settings.
+        APSKEffectEnvironment.reduceMotionOverride = false
+    }
+
     override func tearDown() {
         APSKEffectEnvironment.reduceMotionOverride = nil
         super.tearDown()

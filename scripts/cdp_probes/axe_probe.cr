@@ -39,11 +39,11 @@ rescue ex
   exit 3
 end
 
-CDPProbes::CDPSession.with_chrome(page_path) do |dt|
-  dt.evaluate(axe_source)
+CDPProbes::CDPSession.with_chrome(page_path) do |dev_tools|
+  dev_tools.evaluate(axe_source)
   tags_json = include_tags.split(",").map(&.strip).to_json
   # axe rejects concurrent runs on one document. Await the only scan.
-  result_json = dt.evaluate(<<-JS).try(&.as_s?)
+  result_json = dev_tools.evaluate(<<-JS).try(&.as_s?)
     (async function(){
       var r = await axe.run(document, {runOnly: {type:'tag', values: #{tags_json}}});
       return JSON.stringify({
@@ -52,7 +52,7 @@ CDPProbes::CDPSession.with_chrome(page_path) do |dt|
         incomplete: r.incomplete.length
       });
     })();
-  JS
+    JS
 
   if result_json.nil?
     STDERR.puts "axe_probe: axe.run returned nil"

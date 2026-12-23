@@ -796,7 +796,7 @@ under `build/latency-macos/runs/<stamp>/`.
   own: a commit on main whose only result is a narrowed one is measured on
   every row. Tests: `scripts/check_tap_latency_row_selection_test.rb`.
 - **The build is an ordinary pool job; only the measurement holds the
-  Mac.** Run 1 of a commit builds the probe, runs this folder's two
+  Mac.** Run 1 of a commit builds the probe and the Pet Tracker app, runs this folder's
   unit-test files and lists the effect rows (`PROBE_LIST_EFFECT_ROWS=1`) and
   every row (`--list-rows`) in
   the lane's sandbox as `cluster-pool run` with 4 cores and no
@@ -1004,3 +1004,38 @@ exit 2. What each lane needs:
   `Choreographer` frame callbacks to logcat with `SystemClock.uptimeNanos`, and
   read per-frame timings from `dumpsys gfxinfo <package> framestats` for the
   stall and dropped-frame columns.
+
+## Pet Tracker
+
+The core row `pet_tracker` runs the built Mac sample on the desktop with the
+same `film.sh profile` display link as the paired recording. Use
+`make test-latency-macos LATENCY_FLAGS="--only pet_tracker"` on a logged-in
+Apple silicon Mac. The build job prepares the app alongside the probe.
+
+In CI the row is in one shard of a run, planned at the 41.3 s its lane logs
+show (`row_seconds.json`). The poster keeps the built app beside the probe
+(`PetTracker.app`, `pet.sha256`) and copies it into every shard's fresh
+checkout after checking the hash over its files. An app that is missing or
+changed is built again with the probe. The app's hash is part of the verdict
+cache key. The load of other work is read beside this row as beside any
+other, and a story that does not finish fails the run as
+`FAIL (probe did not finish)`. The row takes no pardon re-run.
+
+A poster from before this row keeps the probe only. Its first shard after a
+build still has the app. In any other shard, `make test-latency-macos` builds
+the app from the shard's own checkout before the lane starts, and only when
+`LATENCY_FLAGS` names `pet_tracker` or has no `--only`. That took about 75 s
+on m4-mini-02, inside the shard's 12 minutes. Each such run then measures its
+own build of the same source.
+
+
+The row checks every event from ready through theme, including the edits
+inside Add Pip. The profile writes display ticks, run-loop passes and actual
+action dispatch times. The median tick gap sets the exact work budget in
+nanoseconds. The display gap budget rounds that refresh up to the next
+whole millisecond (12 ms at 85 Hz). Each event must sustain 58 fps or more.
+A pass or display gap spanning an input boundary counts on both sides.
+The gate includes delayed commits and checks the expected page at each cue.
+Missing, late or out-of-order actions, incomplete traces, and dispatches
+without a matching pass fail the row. This row uses absolute budgets and
+does not require a synthetic baseline or a second simulator in CI.

@@ -4,6 +4,7 @@
 {% if flag?(:ios) %}
   class UI::UIKit::Renderer
     def visit(view : UI::Avatar)
+      return super if @design_tokens.component_palette
       UI::MainThread.assert!("UI::UIKit::Renderer#visit(UI::Avatar)")
       fill = view.initials_fill
       ptr = UI::Native::LibSwiftKitSurfaces.apsk_avatar_make(view.diameter, view.initials, fill.r, fill.g, fill.b, fill.a)

@@ -18,11 +18,17 @@ public class TabViewFacade: NSObject {
     ) -> APSKPlatformView {
         let labels = overrides.tabLabels
         let icons = overrides.tabIcons
+        let swap = APSKTabSwap()
         let count = childViews.count
         let storage = IntStorage(initial: overrides.selectedIndex, token: 0)
 
+        if let theme = NativeTheme.current, !childViews.isEmpty {
+            let tabs = NativeTabs(theme: theme, storage: storage, views: childViews,
+                                  labels: labels, icons: icons, tint: overrides.selectedTintColor)
+            return HostingHelpers.host(CommonModifiers.apply(AnyView(tabs), overrides: overrides))
+        }
         var content: AnyView = AnyView(
-            TabView(selection: storage.binding) {
+            TabView(selection: swap.binding(storage, count: count)) {
                 ForEach(0..<count, id: \.self) { idx in
                     APSKHostedChild(view: childViews[idx])
                         .tabItem {
@@ -74,7 +80,9 @@ public class TabViewFacade: NSObject {
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(TabHost(storage: storage, content: content))
+        let host = HostingHelpers.host(TabHost(storage: storage, content: content))
+        swap.host = host
+        return host
     }
 }
 
@@ -82,4 +90,49 @@ private struct TabHost<Content: View>: View {
     @ObservedObject var storage: IntStorage
     let content: Content
     var body: some View { content }
+}
+
+private struct NativeTabs: View {
+    let theme: NativeTheme
+    @ObservedObject var storage: IntStorage
+    let views: [APSKPlatformView]
+    let labels, icons: [String]
+    let tint: APSKThemePlatformColor?
+
+    var body: some View {
+        let index = views.indices.contains(storage.value) ? storage.value : 0
+        VStack(spacing: 0) {
+            #if os(macOS)
+            bar(index)
+            #endif
+            APSKHostedChild(view: views[index]).id(index)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(iOS)
+            bar(index)
+            #endif
+        }
+    }
+
+    private func bar(_ index: Int) -> some View {
+        HStack(spacing: theme.gap) {
+            ForEach(views.indices, id: \.self) { i in
+                Button {
+                    storage.binding.wrappedValue = i
+                } label: {
+                    VStack(spacing: theme.gap) {
+                        if icons.indices.contains(i), !icons[i].isEmpty { Image(systemName: icons[i]) }
+                        if labels.indices.contains(i) { Text(labels[i]).multilineTextAlignment(.center) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, theme.gap)
+                    .foregroundStyle(i == index ? (tint.map(APSKThemeMountColors.swiftColor) ?? theme.accent()) : theme.color(\.secondary))
+                    .background(i == index ? theme.color(\.field) : .clear,
+                                in: RoundedRectangle(cornerRadius: theme.fieldRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(i == index ? .isSelected : [])
+            }
+        }
+        .padding(theme.gap).background(theme.color(\.panel))
+    }
 }

@@ -82,13 +82,50 @@ enum APSKAppKitSliderMetrics {
     }
 }
 
-/// The slider cell: AppKit's own drawing, unchanged. Overriding
+/// Use the native drawing with a pressed size or opacity. Overriding
 /// `drawKnob(_:)` is what keeps AppKit drawing the slider through its
 /// cell instead of the SwiftUI slider a stock `NSSlider` hosts on
 /// macOS 26 (see the header).
 final class APSKAppKitSliderCell: NSSliderCell {
+    private let theme = NativeTheme.current
+
+    override func drawBar(inside rect: NSRect, flipped: Bool) {
+        guard let theme, let slider = controlView as? NSSlider, !slider.isVertical else {
+            super.drawBar(inside: rect, flipped: flipped)
+            return
+        }
+        let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        (slider is BrandSlider ? ComponentStyle.color("rail") : theme.platform(\.line)).setFill()
+        path.fill()
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        (slider.trackFillColor ?? theme.platform(\.ink)).setFill()
+        let knob = knobRect(flipped: flipped)
+        let rtl = slider.userInterfaceLayoutDirection == .rightToLeft
+        NSRect(x: rtl ? knob.midX : rect.minX, y: rect.minY,
+               width: rtl ? rect.maxX - knob.midX : knob.midX - rect.minX, height: rect.height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     override func drawKnob(_ knobRect: NSRect) {
-        super.drawKnob(knobRect)
+        if let slider = controlView as? BrandSlider, let glyph = slider.glyph {
+            let side: CGFloat = slider.isHighlighted && !ComponentStyle.reduced ? 30 : 26
+            let box = NSRect(x: knobRect.midX-side/2, y: knobRect.midY-side/2, width: side, height: side)
+            if glyph == "crystal" {
+                ComponentStyle.resource("knob")?.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else if let context = ComponentStyle.context {
+                ComponentStyle.drawGlyph(glyph, in: box, tint: ComponentStyle.color("link"), context: context)
+            }
+            return
+        }
+        guard let slider = controlView as? APSKAppKitSlider else {
+            super.drawKnob(knobRect)
+            return
+        }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current?.cgContext.setAlpha(slider.knobAlpha)
+        super.drawKnob(slider.knobFrame(knobRect))
     }
 }
 
@@ -103,6 +140,56 @@ class APSKCellDrawnSlider: NSSlider {
 /// The `NSSlider` a slider mounts as, with its fixed size, the value it
 /// last reported, and the change it reports to Crystal.
 final class APSKAppKitSlider: APSKCellDrawnSlider {
+    // Animating the cell's drawing leaves its hit target and value untouched.
+    // Keep the two endpoints interruptible during a quick press and release.
+    private var feedbackTimer: Timer?
+    private(set) var feedbackAmount: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+    private var fadesKnob = false
+    var knobAlpha: CGFloat { fadesKnob ? 1 - 0.2 * feedbackAmount : 1 }
+
+    func knobFrame(_ rect: NSRect) -> NSRect {
+        let growth = fadesKnob ? 0 : min(rect.width, rect.height) * 0.05 * feedbackAmount
+        return rect.insetBy(dx: -growth, dy: -growth)
+    }
+
+    func setHeld(_ held: Bool, reduced: Bool, clock: @escaping () -> CFTimeInterval = CACurrentMediaTime) {
+        feedbackTimer?.invalidate()
+        fadesKnob = reduced
+        let initial = feedbackAmount
+        let target: CGFloat = held ? 1 : 0
+        let duration = reduced ? AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationInstant
+        let start = clock()
+        let rate = max(60, window?.screen?.maximumFramesPerSecond ?? 60)
+        // NSSlider tracks the mouse in its own run-loop mode. A timer in
+        // the default mode would miss the entire press.
+        let timer = Timer(timeInterval: 1 / Double(rate), repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let fraction = min(1, (clock() - start) / duration)
+                let amount: Double
+                if #available(macOS 14, *) {
+                    amount = AssetPipelineMotion.easeOut.unitCurve.value(at: fraction)
+                } else {
+                    amount = fraction
+                }
+                self.feedbackAmount = initial + (target - initial) * amount
+                if fraction >= 1 { timer.invalidate() }
+            }
+        }
+        feedbackTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        setHeld(true, reduced: reduced)
+        defer { setHeld(false, reduced: reduced) }
+        super.mouseDown(with: event)
+    }
+
     let fixedSize: NSSize
     var actionToken: UInt64 = 0
     /// 0 for a continuous slider.
@@ -195,7 +282,7 @@ public final class APSKAppKitSliderState: NSObject, APSKSliderValueCarrier {
 
 enum APSKAppKitSliderFactory {
     static func supports(_ overrides: SliderOverrides) -> Bool {
-        overrides.backgroundColor == nil && overrides.cornerRadius == nil
+        overrides.knobIcon == nil && overrides.backgroundColor == nil && overrides.cornerRadius == nil
             && overrides.paddingTop == nil && overrides.paddingLeading == nil
             && overrides.paddingBottom == nil && overrides.paddingTrailing == nil
             && overrides.borderWidth == nil && overrides.borderColor == nil

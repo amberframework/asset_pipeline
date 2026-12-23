@@ -78,7 +78,7 @@ describe "the surfaces wave (C5) on the web" do
       SurfacesWebSpec.rule(css, %(:where([data-ap-effect~="frosted-material"]))).should contain("transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
       css.should contain(%(@starting-style {\n  :where([data-ap-effect~="frosted-material"]) { opacity: 0; }))
       css.should contain(%(@media (prefers-reduced-motion: reduce) {\n  :where([data-ap-effect~="frosted-material"]) { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }))
-      css.should contain("--ap-motion-duration-reduced-motion: 100ms")
+      css.should contain("--ap-motion-duration-reduced-motion: 150ms")
     end
 
     it "gives a solid fill where backdrop-filter is missing and to people who ask for reduced transparency" do

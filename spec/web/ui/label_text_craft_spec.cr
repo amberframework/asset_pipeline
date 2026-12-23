@@ -20,10 +20,75 @@ private class LabelTextCraftSender < UI::Native::Populator::Sender
   end
 
   def set_bool(target : String, setter : Symbol, value : Bool?)
+    strings[setter] = value.to_s if value
   end
 
   def set_string(target : String, setter : Symbol, value : String?)
     strings[setter] = value if value
+  end
+end
+
+describe UI::Label do
+  describe "#glyph" do
+    it "keeps the leading glyph separate from the text" do
+      label = UI::Label.new("Species", glyph: :cat)
+      label.glyph.should eq(UI::Icon::Glyph::Cat)
+      label.displayed_text.should eq("Species")
+    end
+
+    context "at the boundary" do
+      it "renders the first and last glyph and removes a cleared adornment" do
+        renderer = UI::Web::Renderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+        label = UI::Label.new("Pets")
+        label.glyph.should be_nil
+        renderer.render(label).should_not contain("<svg")
+        label.glyph = UI::Icon::Glyph.values.first
+        label.glyph.should eq(UI::Icon::Glyph::Add)
+        renderer.render(label).should contain("ap-icons.svg#ap-icon-add")
+        label.glyph = UI::Icon::Glyph.values.last
+        label.glyph.should eq(UI::Icon::Glyph::Lock)
+        renderer.render(label).should contain("ap-icons.svg#ap-icon-lock")
+        label.glyph = nil
+        renderer.render(label).should_not contain("<svg")
+      end
+    end
+
+    context "just past the boundary" do
+      it "cannot select a glyph outside the catalog" do
+        UI::Icon::Glyph.from_value?(-1).should be_nil
+        UI::Icon::Glyph.from_value?(UI::Icon::Glyph.values.size).should be_nil
+      end
+    end
+  end
+
+  describe "#emphasis" do
+    it "escapes the emphasized suffix after the caption" do
+      label = UI::Label.new("Pet ", emphasis: "A & B")
+      UI::Web::Renderer.new.render(label).should contain(%(Pet <span data-ap-emphasis="">A &amp; B</span>))
+    end
+
+    context "at the boundary" do
+      it "renders empty and populated trailing text" do
+        renderer = UI::Web::Renderer.new
+        label = UI::Label.new("Pet ", emphasis: "")
+        label.emphasis.should eq("")
+        renderer.render(label).should contain(%(data-ap-emphasis=""></span>))
+        label.emphasis = "Tracker"
+        label.emphasis.should eq("Tracker")
+        renderer.render(label).should contain(%(data-ap-emphasis="">Tracker</span>))
+      end
+    end
+
+    context "just past the boundary" do
+      it "omits the emphasis span when absent or cleared" do
+        label = UI::Label.new("Pet")
+        label.emphasis.should be_nil
+        label.emphasis = "Tracker"
+        label.emphasis = nil
+        UI::Web::Renderer.new.render(label).should_not contain("data-ap-emphasis")
+      end
+    end
   end
 end
 
@@ -244,5 +309,38 @@ describe UI::Label do
     label = UI::Label.new("")
     label.trailing_link_text = "Docs"
     UI::Web::Renderer.new.render(label).should contain(%("><span data-ap-trailing-link))
+  end
+end
+
+describe UI::Native::Populator do
+  describe ".populate_label" do
+    it "forwards a display face choice" do
+      label = UI::Label.new("Job")
+      label.display_font = true
+      sender = LabelTextCraftSender.new
+      UI::Native::Populator.populate_label("job", label, sender)
+      sender.strings[:setDisplayFont].should eq("true")
+    end
+
+    context "at the boundary" do
+      it "preserves a display face on an empty label" do
+        label = UI::Label.new("")
+        label.display_font = true
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("job", label, sender)
+        sender.strings[:setDisplayFont].should eq("true")
+      end
+    end
+
+    context "just past the boundary" do
+      it "omits the override when disabled" do
+        label = UI::Label.new("")
+        label.display_font = true
+        label.display_font = false
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("job", label, sender)
+        sender.strings.has_key?(:setDisplayFont).should be_false
+      end
+    end
   end
 end

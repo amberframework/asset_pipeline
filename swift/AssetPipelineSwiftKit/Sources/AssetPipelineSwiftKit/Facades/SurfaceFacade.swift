@@ -19,8 +19,18 @@ public class SurfaceFacade: NSObject {
                     APSKHostedChild(view: childViews[idx])
                 }
             }
-            .padding(12)
+            .padding(NativeTheme.current?.padding ?? 12)
         )
+
+        if let theme = NativeTheme.current {
+            let elevation = overrides.elevation?.doubleValue ?? 0
+            let fill = elevation > 0 ? theme.color(\.raised) : theme.color(\.panel)
+            let radius = overrides.shape == "rounded" ? theme.surfaceRadius : 0
+            let shape = RoundedRectangle(cornerRadius: radius, style: APSKCornerShape.style)
+            let plate = overrides.shape == "circle" ? AnyView(Circle().fill(fill)) : AnyView(shape.fill(fill))
+            body = AnyView(body.background(plate.nativeElevation(theme.shadows(elevation))))
+            return HostingHelpers.host(CommonModifiers.apply(body, overrides: overrides))
+        }
 
         switch overrides.shape {
         case "rounded":

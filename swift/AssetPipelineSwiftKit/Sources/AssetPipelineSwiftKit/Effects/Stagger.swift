@@ -9,7 +9,7 @@ import QuartzCore
 
 /// The children of the host fade in and rise `offset` points, each `step`
 /// seconds after the one before, once, when the effect is attached. Under
-/// Reduce Motion every child cross-fades in together over 100 ms.
+/// Reduce Motion every child cross-fades in together over 150 ms.
 public final class APSKStaggeredEntrance: APSKEffect {
     public static let animationKey = "apsk.staggered-entrance"
 
@@ -183,4 +183,34 @@ public func apskEffectDotRingAttach(
         color: CGColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
     )
     APSKEffectHost.attach(effect, named: "dot-ring", to: APSKEffectHost.layer(from: layerPointer))
+}
+
+// A list may finish loading many rows at once. Cap the delay at one fast
+// interval, so even the last row is visible within two fast intervals.
+enum APSKReveal {
+    static func fade(position: UInt32, reduced: Bool, now: CFTimeInterval) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 0
+        animation.timingFunction = AssetPipelineMotion.easeOut.timingFunction
+        animation.fillMode = .backwards
+        animation.duration = reduced ? AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationFast
+        let delay = min(AssetPipelineMotion.durationFast, Double(position) * AssetPipelineMotion.staggerStep)
+        animation.beginTime = now + (reduced ? 0 : delay)
+        return animation
+    }
+}
+
+@MainActor @_cdecl("apsk_reveal_content")
+func revealContent(_ pointer: UnsafeMutableRawPointer, _ position: UInt32) {
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
+    #if os(macOS)
+    view.wantsLayer = true
+    guard let layer = view.layer else { return }
+    #else
+    let layer = view.layer
+    #endif
+    let fade = APSKReveal.fade(position: position, reduced: APSKEffectEnvironment.isReduceMotionOn,
+                               now: layer.convertTime(CACurrentMediaTime(), from: nil))
+    fade.toValue = layer.opacity
+    layer.add(fade, forKey: "apsk.reveal")
 }

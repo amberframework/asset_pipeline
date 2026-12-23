@@ -78,6 +78,23 @@ final class RuntimeBridgeTests: XCTestCase {
 
     // MARK: - CallbackBridge dispatch
 
+    @MainActor func testSegmentsFireOnlyWhenSelectionChanges() throws {
+        APSKRuntime._installTestTrampoline(testTrampoline)
+        let options = ComponentOptions(kind: "SegmentedControl", role: "Automatic",
+            labels: ["A", "B"], index: 0, flexible: false, fill: false)
+        let control = BrandLayout.segments(options, 42)
+        let first = try XCTUnwrap(control.findComponent("segment:0") as? BrandButton)
+        let second = try XCTUnwrap(control.findComponent("segment:1") as? BrandButton)
+        first.fire()
+        XCTAssertEqual(fireCount, 0)
+        second.fire()
+        XCTAssertEqual(fireCount, 1)
+        XCTAssertEqual(lastToken, 42)
+        XCTAssertEqual(lastValue, 1)
+        second.fire()
+        XCTAssertEqual(fireCount, 1)
+    }
+
     func testCallbackBridgeFireInvokesInstalledTrampoline() {
         APSKRuntime._installTestTrampoline(testTrampoline)
         CallbackBridge.fire(token: 42, value: 3.14)

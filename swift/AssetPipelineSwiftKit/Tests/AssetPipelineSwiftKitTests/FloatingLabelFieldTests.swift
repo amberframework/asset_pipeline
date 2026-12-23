@@ -70,7 +70,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(timing.errorCurve, AssetPipelineMotion.easeOut)
         XCTAssertEqual(timing.disabled, 0.150, accuracy: 0.0001)
         XCTAssertEqual(timing.disabledCurve, AssetPipelineMotion.easeStandard)
-        XCTAssertEqual(timing.reducedMotion, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(timing.reducedMotion, 0.150, accuracy: 0.0001)
     }
 
     func testTimingsRoundTripThroughTheCArray() {
@@ -372,7 +372,12 @@ final class FloatingLabelFieldTests: XCTestCase {
         let countBefore = APSKFloatingLabelField.autoFillSupportWarmUpCount
         let openBefore = APSKFloatingLabelField.openLibrary
         var listOfOpenedPaths: [String] = []
-        APSKFloatingLabelField.openLibrary = { path in listOfOpenedPaths.append(path); return true }
+        let opened = expectation(description: "AutoFill preparation ran")
+        APSKFloatingLabelField.openLibrary = { path in
+            listOfOpenedPaths.append(path)
+            opened.fulfill()
+            return true
+        }
         APSKFloatingLabelField.autoFillSupportWarmUpCount = 0
         defer {
             APSKFloatingLabelField.openLibrary = openBefore
@@ -382,7 +387,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let window = host(field)
         defer { window.close() }
         let responderBefore = window.firstResponder
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        wait(for: [opened], timeout: 3)
         XCTAssertEqual(listOfOpenedPaths, [APSKFloatingLabelField.autoFillSupportPath],
                        "this field's chain asked for the AutoFill library, once")
         XCTAssertTrue(window.firstResponder === responderBefore, "loading it takes no focus")

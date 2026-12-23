@@ -1,5 +1,5 @@
 // ActionPhaseTests — the native half of the interaction contract
-// (Facades/ActionPhase.swift): pending at touch-up, busy 100 ms later,
+// (Facades/ActionPhase.swift): pending at touch-up, busy 80 ms later,
 // then the outcome Crystal reports, with one action at a time.
 
 import XCTest
@@ -13,6 +13,18 @@ private func pumpMainRunloop(_ seconds: TimeInterval) {
 }
 
 final class ActionPhaseTests: XCTestCase {
+    func testActionMarkUsesOnlyTheActivePhaseAndStopsMovementWhenReduced() {
+        for reduced in [false, true] {
+            for phase: APSKActionPhaseKind in [.idle, .pending, .busy, .success, .idle, .pending, .error] {
+                let mark = APSKActionMark(phase: phase, reduced: reduced)
+                XCTAssertEqual(mark.showsSpinner, phase == .busy)
+                XCTAssertEqual(mark.showsCheck, phase == .success)
+                XCTAssertEqual(mark.spinPeriod, !reduced && phase == .busy ? 1.0 : nil)
+                XCTAssertEqual(mark.checkTrim, reduced || phase == .success ? 1 : 0)
+            }
+        }
+    }
+
 
     func testPlainOnTapControlNeverPends() {
         let phase = APSKActionPhaseState()
@@ -82,14 +94,22 @@ final class ActionPhaseTests: XCTestCase {
     func testAnEarlierBusyTimerNeverChangesALaterAction() {
         let phase = APSKActionPhaseState()
         phase.runsActions = true
-        XCTAssertTrue(phase.begin())
-        pumpMainRunloop(0.06)
-        phase.finish(.changed, message: nil)
-        XCTAssertTrue(phase.begin())
-        // 50 ms after the second begin, the first timer's deadline has passed.
-        pumpMainRunloop(0.05)
+        // Deliver the stale callback even if the real timer would cancel it.
+        // The real delay is checked separately by the touch-up test.
+        var deadlines = [() -> Void]()
+        func schedule(_ delay: DispatchTimeInterval, _ body: @escaping () -> Void) {
+            XCTAssertEqual(delay, APSKActionPhaseState.busyDelay)
+            deadlines.append(body)
+        }
+        XCTAssertTrue(phase.begin(schedulingBusyWith: schedule))
         XCTAssertEqual(phase.phase, .pending)
-        pumpMainRunloop(0.08)
+        phase.finish(.changed, message: nil)
+        XCTAssertEqual(phase.phase, .idle)
+        XCTAssertTrue(phase.begin(schedulingBusyWith: schedule))
+        guard deadlines.count == 2 else { return XCTFail("Expected two busy timers") }
+        deadlines[0]()
+        XCTAssertEqual(phase.phase, .pending)
+        deadlines[1]()
         XCTAssertEqual(phase.phase, .busy)
     }
 

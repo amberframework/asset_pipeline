@@ -4,6 +4,8 @@
     "3a992f0c92e0a747aedab70669ca057ad1bc487d.lane.log",
     "6679bd903b53e2b6f04553b9ce1dca9c6d1e9317.lane.log",
     "6679bd903b53e2b6f04553b9ce1dca9c6d1e9317.run2.lane.log",
+    "8d4f5477ab6467f6180be9d47dacb9f4c988451e.lane.log",
+    "8d4f5477ab6467f6180be9d47dacb9f4c988451e.run2.lane.log",
     "97acef207f0239b497c612ca8e12113d1ea1f94d.lane.log",
     "97acef207f0239b497c612ca8e12113d1ea1f94d.run2.lane.log",
     "97acef207f0239b497c612ca8e12113d1ea1f94d.run3.lane.log",
@@ -11,6 +13,7 @@
     "a0a60417576eba5966386170f4bd8e10a3ce950a.lane.log"
   ],
   "rows": {
+    "pet_tracker": 41.3,
     "press": 33.4,
     "rerender": 21.1,
     "rerender_rapid": 17.3,

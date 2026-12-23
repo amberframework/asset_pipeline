@@ -66,6 +66,18 @@ module UI
       Cursor
       Pin
       SparkleFilled
+      Wrench
+      Hammer
+      People
+      Crystal
+      Cat
+      Dog
+      Rabbit
+      Paw
+      Home
+      Heart
+      Mail
+      Lock
     end
   end
 end

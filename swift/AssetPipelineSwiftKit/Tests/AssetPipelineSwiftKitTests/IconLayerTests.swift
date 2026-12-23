@@ -8,8 +8,8 @@ import XCTest
 final class IconLayerTests: XCTestCase {
 
     func testEveryIconHasElementsAndOneSubpathPerStroke() {
-        XCTAssertEqual(APSKIconName.allCases.count, 60)
-        XCTAssertEqual(APSKIcons.count, 60)
+        XCTAssertEqual(APSKIconName.allCases.count, 72)
+        XCTAssertEqual(APSKIcons.count, 72)
         for name in APSKIconName.allCases {
             let glyph = APSKIcons.glyph(name)
             XCTAssertFalse(glyph.elements.isEmpty, "\(name) has no elements")
@@ -52,7 +52,7 @@ XCTAssertNil(layer.action(forKey: key), "\(key) would animate implicitly")
         XCTAssertEqual(fill?.duration, 0.24)
         icon.setFilled(false, duration: 0.24, timing: CAMediaTimingFunction(name: .easeInEaseOut), reduceMotion: true)
         let fade = layers[0].animation(forKey: "apsk.icon.fillColor") as? CABasicAnimation
-        XCTAssertEqual(fade?.duration, 0.1)
+        XCTAssertEqual(fade?.duration, 0.150)
     }
 
     func testDrawInAnimatesEveryStrokeOrFadesUnderReduceMotion() {
@@ -67,7 +67,7 @@ XCTAssertNil(layer.action(forKey: key), "\(key) would animate implicitly")
         let calm = APSKIconLayer(iconName: .add)
         calm.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
         calm.drawIn(duration: 0.24, timing: CAMediaTimingFunction(name: .easeInEaseOut), reduceMotion: true)
-        XCTAssertEqual((calm.animation(forKey: "apsk.icon.drawIn") as? CABasicAnimation)?.duration, 0.1)
+        XCTAssertEqual((calm.animation(forKey: "apsk.icon.drawIn") as? CABasicAnimation)?.duration, 0.150)
     }
 
     func testPathsDrawUprightInPlainAndFlippedHosts() {

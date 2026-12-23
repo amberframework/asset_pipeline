@@ -20,6 +20,28 @@ import SnapshotTesting
 
 #if canImport(AppKit)
 import AppKit
+
+// The references use Dark Aqua, Generic RGB and two pixels per point.
+// Offscreen views otherwise inherit the attached display and its scale.
+private extension Snapshotting where Value == NSView, Format == NSImage {
+    static var retinaImage: Snapshotting {
+        SimplySnapshotting.image.pullback { view in
+            let size = view.bounds.size
+            let image = NSImage(size: size)
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
+                pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+                XCTFail("Could not create the 2x snapshot bitmap")
+                return image
+            }
+            bitmap.size = size
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            image.addRepresentation(bitmap)
+            return image
+        }
+    }
+}
 #endif
 
 final class SnapshotTests: XCTestCase {
@@ -46,7 +68,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "default_button_macos")
+        assertSnapshot(of: view, as: .retinaImage, named: "default_button_macos")
         #endif
     }
 
@@ -66,7 +88,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "default_button_ios")
+        assertSnapshot(of: view, as: .retinaImage, named: "default_button_ios")
         #endif
     }
 
@@ -87,7 +109,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "background_override_ios")
+        assertSnapshot(of: view, as: .retinaImage, named: "background_override_ios")
         #endif
     }
 
@@ -104,7 +126,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "corner_radius_zero_ios")
+        assertSnapshot(of: view, as: .retinaImage, named: "corner_radius_zero_ios")
         #endif
     }
 
@@ -119,7 +141,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 240, height: 160)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "glass_default_ios26")
+        assertSnapshot(of: view, as: .retinaImage, named: "glass_default_ios26")
         #endif
     }
 
@@ -131,6 +153,7 @@ final class SnapshotTests: XCTestCase {
     private func layoutForSnapshot(_ view: APSKPlatformView) {
         #if canImport(AppKit)
         // NSHostingView needs an explicit layout pass after sizing.
+        view.appearance = NSAppearance(named: .darkAqua)
         view.layoutSubtreeIfNeeded()
         view.needsDisplay = true
         view.displayIfNeeded()

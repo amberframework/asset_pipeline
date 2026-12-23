@@ -196,6 +196,7 @@ final class APSKTextInputHostingView: NSHostingView<AnyView> {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let root = window?.contentView { BackgroundClick.install(on: root) }
         foundNoInputInThisWindow = false
     }
 

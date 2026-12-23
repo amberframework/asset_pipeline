@@ -121,11 +121,7 @@ module UI
         cr = view.corner_radius
         sender.set_number(target, :setCornerRadius, cr == 0.0 ? nil : cr)
 
-        pad = view.padding
-        sender.set_number(target, :setPaddingTop, pad.top == 0.0 ? nil : pad.top)
-        sender.set_number(target, :setPaddingLeading, pad.leading == 0.0 ? nil : pad.leading)
-        sender.set_number(target, :setPaddingBottom, pad.bottom == 0.0 ? nil : pad.bottom)
-        sender.set_number(target, :setPaddingTrailing, pad.trailing == 0.0 ? nil : pad.trailing)
+        populate_padding(target, view, sender)
 
         op = view.opacity
         sender.set_number(target, :setOpacity, op == 1.0 ? nil : op)
@@ -157,6 +153,14 @@ module UI
         sender.set_string(target, :setApskAccessibilityLabel, view.accessibility_label)
       end
 
+      private def self.populate_padding(target : String, view : UI::View, sender : Sender) : Nil
+        pad = view.padding
+        sender.set_number(target, :setPaddingTop, pad.top == 0.0 ? nil : pad.top)
+        sender.set_number(target, :setPaddingLeading, pad.leading == 0.0 ? nil : pad.leading)
+        sender.set_number(target, :setPaddingBottom, pad.bottom == 0.0 ? nil : pad.bottom)
+        sender.set_number(target, :setPaddingTrailing, pad.trailing == 0.0 ? nil : pad.trailing)
+      end
+
       # Populate an `APSKButtonOverrides` instance from a `UI::Button`.
       #
       # The `target` parameter is the Crystal-side identifier for the
@@ -178,7 +182,6 @@ module UI
                     when UI::ButtonStyle::Tinted     then "tinted"
                     when UI::ButtonStyle::Bordered   then "bordered"
                     when UI::ButtonStyle::Borderless then "borderless"
-                    else                                  nil
                     end
         sender.set_string(target, :setStyle, style_str)
 
@@ -200,7 +203,8 @@ module UI
       # Group 1 — value display and simple input widgets.
       # ---------------------------------------------------------------
 
-      def self.populate_label(target : String, view : UI::Label, sender : Sender)
+      # Sends the label overrides to the native target.
+      def self.populate_label(target : String, view : UI::Label, sender : Sender) : Nil
         populate_view_common(target, view, sender)
         # Label uses LabelRole::Primary as the type default; only emit when
         # the developer explicitly overrode the role or set a brand colour.
@@ -230,6 +234,7 @@ module UI
         # one of those fields. Without this propagation the Crystal-side
         # `font = Font.new(size: 34.0, weight: :bold)` value was being
         # silently dropped and every Label rendered at SwiftUI body.
+        sender.set_bool(target, :setDisplayFont, true) if view.display_font?
         font = view.font
         if font.size != 17.0
           sender.set_number(target, :setFontSize, font.size)
@@ -399,19 +404,34 @@ module UI
         populate_view_common(target, view, sender)
       end
 
-      def self.populate_slider(target : String, view : UI::Slider, sender : Sender)
+      # Sends the slider overrides to the native target.
+      def self.populate_slider(target : String, view : UI::Slider, sender : Sender) : Nil
+        if glyph = view.knob_icon
+          sender.set_string(target, :setKnobIcon, UI::Icon.named(glyph).sprite_name)
+        end
         populate_view_common(target, view, sender)
         sender.set_color(target, :setForegroundColor, view.tint_color)
         sender.set_number(target, :setStep, view.step == 0.0 ? nil : view.step)
       end
 
-      def self.populate_stepper(target : String, view : UI::Stepper, sender : Sender)
+      # Sends the stepper overrides to the native target.
+      def self.populate_stepper(target : String, view : UI::Stepper, sender : Sender) : Nil
+        if glyph = view.label_icon
+          sender.set_string(target, :setLabelIcon, UI::Icon.named(glyph).sprite_name)
+        end
         populate_view_common(target, view, sender)
         sender.set_number(target, :setStep, view.step_value == 1.0 ? nil : view.step_value)
         sender.set_bool(target, :setWraps, view.wraps ? true : nil)
       end
 
-      def self.populate_segmented_control(target : String, view : UI::SegmentedControl, sender : Sender)
+      # Sends the segmented control overrides to the native target.
+      def self.populate_segmented_control(target : String, view : UI::SegmentedControl, sender : Sender) : Nil
+        unless view.segment_icons.empty?
+          unless view.segment_icons.size == view.segments.size
+            raise ArgumentError.new("Expected one icon per segment")
+          end
+          sender.set_string_array(target, :setSegmentIcons, view.segment_icons.map { |glyph| UI::Icon.named(glyph).sprite_name })
+        end
         populate_view_common(target, view, sender)
       end
 
@@ -489,7 +509,7 @@ module UI
         sender.set_bool(target, :setGlassBar, view.glass_bar ? nil : false)
         # Always emit the parallel arrays so the facade can render tabItems.
         sender.set_string_array(target, :setTabLabels, view.tabs.map(&.label))
-        sender.set_string_array(target, :setTabIcons, view.tabs.map { |t| t.icon || "" })
+        sender.set_string_array(target, :setTabIcons, view.tabs.map { |tab| tab.icon || "" })
         sender.set_int(target, :setSelectedIndex,
           view.selected_index == 0 ? nil : view.selected_index)
         # Phase 5 v2: ALWAYS emit a materialSemantic key. Default is
@@ -597,15 +617,15 @@ module UI
         populate_view_common(target, view, sender)
         unless view.sections.empty?
           sender.set_string_array(target, :setSectionHeaders,
-            view.sections.map { |s| s.header || "" })
+            view.sections.map { |section| section.header || "" })
           sender.set_string_array(target, :setSectionFooters,
-            view.sections.map { |s| s.footer || "" })
+            view.sections.map { |section| section.footer || "" })
           sender.set_int_array(target, :setSectionFieldCounts,
             view.sections.map(&.fields.size))
           # Flat array of all field labels across all sections.
           all_labels = [] of String
-          view.sections.each do |s|
-            s.fields.each { |f| all_labels << f.label }
+          view.sections.each do |section|
+            section.fields.each { |field| all_labels << field.label }
           end
           sender.set_string_array(target, :setSectionFieldLabels, all_labels)
         end
@@ -650,15 +670,17 @@ module UI
         end
       end
 
-      def self.populate_menu_button(target : String, view : UI::MenuButton, sender : Sender)
+      # Sends the menu button overrides to the native target.
+      def self.populate_menu_button(target : String, view : UI::MenuButton, sender : Sender) : Nil
         populate_view_common(target, view, sender)
         sender.set_string(target, :setIcon, view.icon)
         sender.set_bool(target, :setIsPullDown, view.is_pull_down ? true : nil)
         unless view.button_style == :default
           sender.set_string(target, :setButtonStyle, view.button_style.to_s)
         end
-        sender.set_int(target, :setSelectedIndex,
-          view.selected_index == 0 ? nil : view.selected_index)
+        # MenuButtonOverrides takes NSNumber?, unlike TabView’s native Int.
+        index = view.selected_index
+        sender.set_number(target, :setSelectedIndex, index > 0 && index < view.items.size ? index.to_f64 : nil)
         unless view.items.empty?
           sender.set_string_array(target, :setItemLabels, view.items.map(&.label))
           sender.set_string_array(target, :setItemIcons, view.items.map { |i| i.icon || "" })
@@ -711,11 +733,11 @@ module UI
         # so the facade can slice the flat childViews back into sections.
         unless view.sections.empty?
           sender.set_string_array(target, :setSectionHeaders,
-            view.sections.map { |s| s.header || "" })
+            view.sections.map { |section| section.header || "" })
           sender.set_string_array(target, :setSectionFooters,
-            view.sections.map { |s| s.footer || "" })
+            view.sections.map { |section| section.footer || "" })
           sender.set_int_array(target, :setSectionItemCounts,
-            view.sections.map { |s| s.items.size })
+            view.sections.map(&.items.size))
         end
       end
 

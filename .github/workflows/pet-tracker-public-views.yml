@@ -1,0 +1,39 @@
+name: Pet Tracker public views
+
+on:
+  pull_request:
+
+concurrency:
+  group: pet-tracker-public-views-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tutorial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: ruby samples/initiative-cross-platform-ui-demo/record/alignment_test.rb
+      - run: ruby spec/pet_tracker/public_views_test.rb
+      - run: ruby spec/pet_tracker/proof_test.rb
+      - run: ruby scripts/check_pet_tracker_views.rb
+      - run: bash scripts/ci_crystal.sh
+      - run: shards install --frozen
+      - run: crystal spec spec/web/pet_tracker/
+      - name: Capture the shared screens with the web renderer
+        env:
+          CRYSTAL: crystal
+        run: bash samples/pet_tracker/web_capture.sh
+      - run: ruby spec/pet_tracker/notes_test.rb pet-html/06-empty.html
+      - run: crystal run spec/web/pet_tracker/row_page.cr -- pet-html/06-empty-row.html
+      - run: ruby spec/pet_tracker/notes_test.rb pet-html/06-empty-row.html
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pet-web
+          path: pet-web/*.png
+          if-no-files-found: error

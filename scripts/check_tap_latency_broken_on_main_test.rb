@@ -180,6 +180,24 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal "failure", judge(84, lines).first
   end
 
+  def test_pet_tracker_fps_regressions_on_current_and_legacy_lines
+    gate = "22_theme_fps"
+    row = "pet_tracker"
+    investigation = { "runs" => [{ "values" => { gate => [50.0, 54.0] } }] }
+    assert @poster.send(:higher_is_better?, gate, RULES)
+    refute @poster.send(:higher_is_better?, "22_theme_display", RULES)
+    ["fps minimum 58.0", "gate is >= 58.0"].each do |reason|
+      lines = [20.0, 50.0, 55.0].map { |fps| "gate crossed: #{row} / #{gate}: measured #{fps}, #{reason}\n" }.join
+      lines << "pardoned: #{row} / #{gate}: 20.0 in the first run\n"
+      crossings = @poster.send(:list_of_crossings, lines, row, RULES)
+      assert_equal 4, crossings.size
+      assert crossings.all? { |crossing| crossing[:higher_is_better] }
+      worst = @poster.send(:worst_values, investigation, crossings).fetch(gate)
+      assert_equal 50.0, worst
+      assert_equal [true, false, false, true], crossings.map { |crossing| @poster.send(:worse_than?, crossing, worst) }
+    end
+  end
+
   def test_the_direction_comes_from_the_crossed_line
     judge(nil, [pardon_line(ROW, 20.0, "stall_p95_ms")])
     judge(nil, [pardon_line(ROW, 22.0, "stall_p95_ms")])

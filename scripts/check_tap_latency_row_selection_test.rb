@@ -376,6 +376,10 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
     full = poster.send(:verdict_cache_key, SHA)
     assert_equal ["sharded", SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
+    # The app's hash has its own place, after the probe's.
+    poster.instance_variable_set(:@pet_sha256, "a" * 64)
+    assert_equal ["sharded", SHA, "p" * 64, "a" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), poster.send(:verdict_cache_key, SHA)
+    poster.instance_variable_set(:@pet_sha256, nil)
     poster.instance_variable_set(:@row_selection, select(["src/ui/views/marquee.cr"]))
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
     narrowed = poster.send(:verdict_cache_key, SHA)
@@ -445,6 +449,153 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee --shard 1/2"
   ensure
     FileUtils.rm_rf(dir) if dir
+  end
+
+  APP_FILES = { "Contents/Info.plist" => "plist", "Contents/MacOS/PetTracker" => "app", "Contents/Resources/pip.svg" => "<svg/>" }.freeze
+
+  def fresh_checkout(poster, name, pet_lane: true)
+    checkout = File.join(@work, name)
+    lane = File.join(checkout, "spec/native_macos/latency")
+    FileUtils.mkdir_p(lane)
+    File.write(File.join(lane, "pet_tracker_latency.rb"), "") if pet_lane
+    poster.instance_variable_set(:@checkout_dir, checkout)
+    poster.instance_variable_set(:@lane_tmp, checkout)
+    checkout
+  end
+
+  def files_of(app)
+    Dir.glob(File.join(app, "**", "*")).select { |path| File.file?(path) }.map { |path| [path.delete_prefix("#{app}/"), File.read(path)] }.to_h
+  end
+
+  # A poster whose build job writes the probe, the lane's rows and, for a
+  # tree with the Pet Tracker lane, the app.
+  def poster_that_builds
+    poster = new_poster
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    poster.define_singleton_method(:post_status) { |*_arguments| nil }
+    poster.define_singleton_method(:lane_environment) { |_sha| {} }
+    poster.define_singleton_method(:build_command) { |_sha| [] }
+    builds = []
+    poster.define_singleton_method(:capture_lane) do |*_arguments, **_options|
+      builds << @checkout_dir
+      target = File.join(@checkout_dir, CheckTapLatencyForOpenBranches::PROBE_TARGET)
+      FileUtils.mkdir_p(File.dirname(target))
+      File.write(target, "probe")
+      File.write(lane_rows_path, JSON.generate([{ "name" => "pet_tracker" }, { "name" => "press" }]))
+      if File.file?(File.join(@checkout_dir, "spec/native_macos/latency/pet_tracker_latency.rb"))
+        APP_FILES.each do |name, text|
+          file = File.join(File.dirname(target), "pet/PetTracker.app", name)
+          FileUtils.mkdir_p(File.dirname(file))
+          File.write(file, text)
+        end
+      end
+      ["", Struct.new(:success?).new(true)]
+    end
+    [poster, builds]
+  end
+
+  # Every shard has a fresh checkout. One build serves them all: the app that
+  # reaches the second shard is the built one, byte for byte.
+  def test_a_later_shard_gets_the_kept_app_and_the_cache_key_names_it
+    poster, builds = poster_that_builds
+    first = fresh_checkout(poster, "shard1")
+    assert_nil poster.send(:prepare_probe, SHA)
+    digest = Digest::SHA256.hexdigest(APP_FILES.sort.map { |name, text| "/#{name}\0#{Digest::SHA256.hexdigest(text)}" }.join("\n"))
+    kept = poster.send(:kept_probe_dir, SHA)
+    assert_equal digest, File.read(File.join(kept, "pet.sha256"))
+    key = ["sharded", SHA, Digest::SHA256.hexdigest("probe"), digest, "every-row", "t" * 64, "mini"].join("|")
+    assert_equal key, poster.send(:verdict_cache_key, SHA)
+    second = fresh_checkout(poster, "shard2")
+    poster.instance_variable_set(:@pet_sha256, nil)
+    assert_nil poster.send(:prepare_probe, SHA)
+    assert_equal [first], builds, "the second shard builds nothing"
+    app = File.join(second, "build/latency-macos/pet/PetTracker.app")
+    assert_equal APP_FILES, files_of(app)
+    assert File.executable?(File.join(app, "Contents/MacOS/PetTracker"))
+    assert_equal key, poster.send(:verdict_cache_key, SHA)
+    assert_equal %w[pet_tracker press], poster.instance_variable_get(:@lane_row_listing).map { |row| row["name"] }
+  end
+
+  def test_a_tree_without_the_pet_tracker_lane_needs_no_app
+    poster, builds = poster_that_builds
+    fresh_checkout(poster, "shard1", pet_lane: false)
+    assert_nil poster.send(:prepare_probe, SHA)
+    second = fresh_checkout(poster, "shard2", pet_lane: false)
+    assert_nil poster.send(:prepare_probe, SHA)
+    assert_equal 1, builds.size
+    refute File.exist?(File.join(second, "build/latency-macos/pet"))
+    assert_equal ["sharded", SHA, Digest::SHA256.hexdigest("probe"), "every-row", "t" * 64, "mini"].join("|"), poster.send(:verdict_cache_key, SHA)
+  end
+
+  # A kept app that is gone, incomplete or changed is never measured: the
+  # shard's checkout stays without it, and the probe and app are built again.
+  def test_a_missing_or_changed_kept_app_is_built_again
+    changes = {
+      "no hash" => ->(kept) { FileUtils.rm(File.join(kept, "pet.sha256")) },
+      "no app" => ->(kept) { FileUtils.rm_rf(File.join(kept, "PetTracker.app")) },
+      "no executable" => ->(kept) { FileUtils.rm(File.join(kept, "PetTracker.app/Contents/MacOS/PetTracker")) },
+      "a changed resource" => ->(kept) { File.write(File.join(kept, "PetTracker.app/Contents/Resources/pip.svg"), "<svg />") },
+      "a file more" => ->(kept) { File.write(File.join(kept, "PetTracker.app/Contents/Resources/new.svg"), "") },
+      "another hash" => ->(kept) { File.write(File.join(kept, "pet.sha256"), "0" * 64) },
+    }
+    changes.each do |name, change|
+      poster, builds = poster_that_builds
+      fresh_checkout(poster, "shard1")
+      assert_nil poster.send(:prepare_probe, SHA)
+      kept = poster.send(:kept_probe_dir, SHA)
+      change.call(kept)
+      second = fresh_checkout(poster, "shard2")
+      target = File.join(second, CheckTapLatencyForOpenBranches::PROBE_TARGET)
+      assert_equal false, poster.send(:restore_kept_probe, kept, target), name
+      refute File.exist?(File.join(second, "build")), "#{name}: nothing is copied"
+      assert_equal name == "no hash", File.exist?(kept), name
+      logged = File.readlines(File.join(@work, "logs", "status_check.log")).last
+      assert_equal name != "no hash", logged.end_with?(" #{kept}: the kept Pet Tracker no longer matches its hash; building again\n"), name
+      assert_nil poster.send(:prepare_probe, SHA)
+      assert_equal 2, builds.size, name
+      assert_equal true, poster.send(:restore_kept_probe, kept, target), name
+      FileUtils.rm_rf(@work)
+    end
+  end
+
+  def test_kept_pet_tracker_requires_the_executable_and_unchanged_resources
+    poster = new_poster
+    kept = File.join(@work, "kept")
+    checkout = File.join(@work, "checkout")
+    target = File.join(checkout, CheckTapLatencyForOpenBranches::PROBE_TARGET)
+    row = File.join(checkout, "spec/native_macos/latency/pet_tracker_latency.rb")
+    FileUtils.mkdir_p(File.dirname(row))
+    File.write(row, "enabled")
+    directory = File.join(kept, "PetTracker.app")
+    executable = File.join(directory, "Contents/MacOS/PetTracker")
+    FileUtils.mkdir_p(File.dirname(executable))
+    File.write(File.join(kept, "tap_latency_probe"), "probe")
+    File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe"))
+    File.write(File.join(kept, "lane_rows.json"), JSON.generate([{ "name" => "pet_tracker" }]))
+    refute poster.send(:restore_kept_probe, kept, target)
+    File.write(executable, "app")
+    FileUtils.chmod(0o644, executable)
+    resource = File.join(directory, "Contents/Info.plist")
+    File.write(resource, "v1")
+    File.write(File.join(kept, "pet.sha256"), poster.send(:pet_bundle_digest, directory))
+    assert poster.send(:restore_kept_probe, kept, target)
+    assert File.executable?(File.join(File.dirname(target), "pet/PetTracker.app/Contents/MacOS/PetTracker"))
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    key = poster.send(:verdict_cache_key, SHA)
+    File.write(resource, "v2")
+    refute poster.send(:restore_kept_probe, kept, target)
+    refute File.exist?(kept)
+    FileUtils.mkdir_p(File.dirname(executable))
+    File.write(executable, "app")
+    File.write(resource, "v2")
+    File.write(File.join(kept, "tap_latency_probe"), "probe")
+    File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe"))
+    File.write(File.join(kept, "lane_rows.json"), JSON.generate([{ "name" => "pet_tracker" }]))
+    File.write(File.join(kept, "pet.sha256"), poster.send(:pet_bundle_digest, directory))
+    assert poster.send(:restore_kept_probe, kept, target)
+    refute_equal key, poster.send(:verdict_cache_key, SHA)
   end
 
   def test_a_kept_probe_is_keyed_by_commit_and_toolchain_and_checked_by_hash

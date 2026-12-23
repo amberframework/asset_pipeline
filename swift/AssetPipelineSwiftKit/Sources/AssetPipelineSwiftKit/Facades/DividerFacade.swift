@@ -14,6 +14,13 @@ public class DividerFacade: NSObject {
     @objc public static func makeDivider(
         overrides: DividerOverrides
     ) -> APSKPlatformView {
+        if let theme = NativeTheme.current {
+            let vertical = overrides.orientation == "vertical"
+            let thickness = CGFloat(overrides.thickness?.doubleValue ?? 1)
+            let line = Rectangle().fill(overrides.foregroundColor.map(APSKThemeMountColors.swiftColor) ?? theme.color(\.line))
+                .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
+            return HostingHelpers.host(CommonModifiers.apply(AnyView(line), overrides: overrides))
+        }
         var content: AnyView
         if overrides.orientation == "vertical" {
             content = AnyView(Divider().frame(maxHeight: .infinity))

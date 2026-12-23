@@ -137,7 +137,7 @@ public enum AssetPipelineTokens {
         public static let holdBusyMin: Double = 0.300
         public static let holdSuccess: Double = 1.000
         public static let staggerStep: Double = 0.030
-        public static let durationReducedMotion: Double = 0.100
+        public static let durationReducedMotion: Double = 0.150
         public static let loopSpin: Double = 1.000
         public static let loopShimmer: Double = 1.200
         public static let loopPulse: Double = 1.800

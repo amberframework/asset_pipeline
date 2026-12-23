@@ -111,7 +111,7 @@ describe UI::Native::Populator, "Group 3 default-detection" do
       FakeLibObjCBridge.assert_sent(:setTabIcons, times: 1,
         args: [target, "1.circle,"])
       FakeLibObjCBridge.refute_sent(:setSelectedTintColor)
-      FakeLibObjCBridge.refute_sent(:setSelectedIndex)
+      FakeLibObjCBridge.calls.any? { |call| call.name == :setSelectedIndex }.should be_false
     end
   end
 
@@ -265,7 +265,30 @@ describe UI::Native::Populator, "Group 3 default-detection" do
     end
   end
 
-  describe "#populate_menu_button" do
+  describe ".populate_menu_button" do
+    context "at the boundary" do
+      it "boxes the last valid item as the Swift NSNumber property" do
+        view = UI::MenuButton.new("Pets")
+        %w[All Looking Adopted].each { |item| view.add_item(item) }
+        view.selected_index = 2
+        target = FakeLibObjCBridge.next_sentinel_pointer
+        UI::Native::Populator.populate_menu_button(target, view, RecordingSender.new)
+        FakeLibObjCBridge.assert_sent(:setSelectedIndex, times: 1, args: [target, "2.0"])
+      end
+    end
+
+    context "just past the boundary" do
+      it "skips negative, missing and past-end selections" do
+        view = UI::MenuButton.new("Pets")
+        view.add_item("All")
+        [-1, 0, 1].each do |index|
+          view.selected_index = index
+          UI::Native::Populator.populate_menu_button(FakeLibObjCBridge.next_sentinel_pointer, view, RecordingSender.new)
+        end
+        FakeLibObjCBridge.calls.any? { |call| call.name == :setSelectedIndex }.should be_false
+      end
+    end
+
     it "skips itemLabels when items list empty" do
       view = UI::MenuButton.new("Options")
       target = FakeLibObjCBridge.next_sentinel_pointer

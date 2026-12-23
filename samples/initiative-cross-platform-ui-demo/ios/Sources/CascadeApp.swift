@@ -21,8 +21,12 @@ struct CascadeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(slug: slug)
-                .preferredColorScheme(preferredScheme)
+            if ProcessInfo.processInfo.environment["CASCADE_RECORD"] == "1" {
+                RecordingView()
+            } else {
+                ContentView(slug: slug)
+                    .preferredColorScheme(preferredScheme)
+            }
         }
     }
 
@@ -56,6 +60,7 @@ final class CascadeSceneDelegate: NSObject, UIWindowSceneDelegate {
                willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
+        Task { await PhoneLayout.run() }
         let env = ProcessInfo.processInfo.environment
         let wantDark = (env["DEMO_APPEARANCE"] ?? env["HIG_APPEARANCE"] ?? "light") == "dark"
         let style: UIUserInterfaceStyle = wantDark ? .dark : .light

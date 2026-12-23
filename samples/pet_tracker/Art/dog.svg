@@ -1,0 +1,24 @@
+<svg class="pet-portrait-svg" width="220" height="140" viewBox="0 0 220 140" preserveAspectRatio="xMidYMid meet" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rocky the friendly terrier dog"><rect x="-180" y="-20" width="580" height="190" fill="#e9f0e2"/>
+<circle cx="110" cy="64" r="54" fill="#f5f9ef"/>
+<path d="M-180 100c140-10 440-10 580 0v60h-580v-60Z" fill="#d3dec9"/>
+<!-- Shoulders & warm amber collar -->
+<ellipse cx="110" cy="116" rx="48" ry="26" fill="#b87442"/>
+<path d="M84 102c16 8 36 8 52 0" stroke="#d95b0a" stroke-width="7" stroke-linecap="round"/>
+<circle cx="110" cy="112" r="5.5" fill="#ffd584" stroke="#8f4508" stroke-width="1.5"/>
+<!-- Floppy drooping terrier ears -->
+<path d="M77 52c-16 4-24 19-20 38 2 10 12 13 19 6l5-14" fill="#7c4724" stroke="#4a2812" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M143 52c16 4 24 19 20 38-2 10-12 13-19 6l-5-14" fill="#7c4724" stroke="#4a2812" stroke-width="1.8" stroke-linejoin="round"/>
+<!-- Scruffy terrier head & forehead tuft -->
+<path d="M74 62c0-21 15-34 36-34s36 13 36 34v13c0 19-16 31-36 31S74 94 74 75V62Z" fill="#d49560" stroke="#7c4724" stroke-width="2" stroke-linejoin="round"/>
+<path d="M98 30c4-6 10-7 13-2 4-5 10-4 13 2" stroke="#7c4724" stroke-width="2" stroke-linecap="round" fill="none"/>
+<!-- Fluffy cream muzzle & dark button nose -->
+<ellipse cx="110" cy="84" rx="22" ry="16" fill="#fbf0e0"/>
+<ellipse cx="94" cy="65" rx="6.5" ry="7.5" fill="#b87442" opacity="0.5"/>
+<circle cx="94" cy="66" r="4.5" fill="#211914"/>
+<circle cx="126" cy="66" r="4.5" fill="#211914"/>
+<circle cx="95.5" cy="64.5" r="1.5" fill="#fff8ef"/>
+<circle cx="127.5" cy="64.5" r="1.5" fill="#fff8ef"/>
+<ellipse cx="110" cy="78" rx="7" ry="5" fill="#291d16"/>
+<ellipse cx="108" cy="76.6" rx="2" ry="1.1" fill="#70594d"/>
+<path d="M110 83v5.5M101 87.5c2.8 3.5 6.4 4.2 9 1 2.6 3.2 6.2 2.5 9-1" stroke="#291d16" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M105.5 90.5c0 4.5 2 7 4.5 7s4.5-2.5 4.5-7" fill="#d96b63" stroke="#9e3d36" stroke-width="1.2"/></svg>

@@ -50,9 +50,9 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
    token's response and damping fraction into a `CASpringAnimation`.
 5. **Reduce Motion.** Read `APSKEffectEnvironment.isReduceMotionOn` in
    `attach(to:)`. A move becomes `APSKEffectEnvironment.reducedMotionCrossFade()`
-   (100 ms); a loop stops; a spinner keeps turning. On the web, the base
+   (150 ms); a loop stops; a spinner keeps turning. On the web, the base
    layer holds an effect element (and its `::before` and `::after`) to one
-   100 ms run of each transition and animation; its descendants stop. An
+   150 ms run of each transition and animation; its descendants stop. An
    effect whose `reduced_motion_form` is `Continue` needs nothing more:
    `WebHost` writes `data-ap-reduced-motion="continue"` on the element when
    every effect on the view is `Continue`, and that element keeps turning. A
@@ -165,7 +165,7 @@ effect; each effect also works on its own, on any view.
   per-frame callback). The native control states reach effects through the
   state hooks of BUILD_PLAN F2b.
 - **Reduce Motion.** The shimmer, pulse, flow and marquee stop and show their
-  static look; the staggered entrance becomes one 100 ms cross-fade; the dot
+  static look; the staggered entrance becomes one 150 ms cross-fade; the dot
   ring keeps turning, because a spinner carries meaning (design guide 1.6).
 - **One element, two loops.** The shimmer and the flowing gradient draw on
   `::after` and clip the element to its box; the pulse ring draws on
@@ -229,8 +229,8 @@ picks the right curve each way.
   to 0.85 opacity and the lit button keeps its light flip with no sink, on
   both platforms. On macOS the morph, the glide and the switch thumb jump to
   their end state and the change cross-fades over `duration-reduced-motion`
-  (100 ms). On the web the motion tokens collapse to a 100 ms ease, so the
-  corners, the indicator and the thumb still travel, in 100 ms.
+  (150 ms). On the web the motion tokens collapse to a 150 ms ease, so the
+  corners, the indicator and the thumb still travel, in 150 ms.
 - **Where it runs.** Both effects are `runs_on :render_server`. On macOS
   every control animates Core Animation layer properties, and the main
   thread only starts each animation. On the web no script runs per frame:
@@ -324,8 +324,8 @@ UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diam
 - **First paint.** The web lane records busy first paint (from pointer-up)
   and success or error first paint (from the action response) on page 79 and
   gates them at 120 ms and 50 ms.
-- **Reduce Motion.** macOS: the full and pill looks swap through the 100 ms
-  cross-fade, with no spring and no pop. Web: every change takes the 100 ms
+- **Reduce Motion.** macOS: the full and pill looks swap through the 150 ms
+  cross-fade, with no spring and no pop. Web: every change takes the 150 ms
   fade and the pop is off. The spinner keeps turning.
 - **macOS and iOS.** `APSKShapeTransformation`: a mask `CAShapeLayer` on the
   button's layer whose path morphs between `APSKShapeMorph`'s full rounded
@@ -387,7 +387,7 @@ field.disabled = false
 - **Reduce Motion.** No slide and no scale. Web: the label's two states name
   two 100 ms opacity keyframes, so each change of state fades the label in
   at its new place, and the underline fades over the cross-fade instead of
-  scaling. macOS: the end state, revealed by the 100 ms cross-fade on the
+  scaling. macOS: the end state, revealed by the 150 ms cross-fade on the
   field's content layer.
 - **Where it runs.** On the web the label's `translate` and `scale` and the
   underline's `scale` run on the compositor; only the colors repaint, for
@@ -435,8 +435,8 @@ volume.style = UI::SliderStyle::Expressive
   slider springs back to the value from before the drag on `spring-smooth`,
   held to `duration-slow` (420 ms), the active track takes the error color
   and the message shows underneath.
-- Reduce Motion: macOS cross-fades to each end state over 100 ms; the web
-  tokens collapse each spring to a 100 ms move.
+- Reduce Motion: macOS cross-fades to each end state over 150 ms; the web
+  tokens collapse each spring to a 150 ms move.
 - macOS: `APSKExpressiveSlider` (CAShapeLayer tracks, a handle layer named
   `apsk.expressive-slider.handle`), mounted by the AppKit renderer. iOS and
   Android keep the system slider. Web: a `[data-ap-slider-style="expressive"]`
@@ -476,7 +476,7 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
 
 - **Timing.** The material (when it appears) and the avatar photo (when it has loaded) fade in over
   `duration-fast` (150 ms) on `ease-out`; under Reduce Motion each is the
-  100 ms linear cross-fade (`duration-reduced-motion`). The corner shape and
+  150 ms linear cross-fade (`duration-reduced-motion`). The corner shape and
   the patterns are static (Reduce Motion: nothing changes).
 - **Web-only parts.** Custom blur, saturation and brightness per material
   step (`--ap-material-*-<step>`) exist only on the web: Apple's materials

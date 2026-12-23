@@ -3,6 +3,7 @@
 
 require "uri"
 require "../view"
+require "../icon"
 require "../theme"
 {% if flag?(:macos) || flag?(:ios) %}
   require "../native/swiftkit_bridge"
@@ -47,6 +48,10 @@ module UI
 
     # Font specification for the label text
     property font : Font = Font.new
+
+    # Uses the native brand's display face and size. An explicit point
+    # size wins. Without a full brand, the system text style is unchanged.
+    property? display_font : Bool = false
 
     # Text color (brand / explicit RGBA override). Only consulted when
     # `text_color_role` is nil — otherwise the role resolves to the
@@ -229,7 +234,13 @@ module UI
       end
     end
 
-    def initialize(@text : String)
+    # Leading template icon and optional emphasized end of the label.
+    property glyph : Icon::Glyph?
+    # Appends emphasized text after the main label.
+    property emphasis : String?
+
+    # Creates a label with an optional leading glyph and trailing emphasis.
+    def initialize(@text : String, *, @glyph : Icon::Glyph? = nil, @emphasis : String? = nil)
     end
 
     def accept(visitor : PlatformVisitor)

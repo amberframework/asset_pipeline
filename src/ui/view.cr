@@ -484,6 +484,18 @@ module UI
     Focus
   end
 
+  # Semantic stack and grid spacing. The active design tokens resolve these
+  # to logical points at render time.
+  enum Gap : UInt8
+    None
+    Tight
+    Small
+    Regular
+    Roomy
+    Wide
+    Section
+  end
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -492,6 +504,68 @@ module UI
   abstract class View
     # :nodoc:
     NO_SKIPPED_INPUTS = Tuple.new
+
+    # Select a semantic component treatment without specifying any visual
+    # constants. Automatic preserves the platform's original appearance.
+    enum Presentation : UInt8
+      Automatic
+      Display
+      Heading
+      Title
+      Brand
+      Eyebrow
+      Subtitle
+      Caption
+      Identifier
+      Accent
+      Success
+      Warning
+      Destructive
+      Status
+      PositiveStatus
+      Field
+      Panel
+      Empty
+      Summary
+      Selected
+      Sidebar
+      Navigation
+      Toolbar
+      Content
+      Sheet
+      Dialog
+      Profile
+      Portrait
+      Thumbnail
+      Emblem
+      LargeEmblem
+      SignIn
+      Hero
+      Compact
+      Detail
+    end
+
+    # Returns the visual role used by the active brand.
+    getter presentation : Presentation = Presentation::Automatic
+    # Returns the optional spacing step for this layout.
+    getter spacing_step : Gap?
+    # Allows the view to fill spare vertical space.
+    property? expand_vertical : Bool = false
+
+    # Applies the selected role and returns this view for composition.
+    def styled(@presentation : Presentation) : self
+      self
+    end
+
+    # Requests a step in the active brand's spacing scale.
+    def gap(@spacing_step : Gap) : self
+      self
+    end
+
+    # Names a view for accessibility, event routing and native inspection.
+    def identified(@id : String, @accessibility_label : String? = nil) : self
+      self
+    end
 
     # Optional identifier for this view, used for lookup and testing
     property id : String? = nil

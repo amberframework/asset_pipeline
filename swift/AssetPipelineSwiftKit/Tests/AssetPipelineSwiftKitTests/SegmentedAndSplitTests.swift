@@ -137,7 +137,7 @@ final class SegmentedAndSplitTests: XCTestCase {
         control.select(1, notifies: false)
         XCTAssertEqual(control.shownRadii[1], .uniform(16))
         XCTAssertNil(control.shapeLayers[1].animation(forKey: segmentKey))
-        XCTAssertEqual(control.shapeLayers[1].animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(control.shapeLayers[1].animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
     }
 
     // MARK: - Gliding
@@ -180,7 +180,7 @@ final class SegmentedAndSplitTests: XCTestCase {
         control.select(2, notifies: false)
         let indicator = try XCTUnwrap(control.indicator)
         XCTAssertNil(indicator.layer.animationKeys())
-        XCTAssertEqual(control.layer?.animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(control.layer?.animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
     }
 
     func testGlidingWithNoSelectionHidesThePill() throws {
@@ -331,8 +331,8 @@ final class SegmentedAndSplitTests: XCTestCase {
         button.openMenu()
         XCTAssertNil(button.menuShape.animation(forKey: segmentKey))
         XCTAssertNil(button.chevronLayer.animation(forKey: APSKAppKitSplitButton.chevronKey))
-        XCTAssertEqual(button.menuShape.animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
-        XCTAssertEqual(button.chevronLayer.animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(button.menuShape.animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
+        XCTAssertEqual(button.chevronLayer.animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
     }
 
     func testSplitKeysFireThePrimaryAndOpenTheMenu() {

@@ -96,3 +96,8 @@ swift/AssetPipelineSwiftKit/.swiftpm/
 /docs/UI.html
 /docs/ViewSubclassUnderViewsDirRule.html
 /coverage/
+
+# examples/web_design_system_demo.cr writes each page twice, the second time
+# under its old name. Only the web-design-system-* pages are tracked: the copies
+# would add 1.1 MB to every install (spec/web/package_tree_spec.cr).
+/output/amber-design-system-*.html

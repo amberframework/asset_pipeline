@@ -1,3 +1,5 @@
+extern void apsk_animate_replacement(void *container) __attribute__((weak_import));
+
 // app_host.m — the native app host behind `UI::App.run` (src/ui/app.cr).
 //
 // Crystal owns `main` and calls `ap_app_host_run` once, on the main thread.
@@ -258,7 +260,11 @@ static void ap_app_host_set_full_screen_limits(NSWindow *window) {
     [window setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
 }
 
+// Keep the standalone, non-SwiftKit host linkable as well.
+extern void apsk_window_canvas(void *container) __attribute__((weak_import));
+
 static void ap_app_host_pin_root(NSView *root, NSView *content) {
+    if (apsk_window_canvas) apsk_window_canvas(content);
     [root setTranslatesAutoresizingMaskIntoConstraints:NO];
     [NSLayoutConstraint activateConstraints:@[
         [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
@@ -274,6 +280,7 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     NSView *new_view = (NSView *)new_root;
     NSView *content = [old_view superview];
     if (!content || !new_view) return;
+    if (apsk_animate_replacement) apsk_animate_replacement(content);
     // The old root may hold the control whose tap asked for this update;
     // it stays alive until the current event is done.
     [[old_view retain] autorelease];
@@ -448,7 +455,10 @@ static void ap_app_host_show_failure_label(UIViewController *controller) {
 
 // Centers the root view in the safe area, at most its width less a 20-point
 // margin each side.
+extern void apsk_window_canvas(void *container) __attribute__((weak_import));
+
 static void ap_app_host_pin_root(UIView *root, UIView *container) {
+    if (apsk_window_canvas) apsk_window_canvas(container);
     root.translatesAutoresizingMaskIntoConstraints = NO;
     UILayoutGuide *safe = container.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -465,6 +475,7 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     UIView *new_view = (UIView *)new_root;
     UIView *container = old_view.superview;
     if (!container || !new_view) return;
+    if (apsk_animate_replacement) apsk_animate_replacement(container);
     // The old root may hold the control whose tap asked for this update;
     // it stays alive until the current event is done.
     [[old_view retain] autorelease];

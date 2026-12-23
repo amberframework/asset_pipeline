@@ -7,6 +7,7 @@
 require "minitest/autorun"
 require "rbconfig"
 require "tmpdir"
+require "open3"
 require_relative "check_tap_latency_for_open_branches"
 
 module TapLatencyShardFixtures
@@ -147,8 +148,13 @@ class TapLatencyShardPlanTest < Minitest::Test
   def test_every_row_of_this_tree_is_in_exactly_one_shard
     seconds = JSON.parse(File.read(File.join(REPO_ROOT, TapLatencyShardPlan::ROW_SECONDS_PATH))).fetch("rows")
     thresholds = YAML.safe_load(File.read(File.join(REPO_ROOT, "spec/native_macos/latency/thresholds.yml"))).fetch("rows")
-    list_of_rows = thresholds.map { |name, rule| row(name, reference_only: rule["reference_only"] ? true : false) } +
-                   (seconds.keys - thresholds.keys).map { |name| row(name, name.end_with?("_120") ? "press_120" : "press") }
+    list_of_rows = lane_rows
+    assert_equal 73, list_of_rows.size
+    assert_equal seconds.keys.sort, list_of_rows.map { |row| row.fetch("name") }.sort
+    full = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(list_of_rows, nil), seconds)
+    assert_equal [13, 2, 10, 12, 12, 12, 12], rows_of(full).map(&:size)
+    assert_equal [307.9, 315.5, 313.8, 314.0, 312.1, 312.3, 314.1], full.list_of_shards.map(&:expected_seconds)
+    assert_equal [7], full.list_of_shards.select { |shard| shard.list_of_rows.include?("pet_tracker") }.map(&:number)
     [nil, thresholds.keys - ["press_120"], thresholds.keys - ["press_120"] + ["effect_18_skeleton_120"], ["persist"]].each do |selected|
       measured = TapLatencyShardPlan.rows_to_measure(list_of_rows, selected)
       plan = TapLatencyShardPlan.new(measured, seconds)
@@ -161,6 +167,42 @@ class TapLatencyShardPlanTest < Minitest::Test
       end
       assert_equal rows_of(plan), rows_of(TapLatencyShardPlan.new(measured, seconds)), "the plan is the same every time"
     end
+  end
+
+  # The Pet Tracker story is one row of the plan like any other, with the
+  # duration its lane logs give.
+  def test_the_pet_tracker_row_of_this_tree_is_in_one_shard_and_absent_from_the_others
+    seconds = TapLatencyShardPlan.row_seconds(File.read(File.join(REPO_ROOT, TapLatencyShardPlan::ROW_SECONDS_PATH)))
+    assert_equal 41.3, seconds["pet_tracker"]
+    list_of_rows = lane_rows
+    whole = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(list_of_rows, nil), seconds)
+    assert_equal [false, false, false, false, false, false, true], whole.list_of_shards.map { |shard| shard.list_of_rows.include?("pet_tracker") }
+    assert_equal "pet_tracker", whole.list_of_shards.last.list_of_rows.first, "the lane's first row leads its shard"
+    selected = list_of_rows.map { |row| row.fetch("name") } - %w[pet_tracker press_120]
+    without = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(list_of_rows, selected), seconds)
+    assert_equal 0, rows_of(without).flatten.count("pet_tracker")
+    assert_equal rows_of(whole).flatten.sort - ["pet_tracker"], rows_of(without).flatten.sort
+    alone = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(list_of_rows, ["pet_tracker"]), seconds)
+    assert_equal [["pet_tracker"]], rows_of(alone)
+    assert_equal 41.3, alone.list_of_shards.first.expected_seconds
+  end
+
+  # Ubuntu replays the native probe's exact registration through the real
+  # lane. The Mac job also checks the recording against its freshly built probe.
+  def lane_rows
+    lane = File.join(REPO_ROOT, "spec/native_macos/latency/run_tap_latency_lane.rb")
+    recorded = File.join(REPO_ROOT, "spec/fixtures/latency_effects.rb")
+    native = File.join(REPO_ROOT, "build/latency-macos/tap_latency_probe")
+    listing = lambda do |probe|
+      output, errors, status = Open3.capture3(RbConfig.ruby, lane, "--list-rows", "--probe", probe)
+      assert status.success?, errors
+      JSON.parse(output)
+    end
+    rows = listing.call(recorded)
+    return rows unless File.executable?(native)
+    actual = listing.call(native)
+    assert_equal rows, actual, "refresh latency_effects.rb with PROBE_LIST_EFFECT_ROWS=1"
+    actual
   end
 
   def test_every_row_of_this_tree_has_a_measured_duration
@@ -306,6 +348,33 @@ class TapLatencyShardResultsTest < Minitest::Test
     assert_equal ["failure", "tap-latency lane: FAIL (probe did not finish)"], [state, verdict]
     assert_empty output.lines.grep(/\A(rows run|pardoned|gate crossed):/)
     assert_includes output, "probe failed: slow: exit 1"
+  end
+
+  # The Pet Tracker story in one shard: its gate rows join the one table, and
+  # `rows run:` must name it.
+  def test_the_pet_tracker_shard_joins_the_run_and_its_failed_probe_ends_it
+    @plan = plan({ "pet_tracker" => 300.0, "press" => 300.0 }, "press" => nil)
+    pet, press = @plan.list_of_shards
+    assert_equal [["pet_tracker"], ["press"]], [pet.list_of_rows, press.list_of_rows]
+    @results = TapLatencyShardResults.new(@plan, IDENTITY)
+    assert_equal "it did not measure the plan's rows", @results.add(result(pet, output: shard_output([])))
+    assert_nil @results.add(result(pet))
+    assert_nil @results.add(result(press))
+    state, verdict, output = @results.verdict
+    assert_equal ["success", "tap-latency lane: PASS (20 gates; 2 known failures held at baseline)"], [state, verdict]
+    assert_equal ["rows run: pet_tracker,press\n"], output.lines.grep(/\Arows run:/)
+    assert_includes output, "| Row | Status |\n|---|---|\n| pet_tracker | ok |\n| press | ok |\n"
+
+    @results = TapLatencyShardResults.new(@plan, IDENTITY)
+    line = "| pet_tracker | probe | complete | missing Pet Tracker executable | n/a | | FAIL |\n"
+    failed = "probe sha256: #{PROBE}\n| Row | Status |\n|---|---|\n#{line}\nprobe failed: pet_tracker: missing Pet Tracker executable\ntap-latency lane: FAIL (probe did not finish)\n"
+    assert_nil @results.add(result(pet, exit_ok: false, output: failed))
+    assert @results.probe_unfinished?
+    refute @results.every_row_has_a_verdict?
+    state, verdict, output = @results.verdict
+    assert_equal ["failure", "tap-latency lane: FAIL (probe did not finish)"], [state, verdict]
+    assert_equal [line], output.lines.grep(/\A\| pet_tracker/)
+    assert_empty output.lines.grep(/\Arows run:/)
   end
 
   # The lane's own verdict (run_tap_latency_lane.rb, outside_load.rb): the
@@ -572,6 +641,19 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     @poster.send(:prepare_checkout, SHA)
     before = @poster.send(:gate_files_digest)
     assert_equal before, @poster.send(:gate_files_digest)
+    %w[build.sh mac_take.sh film.sh Film.swift].each do |script|
+      path = "samples/pet_tracker/#{script}"
+      file = File.join(@poster.instance_variable_get(:@checkout_dir), path)
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "first version")
+      first = @poster.send(:gate_files_digest)
+      File.write(file, "second version")
+      refute_equal first, @poster.send(:gate_files_digest), path
+      assert_includes CheckTapLatencyForOpenBranches::LIST_OF_GATE_PATHS, path
+      rules = { "sources" => { "press" => ["src/ui/views/button.cr"] } }
+      assert @poster.send(:changes_row?, "press", [path], rules), path
+    end
+    before = @poster.send(:gate_files_digest)
     baseline = File.join(@work, "baseline.json")
     File.write(baseline, "{}")
     @poster.instance_variable_set(:@baseline_override, baseline)

@@ -161,6 +161,42 @@ final class AppKitCheckboxSliderTests: XCTestCase {
 
     // MARK: - Slider
 
+    func testKnobFeedbackGrowsOnlyWhileHeldAndFadesWithReduceMotion() throws {
+        let (view, _) = makeSlider(value: 0.5, overrides: SliderOverrides())
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        let rect = NSRect(x: 0, y: 0, width: 20, height: 20)
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        // Hold the animation clock still until the real timer has sampled
+        // each point, even when the runner cannot deliver a frame in 50 ms.
+        var now: CFTimeInterval = 0
+        func advance(_ seconds: CFTimeInterval) {
+            let previous = slider.feedbackAmount
+            now += seconds
+            let deadline = Date().addingTimeInterval(1)
+            while slider.feedbackAmount == previous && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            }
+            XCTAssertNotEqual(slider.feedbackAmount, previous)
+        }
+        slider.setHeld(true, reduced: false) { now }
+        advance(AssetPipelineMotion.durationInstant / 2)
+        XCTAssertGreaterThan(slider.knobFrame(rect).width, 20)
+        XCTAssertLessThan(slider.knobFrame(rect).width, 22)
+        advance(AssetPipelineMotion.durationInstant / 2)
+        XCTAssertEqual(slider.knobFrame(rect).width, 22)
+        slider.setHeld(false, reduced: false) { now }
+        advance(AssetPipelineMotion.durationInstant)
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        slider.setHeld(true, reduced: true) { now }
+        advance(AssetPipelineMotion.durationReducedMotion)
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        XCTAssertLessThan(slider.knobAlpha, 1)
+        slider.setHeld(false, reduced: true) { now }
+        advance(AssetPipelineMotion.durationReducedMotion)
+        XCTAssertEqual(slider.knobAlpha, 1, accuracy: 0.001)
+    }
+
+
     func testASliderIsAnAppKitSliderWithItsValueAndRange() throws {
         let (view, state) = makeSlider(value: 0.6, overrides: SliderOverrides())
         let slider = try XCTUnwrap(view as? APSKAppKitSlider)

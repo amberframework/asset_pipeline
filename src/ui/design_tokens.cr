@@ -686,7 +686,11 @@ module UI
       # One pass of the flowing gradient in a thinking bar.
       loop_flow_ms : Int32,
       # The time a marquee strip takes to move 100 points (its speed).
-      marquee_pace_ms : Int32
+      marquee_pace_ms : Int32,
+      # Full travel for modal presentation and dismissal.
+      duration_sheet_ms : UInt16 = 450_u16,
+      # Cross-fade between two appearances.
+      duration_theme_ms : UInt16 = 320_u16
 
     record Breakpoints,
       sm : Float64,
@@ -728,6 +732,13 @@ module UI
       # (BUILD_PLAN C1). The derived colors are `ThemeColors.for(self, scheme)`.
       getter state_tint : StateTint
 
+      # Opts in to token-backed Apple chrome. A tint-only brand keeps
+      # native materials and system fonts unless it explicitly opts in.
+      getter? native_surfaces : Bool
+
+      # Maps each component role to its pair of colors as `role => {light_hex, dark_hex}`. Nil keeps system styling.
+      getter component_palette : Hash(String, Tuple(String, String))?
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -741,6 +752,8 @@ module UI
         @touch_target_minimum_px : Float64 = 44.0,
         @corner_shape : CornerShape = CornerShape::Squircle,
         @state_tint : StateTint = StateTint.new,
+        @native_surfaces : Bool = false,
+        @component_palette : Hash(String, Tuple(String, String))? = nil,
       )
       end
 
@@ -760,6 +773,8 @@ module UI
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
         corner_shape : CornerShape = @corner_shape,
         state_tint : StateTint = @state_tint,
+        native_surfaces : Bool = @native_surfaces,
+        component_palette : Hash(String, Tuple(String, String))? = @component_palette,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -774,6 +789,8 @@ module UI
           touch_target_minimum_px: touch_target_minimum_px,
           corner_shape: corner_shape,
           state_tint: state_tint,
+          native_surfaces: native_surfaces,
+          component_palette: component_palette,
         )
       end
 
@@ -1241,7 +1258,7 @@ module UI
           # SwiftUI `interactiveSpring` defaults.
           spring_interactive: Spring.new(response_seconds: 0.15, damping_fraction: 0.86),
           stagger_step_ms: 30,
-          duration_reduced_motion_ms: 100,
+          duration_reduced_motion_ms: 150,
           # Busy-indicator loops (BUILD_PLAN C4), from the survey videos.
           loop_spin_ms: 1000,
           loop_shimmer_ms: 1200,
@@ -1461,3 +1478,6 @@ module UI
     end
   end
 end
+
+require "./design_tokens/amber"
+require "./design_tokens/amber_controls"

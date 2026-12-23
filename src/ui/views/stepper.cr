@@ -2,11 +2,15 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../icon"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
   # Stepper — Increment / decrement stepper for adjusting a discrete numeric value.
   class Stepper < View
+    # Optional vector next to the stepper label, such as `:people`.
+    property label_icon : UI::Icon::Glyph? = nil
+
     # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
     def fills_overlay? : Bool
       false

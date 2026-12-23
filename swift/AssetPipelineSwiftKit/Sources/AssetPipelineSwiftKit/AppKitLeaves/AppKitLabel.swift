@@ -505,7 +505,7 @@ enum APSKAppKitLabel {
         // SwiftUI's `Text` on macOS: the body font (13 pt) unless the
         // label sets a size; the weight alone keeps the body size.
         let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? NSFont.systemFontSize
-        field.font = NSFont.systemFont(ofSize: size, weight: fontWeight(overrides.fontWeight))
+        field.font = nativeFont(overrides, size: size)
         field.textColor = textColor(overrides)
         switch overrides.textAlignment {
         case "center": field.alignment = .center
@@ -549,7 +549,7 @@ enum APSKAppKitLabel {
         default: alignment = .natural
         }
         let label = APSKDrawnLabel(
-            font: NSFont.systemFont(ofSize: size, weight: fontWeight(overrides.fontWeight)),
+            font: nativeFont(overrides, size: size),
             color: textColor(overrides),
             alignment: alignment,
             lineCap: overrides.numberOfLines?.intValue ?? 0,
@@ -560,10 +560,22 @@ enum APSKAppKitLabel {
         return label
     }
     
+    private static func nativeFont(_ overrides: LabelOverrides, size: CGFloat) -> NSFont {
+        let weight = fontWeight(overrides.fontWeight)
+        if let theme = NativeTheme.current {
+            let face = (overrides.displayFont?.boolValue ?? false) ? theme.displayFace : theme.interfaceFace
+            let points = overrides.fontSize == nil ? ((overrides.displayFont?.boolValue ?? false) ? theme.displaySize : theme.bodySize) : size
+            let descriptor = NSFontDescriptor(fontAttributes: [.family: face, .traits: [NSFontDescriptor.TraitKey.weight: weight]])
+            if let font = NSFont(descriptor: descriptor, size: points) { return font }
+        }
+        return NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
     /// The semantic role colors track the appearance; an explicit color
     /// wins over a role, as in the SwiftUI facade.
     private static func textColor(_ overrides: LabelOverrides) -> NSColor {
         if let color = overrides.foregroundColor { return color }
+        if let theme = NativeTheme.current { return theme.text(overrides.labelRole) }
         switch overrides.labelRole {
         case "secondary": return .secondaryLabelColor
         case "tertiary": return .tertiaryLabelColor

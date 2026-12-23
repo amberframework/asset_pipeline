@@ -31,7 +31,13 @@ module UI
     # Override with EdgeInsets.new(...) for tighter or wider insets.
     property content_padding : EdgeInsets = EdgeInsets.new(top: 21.0, trailing: 21.0, bottom: 21.0, leading: 21.0)
 
-    def initialize(@content : View? = nil)
+    # A decorative fold inside the card outline. The content keeps its padding.
+    property? folded : Bool = false
+    # Runs the card’s primary action when activated.
+    property on_tap : Proc(Nil)?
+
+    # Creates a card with optional content and a decorative fold.
+    def initialize(@content : View? = nil, *, @folded : Bool = false)
       # Default container-query root name: enables descendant
       # `@container card (...)` rules and lets `render(Card.new)` emit
       # `container-type: inline-size; container-name: card;` inline so
@@ -39,6 +45,12 @@ module UI
       # registered class CSS. Callers may override by assigning
       # `container_query_name = nil` or another name.
       @container_query_name = "card"
+    end
+
+    # Gives the whole card a default action without hiding its child controls.
+    def identified(id : String, label : String, &block : -> Nil) : self
+      @on_tap = block
+      identified(id, label)
     end
 
     def accept(visitor : PlatformVisitor)

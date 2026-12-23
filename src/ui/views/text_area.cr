@@ -16,6 +16,10 @@ module UI
     property text_color : Color = Color.new(r: 0.0, g: 0.0, b: 0.0)
     property is_editable : Bool = true
     property is_scrollable : Bool = true
+    # Maximum user-perceived characters. Nil leaves the editor unbounded.
+    property character_limit : UInt16?
+    # Optional context below the editor, beside the live character count.
+    property helper_text : String?
     property line_limit : Int32? = nil
     property on_change : Proc(String, Nil)? = nil
 

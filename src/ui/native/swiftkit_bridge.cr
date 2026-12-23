@@ -21,6 +21,7 @@
   @[Link(framework: "Foundation")]
   @[Link(framework: "CoreText")]
   lib LibSwiftKitBridge
+    fun apsk_reveal_content(view : Void*, position : UInt32) : Void
     # Switches a plain SwiftUI hosting leaf (a picker or an image, say) whose
     # width and height are both fixed by the app to intrinsic sizing only.
     # Returns the earlier sizing option bits for
@@ -41,6 +42,15 @@
     # Registers one font file for this process (Core Text). True when the
     # file is registered or already was. `UI::FontRegistry` calls it.
     fun apsk_register_font(path : UInt8*) : Bool
+    fun apsk_install_native_theme(payload : UInt8*) : Bool
+    fun apsk_ensure_native_theme(payload : UInt8*) : Bool
+    fun apsk_apply_canvas(root : Void*) : Void
+    fun apsk_brand_can_patch(view : Void*, previous : UInt8*, properties : UInt8*) : Bool
+    fun apsk_brand_can_arrange(view : Void*, count : UInt32) : Bool
+    fun apsk_brand_patch(view : Void*, previous : UInt8*, properties : UInt8*) : Bool
+    fun apsk_brand_arrange(view : Void*, properties : UInt8*, children : Void**, count : UInt32) : Bool
+    fun apsk_brand_control(properties : UInt8*, children : Void**, count : UInt32, token : UInt64, secondary : UInt64) : Void*
+    fun apsk_rating_tint : Void*
 
     # Convenience init for the default case where the renderer just wants
     # the Crystal `ap_swiftkit_invoke_action` symbol installed. The C

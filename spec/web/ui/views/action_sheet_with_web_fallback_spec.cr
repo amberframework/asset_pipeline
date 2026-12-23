@@ -1,6 +1,16 @@
 require "../../spec_helper"
 require "../../../../src/ui"
 
+# A renderer that has numbered all but the last action sheet.
+private class LastSheetRenderer < UI::Web::Renderer
+  getter action_sheet_counter
+
+  def initialize
+    super
+    @action_sheet_counter = UInt32::MAX - 1
+  end
+end
+
 describe UI::ActionSheetWithWebFallback do
   it "constructs and accepts actions identically to ActionSheet" do
     sheet = UI::ActionSheetWithWebFallback.new("Share", "Pick a destination")
@@ -35,6 +45,22 @@ describe UI::ActionSheetWithWebFallback do
       html.should contain(%(aria-describedby="ap-as-msg-))
       html.should contain("Share")
       html.should contain("Choose a destination")
+    end
+
+    it "links the last sheet number and refuses the next one" do
+      sheet = UI::ActionSheetWithWebFallback.new("Share", "Choose a destination")
+      renderer = LastSheetRenderer.new
+      html = renderer.render(sheet)
+      %w[title msg].each do |part|
+        html.should contain(%(id="ap-as-#{part}-4294967295"))
+      end
+      html.should contain(%(aria-labelledby="ap-as-title-4294967295"))
+      html.should contain(%(aria-describedby="ap-as-msg-4294967295"))
+
+      2.times do
+        expect_raises(OverflowError, /\AArithmetic overflow\z/) { renderer.render(sheet) }
+        renderer.action_sheet_counter.should eq(UInt32::MAX)
+      end
     end
 
     it "renders default actions as menuitems and cancel separately" do

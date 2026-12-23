@@ -121,6 +121,27 @@
         end
       end
 
+      # One detached candidate, scoped to the next update. This lets a
+      # validated submission build a new card during its success animation.
+      @prepared_child : Tuple(View, NativeView)?
+
+      # Prepares one keyed child for insertion by the next branded patch.
+      # A superseded or unused candidate releases all its callback tokens.
+      def prepare_child(child : View) : Nil
+        UI::MainThread.assert!("UI::MountedScreen#prepare_child")
+        identity = child.id
+        raise ArgumentError.new("A prepared child needs an id") unless identity && !identity.empty?
+        discard_prepared_child
+        @prepared_child = {child, @renderer.render_subtree(child)}
+      end
+
+      private def discard_prepared_child : Nil
+        if prepared = @prepared_child
+          @prepared_child = nil
+          prepared[1].teardown!
+        end
+      end
+
       # The mounted root native view; after an update that reports
       # `root_replaced?`, a new one.
       getter native_view : NativeView
@@ -150,6 +171,10 @@
       # patching it.
       def update(new_view : View) : PatchSummary
         UI::MainThread.assert!("UI::MountedScreen#update")
+        update_on_main_thread(new_view)
+      end
+
+      private def update_on_main_thread(new_view : View) : PatchSummary
         summary = PatchSummary.new
         previous_root = @native_view
         if needs_a_full_mount?
@@ -174,6 +199,8 @@
         hand_row_mounters_the_patcher if summary.mounted_view_count > 0
         release_retired_views_later
         summary
+      ensure
+        discard_prepared_child
       end
 
       # Patches *native*, which shows *previous*, to show *view* (a row a
@@ -194,6 +221,7 @@
 
       # Releases every native view of the screen.
       def teardown! : Nil
+        discard_prepared_child
         release_retired_views
         @native_view.teardown!
       end
@@ -223,13 +251,20 @@
         summary.count_mounted_view
         # Rendered the way the view it replaces was (a list row, a view in a
         # row line).
-        @renderer.render_replacement(view, native)
+        replacement = @renderer.render_replacement(view, native)
+        if previous.is_a?(UI::Skeleton) && !view.is_a?(UI::Skeleton)
+          LibSwiftKitBridge.apsk_reveal_content(replacement.handle.ptr!, (summary.mounted_view_count - 1).to_u32)
+        end
+        replacement
       end
 
       # Whether *native* now shows *view* (it showed *previous*). False when
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        if (binding = native.control_binding).is_a?(Native::AppleControlBinding)
+          return patch_apple_control(native, binding, view, summary)
+        end
         return false unless accessibility_actions_rebind?(native, view)
         surface_changed = !view.surface_style_matches?(previous)
         faces_changed = !view.interaction_faces_match?(previous)
@@ -249,6 +284,119 @@
         summary.count_patched_view if interaction_inputs_changed
         patch_accessibility(previous, native, view, summary)
         true
+      end
+
+      # A branded grid owns rows of stacks and a branded stack may live in
+      # a decorated wrapper. Only SwiftKit knows those internal layout nodes.
+      private def patch_apple_control(native : NativeView, binding : Native::AppleControlBinding, view : View, summary : PatchSummary, *, checking : Bool = false, checked : Bool = false) : Bool
+        return false if (view.is_a?(Button) || view.is_a?(IconButton)) && view.action
+        return false if (view.is_a?(Toggle) || view.is_a?(Slider)) && view.action_builder
+        before = binding.inputs
+        after = Native::AppleControlInputs.describe(view)
+        return false unless binding.can_rebind?(view)
+        children = after.list_of_children
+        arrangeable = view.is_a?(Grid) || view.is_a?(VStack) || view.is_a?(HStack)
+        changed = before.properties != after.properties
+        # Fixed slots must all accept their updates before even the parent
+        # changes. A stack or grid can replace its own incompatible children.
+        if checking && changed
+          return false unless LibSwiftKitBridge.apsk_brand_can_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
+        end
+        unless checked || (before.list_of_children.empty? && children.empty?)
+          if arrangeable
+            return false unless LibSwiftKitBridge.apsk_brand_can_arrange(native.handle.ptr!, children.size.to_u32)
+          else
+            return false unless children_line_up?(before.list_of_children, children)
+            return false unless patch_fixed_children(native, children, summary, checking: true)
+          end
+        end
+        return true if checking
+        if changed
+          return false unless LibSwiftKitBridge.apsk_brand_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
+        end
+        unless before.list_of_children.empty? && children.empty?
+          return false unless patch_apple_children(native, before, after, arrangeable, summary)
+        end
+        summary.count_patched_view if changed
+        binding.inputs = after
+        binding.rebind(view)
+      end
+
+      private def patch_fixed_children(container : NativeView, list_of_views : Array(View), summary : PatchSummary, *, checking : Bool) : Bool
+        return false unless container.children.size == list_of_views.size
+        list_of_views.each_with_index do |child, index|
+          native = container.children[index]
+          binding = native.control_binding
+          return false unless binding.is_a?(Native::AppleControlBinding)
+          return false unless patch_apple_control(native, binding, child, summary, checking: checking, checked: !checking)
+        end
+        true
+      end
+
+      private def patch_apple_children(container : NativeView, before : Native::AppleControlInputs, after : Native::AppleControlInputs, arrangeable : Bool, summary : PatchSummary) : Bool
+        previous = before.list_of_children
+        views = after.list_of_children
+        current = container.children
+        natives = nil
+        return patch_fixed_children(container, views, summary, checking: false) unless arrangeable
+
+        # The common aligned path needs no scratch array until a slot changes.
+        if children_line_up?(previous, views)
+          views.each_with_index do |view, index|
+            native = patch_or_mount(previous[index], current[index], view, summary)
+            next if native.same?(current[index])
+            (natives ||= current.dup)[index] = native
+          end
+          return true unless natives
+        else
+          natives = Array(NativeView).new(views.size)
+          match_apple_children(container, previous, views, natives, summary)
+        end
+        pointers = natives.map(&.handle.ptr!)
+        return false unless LibSwiftKitBridge.apsk_brand_arrange(container.handle.ptr!, after.properties.to_unsafe, pointers.to_unsafe, pointers.size.to_u32)
+        container.replace_children(natives)
+        survivors = Set(UInt64).new
+        natives.each { |native| survivors << native.object_id }
+        current.each do |child|
+          next if survivors.includes?(child.object_id)
+          retire(child)
+          summary.count_removed_view
+        end
+        true
+      ensure
+        # Until arrangement succeeds, only preexisting children belong to the
+        # container. This also covers an adopted candidate and partial matches.
+        if natives && !natives.same?(container.children)
+          natives.each { |native| native.teardown! unless container.children.includes?(native) }
+        end
+      end
+
+      private def match_apple_children(container : NativeView, previous : Array(View), views : Array(View), natives : Array(NativeView), summary : PatchSummary) : Nil
+        old_keys = child_keys(previous)
+        new_keys = child_keys(views)
+        unless old_keys && new_keys
+          old_keys = positional_keys(previous)
+          new_keys = positional_keys(views)
+        end
+        by_key = {} of String => {View, NativeView}
+        previous.each_with_index { |child, index| by_key[old_keys[index]] = {child, container.children[index]} }
+        views.each_with_index do |child, index|
+          natives << if entry = by_key.delete(new_keys[index])
+            patch_or_mount(entry[0], entry[1], child, summary)
+          else
+            insert_apple_child(child, summary)
+          end
+        end
+      end
+
+      private def insert_apple_child(child : View, summary : PatchSummary) : NativeView
+        if (prepared = @prepared_child) && prepared[0].id == child.id && prepared[0].class == child.class
+          native = patch_or_mount(prepared[0], prepared[1], child, summary)
+          @prepared_child = nil if native.same?(prepared[1])
+          return native
+        end
+        summary.count_mounted_view
+        @renderer.render_subtree(child)
       end
 
       # Whether a control with an interaction look was enabled or disabled

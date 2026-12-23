@@ -1,0 +1,162 @@
+name: Pet Tracker proof
+
+on:
+  workflow_call:
+    inputs:
+      swiftkit:
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
+jobs:
+  swiftkit:
+    if: inputs.swiftkit && github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: swift test --force-resolved-versions
+        working-directory: swift/AssetPipelineSwiftKit
+      - name: Check native control icons
+        run: |
+          kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
+          swiftc -parse-as-library -swift-version 5 -whole-module-optimization -target arm64-apple-macosx26.0 -module-name AssetPipelineSwiftKit \
+            $(find "$kit" -name '*.swift' | sort) spec/native_macos/control_icons.swift -o "$RUNNER_TEMP/control-icons"
+          "$RUNNER_TEMP/control-icons"
+      - name: Check Mac layout bounds
+        run: |
+          audit=samples/initiative-cross-platform-ui-demo/audit
+          swiftc -parse-as-library "$audit"/{Bounds,BoundsSpec}.swift -o "$RUNNER_TEMP/bounds"
+          "$RUNNER_TEMP/bounds"
+
+  pet-tracker:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci_crystal.sh
+      - run: shards install --frozen
+      - name: Install crystal-alpha from the pinned tap
+        env:
+          AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
+          AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
+        run: |
+          brew tap crimson-knight/agent-crystal
+          tap_dir="$(brew --repo crimson-knight/agent-crystal)"
+          git -C "$tap_dir" fetch --quiet origin "$AGENT_CRYSTAL_TAP_COMMIT"
+          git -C "$tap_dir" checkout --quiet "$AGENT_CRYSTAL_TAP_COMMIT"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$AGENT_CRYSTAL_TAP_COMMIT"
+          brew install crimson-knight/agent-crystal/agent-crystal
+          installed="$(brew list --versions agent-crystal)"
+          echo "$installed"
+          test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
+          crystal-alpha --version
+      - name: Check branded native controls and Pet Tracker bridge
+        if: inputs.swiftkit
+        run: |
+          make build/native/macos/link_flags SWIFT_BUILD_FLAGS=--disable-sandbox
+          env -u CRYSTAL_WORKERS crystal-alpha spec spec/native_macos/{apple_controls,card_navigation,native_theme,reveal}_spec.cr \
+            spec/web/pet_tracker/store_spec.cr -Dmacos --link-flags="$(cat build/native/macos/link_flags)"
+      - name: Check Pet Tracker persistence across restarts
+        if: inputs.swiftkit
+        run: bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/restart" restart
+      - name: Check Mac focus in a real window
+        if: inputs.swiftkit
+        run: |
+          bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac" focus
+          PET_FOCUS="$RUNNER_TEMP/focus" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker"
+          cat "$RUNNER_TEMP/focus/focus.txt"
+          grep -qx ok "$RUNNER_TEMP/focus/done"
+      # Hosted VMs report timing like tap-latency-macos.yml. The dedicated
+      # hardware enforces the same limits on every PR.
+      - name: Report both isolated Pet Tracker trials
+        if: inputs.swiftkit
+        run: |
+          status=0
+          for trial in 1 2; do
+            ruby spec/native_macos/latency/run_tap_latency_lane.rb --only pet_tracker --report-only \
+              --pet-tracker "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" \
+              --out "$RUNNER_TEMP/latency-$trial" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && inputs.swiftkit
+        with:
+          name: pet-clock
+          path: ${{ runner.temp }}/latency-*/pet_tracker-*/profile-mac-*.csv
+          if-no-files-found: warn
+      - run: bash samples/pet_tracker/capture.sh build
+        if: "!inputs.swiftkit"
+        timeout-minutes: 6
+      - name: Capture Mac checkpoints
+        if: "!inputs.swiftkit"
+        timeout-minutes: 4
+        run: |
+          mkdir pet-results/mac-checkpoints
+          PET_CAPTURE="$PWD/pet-results/mac-checkpoints" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" ||
+            { echo "::error::Mac checkpoint capture failed"; exit 1; }
+      - name: Record the standalone Mac movie
+        if: "!inputs.swiftkit"
+        run: bash samples/pet_tracker/mac_take.sh "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$PWD/pet-results"
+        timeout-minutes: 3
+      - name: Capture iPhone checkpoints
+        if: "!inputs.swiftkit"
+        timeout-minutes: 6
+        run: |
+          bash samples/pet_tracker/capture.sh capture || { echo "::error::iPhone checkpoint capture failed"; exit 1; }
+      - name: Verify both Pet Tracker geometry matrices
+        if: "!inputs.swiftkit"
+        run: |
+          status=0
+          ruby samples/pet_tracker/geometry.rb pet-results/mac-checkpoints mac || status=1
+          ruby samples/pet_tracker/geometry.rb pet-results iphone || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && !inputs.swiftkit
+        with:
+          name: pet-tracker
+          path: pet-results
+          if-no-files-found: error
+      - name: Record both simultaneous takes
+        if: "!inputs.swiftkit"
+        timeout-minutes: 6
+        run: |
+          bash samples/pet_tracker/capture.sh film || { echo "::error::Paired recording failed"; exit 1; }
+      - run: bash scripts/ci_ui_tools.sh ffmpeg
+        if: "!inputs.swiftkit"
+      - name: Compose the paired film
+        if: "!inputs.swiftkit"
+        run: |
+          ruby samples/pet_tracker/compose.rb pet-results pet-results --paired-only ||
+            { echo "::error::Paired film composition failed"; exit 1; }
+      - name: Measure the paired film and both clocks
+        if: "!inputs.swiftkit"
+        run: |
+          ruby samples/pet_tracker/measure.rb pet-results --paired ||
+            { echo "::error::Paired film, pacing or cue alignment failed"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && !inputs.swiftkit
+        with:
+          name: pet-film
+          path: |
+            pet-results/*.mp4
+            pet-results/*-*.csv
+            pet-results/machine.txt
+          if-no-files-found: error
+      - name: Remove the private Pet Tracker simulator
+        if: always() && !inputs.swiftkit
+        run: |
+          if [[ -s "$RUNNER_TEMP/pet-device" ]]; then
+            xcrun simctl delete "$(cat "$RUNNER_TEMP/pet-device")" || true
+          fi

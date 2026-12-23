@@ -134,6 +134,10 @@ public final class APSKActionPhaseState: ObservableObject {
     /// false while an action is pending or busy: the caller drops the tap,
     /// so a second tap never starts a second action.
     public func begin() -> Bool {
+        begin(schedulingBusyWith: arm)
+    }
+
+    func begin(schedulingBusyWith schedule: (DispatchTimeInterval, @escaping () -> Void) -> Void) -> Bool {
         guard runsActions else { return true }
         if phase == .pending || phase == .busy { return false }
         generation += 1
@@ -141,7 +145,7 @@ public final class APSKActionPhaseState: ObservableObject {
         phase = .pending
         message = nil
         progress = nil
-        arm(after: Self.busyDelay) { [weak self] in
+        schedule(Self.busyDelay) { [weak self] in
             guard let self, self.generation == armedFor, self.phase == .pending else { return }
             self.phase = .busy
             APSKAnnounce.post("Busy")
@@ -178,7 +182,7 @@ public final class APSKActionPhaseState: ObservableObject {
         case .success:
             phase = .success
             message = nil
-            let text = (newMessage?.isEmpty == false) ? newMessage! : "Done"
+            let text = newMessage.flatMap { $0.isEmpty ? nil : $0 } ?? "Done"
             APSKAnnounce.post(text)
             let armedFor = generation
             arm(after: Self.successHold) { [weak self] in
@@ -187,7 +191,7 @@ public final class APSKActionPhaseState: ObservableObject {
             }
         case .failure:
             phase = .error
-            let text = (newMessage?.isEmpty == false) ? newMessage! : "Something went wrong"
+            let text = newMessage.flatMap { $0.isEmpty ? nil : $0 } ?? "Something went wrong"
             message = text
             APSKAnnounce.post(text)
         case .changed:
@@ -252,6 +256,60 @@ enum APSKAnnounce {
     }
 }
 
+/// The spinner only runs while visible. The check stays in the same place
+/// so SwiftUI can interpolate its stroke from empty to complete.
+struct APSKActionMark: View {
+    let phase: APSKActionPhaseKind
+    let reduced: Bool
+
+    var showsSpinner: Bool { phase == .busy }
+    var showsCheck: Bool { phase == .success }
+    var spinPeriod: TimeInterval? { showsSpinner && !reduced ? AssetPipelineMotion.loopSpin : nil }
+    var checkTrim: CGFloat { reduced || showsCheck ? 1 : 0 }
+
+    var body: some View {
+        ZStack {
+            if showsSpinner {
+                APSKBusyArc(period: spinPeriod)
+                    .transition(.opacity)
+            }
+            Path { path in
+                path.move(to: CGPoint(x: 2, y: 8))
+                path.addLine(to: CGPoint(x: 6, y: 12))
+                path.addLine(to: CGPoint(x: 14, y: 3))
+            }
+            .trim(from: 0, to: checkTrim)
+            .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .opacity(showsCheck ? 1 : 0)
+        }
+        .frame(width: 16, height: 16)
+        .animation(reduced ? APSKDefaultMotion.fade : APSKDefaultMotion.fast, value: phase)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct APSKBusyArc: View {
+    let period: TimeInterval?
+    @APSKViewState private var spinning = false
+
+    var body: some View {
+        let arc = Circle().inset(by: 1).trim(from: 0, to: 0.75)
+            .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        if let period {
+            arc.rotationEffect(.degrees(spinning ? 360 : 0))
+                .onAppear {
+                    withAnimation(.linear(duration: period).repeatForever(autoreverses: false)) {
+                        spinning = true
+                    }
+                }
+                .onDisappear { spinning = false }
+        } else {
+            arc
+        }
+    }
+}
+
 /// Wraps a control's label so busy and success cover it in place: the
 /// label keeps its layout at zero opacity, and the spinner or check mark
 /// sits over it, so the control keeps its size. The control's
@@ -259,6 +317,7 @@ enum APSKAnnounce {
 /// since a zero-opacity label is not read.
 struct APSKPhasedLabel<Content: View>: View {
     @ObservedObject var actionPhase: APSKActionPhaseState
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let content: Content
 
     init(_ actionPhase: APSKActionPhaseState, @ViewBuilder content: () -> Content) {
@@ -267,16 +326,17 @@ struct APSKPhasedLabel<Content: View>: View {
     }
 
     var body: some View {
-        let isCovered = actionPhase.phase == .busy || actionPhase.phase == .success
-        content
-            .opacity(isCovered ? 0 : 1)
-            .overlay {
-                if actionPhase.phase == .busy {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
-                } else if actionPhase.phase == .success {
-                    Image(systemName: "checkmark").fontWeight(.semibold).accessibilityHidden(true)
-                }
-            }
+        if actionPhase.runsActions {
+            let mark = APSKActionMark(phase: actionPhase.phase, reduced: reduced)
+            content
+                .opacity(mark.showsSpinner || mark.showsCheck ? 0 : 1)
+                // Hide the label as soon as busy starts. A second 150 ms
+                // delay would miss the control's busy feedback deadline.
+                .transaction { if !reduced && mark.showsSpinner { $0.animation = nil } }
+                .overlay { mark }
+        } else {
+            content
+        }
     }
 }
 

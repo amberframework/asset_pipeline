@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pet Tracker retains native routes and patches controls in place. Its Mac and iPhone captures check text focus, and the tap-latency lane exercises the real app.
+- Apple apps now get motion without opting into a brand. Hosted controls use the fast motion token for state changes. New defaults include press feedback, a moving segmented selection, check drawing, directional stepper numbers, field focus feedback and animated root replacement. An explicit transaction still takes precedence. The default stepper now shows its value next to its label.
+- Replacing a skeleton with content in a mounted screen now fades in the new rows with a short stagger. Setting `UI::NavigationLink#source_card` gives a card a matched zoom transition on iOS 18 and later.
+- The shared Reduce Motion fade changes from 100 to 150 ms, including in generated web tokens. Apple system navigation keeps its interactive gestures and system accessibility behavior.
+- The repository no longer tracks the generated `output/amber-design-system-*.html` pages, byte-for-byte copies of `output/web-design-system-*.html`. `examples/web_design_system_demo.cr` still writes them.
 - #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
   Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
 - #164 makes AppKit chart colors and design tokens follow a live window

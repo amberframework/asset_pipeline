@@ -1,0 +1,93 @@
+name: Native component inventory
+
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: Capture the system and Amber control trees only
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      theme:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
+jobs:
+  native-inventory:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci_crystal.sh
+      # This report measures the renderer before the opt-in theme.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.theme && github.sha || 'f624f4cab388f4900af88095cf3a115c52bfec9c' }}
+          path: baseline
+          persist-credentials: false
+      - run: shards install --frozen
+        working-directory: baseline
+      - name: Install crystal-alpha from the pinned tap
+        env:
+          AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
+          AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
+        run: |
+          brew tap crimson-knight/agent-crystal
+          tap_dir="$(brew --repo crimson-knight/agent-crystal)"
+          git -C "$tap_dir" fetch --quiet origin "$AGENT_CRYSTAL_TAP_COMMIT"
+          git -C "$tap_dir" checkout --quiet "$AGENT_CRYSTAL_TAP_COMMIT"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$AGENT_CRYSTAL_TAP_COMMIT"
+          brew install crimson-knight/agent-crystal/agent-crystal
+          installed="$(brew list --versions agent-crystal)"
+          echo "$installed"
+          test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
+          crystal-alpha --version
+      - run: bash scripts/ci_ui_tools.sh xcodegen
+      - name: Build the selected simulator host
+        run: |
+          host=samples/cross_platform/ios_host
+          cp "$host"/{build_crystal_lib.sh,project.yml} "baseline/$host/"
+          cd baseline
+          if [[ "${{ inputs.theme }}" == true ]]; then
+            export BRIDGE_SRC="$PWD/spec/native_ios/theme_probe.cr"
+          fi
+          bash ../scripts/ci_native_inventory.sh build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inventory-app
+          path: baseline/host.zip
+          if-no-files-found: error
+
+  capture:
+    needs: native-inventory
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mode: ${{ fromJSON(inputs.theme && '["theme"]' || '["dark","light"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: inventory-app
+      - run: bash scripts/ci_native_inventory.sh ${{ matrix.mode }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-inventory-${{ matrix.mode }}
+          path: captures/
+          if-no-files-found: error

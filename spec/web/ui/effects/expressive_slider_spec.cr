@@ -165,12 +165,12 @@ describe "the expressive slider on the web" do
       block.should contain("@keyframes ap-slider-revert-fade {\n  from { opacity: 0; }")
     end
 
-    it "uses only motion tokens, which Reduce Motion collapses to the 100 ms move" do
+    it "uses only motion tokens, which Reduce Motion collapses to the 150 ms move" do
       css = ExpressiveSliderWebSpec.slider_css
       css.scan(/\d+ms/).should be_empty
       reduced = ExpressiveSliderWebSpec::TOKENS_CSS[(ExpressiveSliderWebSpec::TOKENS_CSS.index("@media (prefers-reduced-motion: reduce)") || raise "no Reduce Motion tokens")..]
-      {"--ap-motion-duration-slow: 100ms;", "--ap-motion-spring-smooth-duration: 100ms;",
-       "--ap-motion-spring-snappy-duration: 100ms;", "--ap-motion-spring-interactive-duration: 100ms;"}.each do |token|
+      {"--ap-motion-duration-slow: 150ms;", "--ap-motion-spring-smooth-duration: 150ms;",
+       "--ap-motion-spring-snappy-duration: 150ms;", "--ap-motion-spring-interactive-duration: 150ms;"}.each do |token|
         reduced.should contain(token)
       end
     end

@@ -396,11 +396,15 @@ enum APSKAppKitButtonFactory {
         let state = APSKAppKitButtonState()
         let button = APSKAppKitButton(frame: .zero)
         button.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        if let theme = NativeTheme.current {
+            button.font = NSFont(name: theme.interfaceFace, size: theme.bodySize) ?? button.font
+            button.contentTintColor = theme.optional(\.primary)
+        }
         if overrides.style == "borderless" {
             button.isBordered = false
             // SwiftUI's borderless buttons take the tint (the brand, when
             // one is installed, else the accent color).
-            button.contentTintColor = .controlAccentColor
+            button.contentTintColor = APSKThemeMountColors.current.controlAccent ?? .controlAccentColor
         } else {
             button.bezelStyle = .push
         }

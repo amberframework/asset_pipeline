@@ -54,9 +54,12 @@ final class TabOutlineTests: XCTestCase {
 
     func testAZeroSizeTabHasAnEmptyOutline() {
         for kind in [APSKTabOutline.Kind.angled, .rounded, .notched] {
-            let path = APSKTabOutline.path(kind: kind, size: .zero, yDown: true)
-            XCTAssertEqual(path.boundingBoxOfPath.width, 0, "\(kind)")
-            XCTAssertFalse(path.contains(.zero), "\(kind)")
+            for size in [CGSize.zero, CGSize(width: 0, height: 1), CGSize(width: 1, height: 0)] {
+                let path = APSKTabOutline.path(kind: kind, size: size, yDown: true)
+                XCTAssertTrue(path.isEmpty, "\(kind)")
+                XCTAssertFalse(path.contains(.zero), "\(kind)")
+            }
+            XCTAssertFalse(APSKTabOutline.path(kind: kind, size: CGSize(width: 1, height: 1), yDown: true).isEmpty)
         }
     }
 
