@@ -44,10 +44,11 @@ done
 cp -R "$data/." "$out/"
 if [[ ! -f "$data/finished" ]];then
   grep -Ei "fatal error|exception|unsatisfiable|assertion|constraint|invalid" "$RUNNER_TEMP/phone.err" | head -15 |cut -c1-240 || true
+  cat "$data/failure.txt" >&2 || echo "Timed out waiting for iPhone geometry" >&2
+  head "$out/iphone-issues.txt" >&2 || true
   tail -25 "$RUNNER_TEMP/phone.err" | cut -c1-240 || true
   exit 1
 fi
-head "$out/iphone-issues.txt"
-test ! -s "$out/iphone-issues.txt"
+ruby samples/pet_tracker/geometry.rb "$out" iphone
 if [[ ${1:-all} = capture ]];then trap - EXIT; exit 0; fi
 bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"

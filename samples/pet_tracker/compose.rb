@@ -1,6 +1,7 @@
 # Compose actual elapsed-time recordings. Do not stretch, trim, shift, blend,
 # interpolate, or substitute frames to hide missed cues or dropped samples.
 require "fileutils"
+paired_only = ARGV.delete("--paired-only")
 source, destination = ARGV.map { |path| File.expand_path(path) }
 FileUtils.mkdir_p(destination)
 Dir.chdir(File.expand_path("../..", __dir__))
@@ -12,7 +13,7 @@ beats = [
   [26.4, "Filter to Adopted"], [28.2, "Switch to Ember"]
 ].freeze
 
-%w[pet-tracker mac iphone].each do |name|
+(paired_only ? %w[pet-tracker] : %w[pet-tracker mac iphone]).each do |name|
   both = name == "pet-tracker"
   inputs = (both ? %w[mac iphone] : [name]).flat_map { |p| ["-i", File.join(source, "#{p}.mp4")] }
   # A fixed height keeps the safe areas intact even if the hosted display

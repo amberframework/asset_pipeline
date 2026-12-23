@@ -40,7 +40,7 @@ jobs:
   pet-tracker:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -99,22 +99,52 @@ jobs:
       - run: bash samples/pet_tracker/capture.sh build
         if: "!inputs.swiftkit"
         timeout-minutes: 6
+      - name: Capture Mac checkpoints
+        if: "!inputs.swiftkit"
+        timeout-minutes: 4
+        run: |
+          mkdir pet-results/mac-checkpoints
+          PET_CAPTURE="$PWD/pet-results/mac-checkpoints" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" ||
+            { echo "::error::Mac checkpoint capture failed"; exit 1; }
       - name: Record the standalone Mac movie
         if: "!inputs.swiftkit"
         run: bash samples/pet_tracker/mac_take.sh "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$PWD/pet-results"
         timeout-minutes: 3
-      - run: bash samples/pet_tracker/capture.sh capture
+      - name: Capture iPhone checkpoints
         if: "!inputs.swiftkit"
         timeout-minutes: 6
+        run: |
+          bash samples/pet_tracker/capture.sh capture || { echo "::error::iPhone checkpoint capture failed"; exit 1; }
+      - name: Verify both Pet Tracker geometry matrices
+        if: "!inputs.swiftkit"
+        run: |
+          status=0
+          ruby samples/pet_tracker/geometry.rb pet-results/mac-checkpoints mac || status=1
+          ruby samples/pet_tracker/geometry.rb pet-results iphone || status=1
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && !inputs.swiftkit
         with:
           name: pet-tracker
           path: pet-results
           if-no-files-found: error
-      - run: bash samples/pet_tracker/capture.sh film
+      - name: Record both simultaneous takes
         if: "!inputs.swiftkit"
         timeout-minutes: 6
+        run: |
+          bash samples/pet_tracker/capture.sh film || { echo "::error::Paired recording failed"; exit 1; }
+      - run: bash scripts/ci_ui_tools.sh ffmpeg
+        if: "!inputs.swiftkit"
+      - name: Compose the paired film
+        if: "!inputs.swiftkit"
+        run: |
+          ruby samples/pet_tracker/compose.rb pet-results pet-results --paired-only ||
+            { echo "::error::Paired film composition failed"; exit 1; }
+      - name: Measure the paired film and both clocks
+        if: "!inputs.swiftkit"
+        run: |
+          ruby samples/pet_tracker/measure.rb pet-results --paired ||
+            { echo "::error::Paired film, pacing or cue alignment failed"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && !inputs.swiftkit
         with:
@@ -123,7 +153,7 @@ jobs:
             pet-results/*.mp4
             pet-results/*-*.csv
             pet-results/machine.txt
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Remove the private Pet Tracker simulator
         if: always() && !inputs.swiftkit
         run: |

@@ -20,6 +20,7 @@ jobs:
           persist-credentials: false
       - run: ruby samples/initiative-cross-platform-ui-demo/record/alignment_test.rb
       - run: ruby spec/pet_tracker/public_views_test.rb
+      - run: ruby spec/pet_tracker/proof_test.rb
       - run: ruby scripts/check_pet_tracker_views.rb
       - run: bash scripts/ci_crystal.sh
       - run: shards install --frozen

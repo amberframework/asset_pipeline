@@ -60,6 +60,14 @@ def check_run(prefix, faults)
 end
 
 Dir.chdir(ARGV.fetch(0))
+if ARGV.include?("--paired")
+  movie = "pet-tracker.mp4"
+  abort "Missing paired film: #{movie}" unless File.size?(movie)
+  duration = IO.popen(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                       "stream=duration", "-of", "csv=p=0", movie], &:read)
+  abort "Incomplete paired video: #{movie}" unless $?.success? && duration.to_f >= 29
+  puts "Paired video #{duration.strip} seconds"
+end
 puts "Machine #{File.read("machine.txt").strip}"
 faults = []
 check_run("",faults)

@@ -18,7 +18,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPReq
     server.serve_forever()
 ' "$html" > "$profile/url" &
 server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
+trap 'kill "$server" 2>/dev/null || true; rm -rf "$profile"' EXIT
 for _ in {1..100}; do
   [[ -s "$profile/url" ]] && break
   sleep 0.05

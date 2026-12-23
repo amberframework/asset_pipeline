@@ -71,7 +71,7 @@ The geometry walk checks mounted content against its parent and the window. It p
 
 `film.sh` waits for both real applications, publishes one future wall-clock start, then uses monotonic time on each platform. The script drives the same actions as the controls. It also performs a separate display-link pass without movie readback. The ten cues include the animated sign-in, list, Mochi, back, Pip, save, landing, adoption, filter and Ember.
 
-Download the pet-film artifact, then run the following with Ruby and an FFmpeg build with libx264 and drawtext.
+The workflow checks 108 Mac and 144 iPhone checkpoints. It composes and verifies pet-tracker.mp4 and checks both clocks against a 100 ms cue limit. To repeat the checks, download the pet-film artifact and use Ruby and FFmpeg with libx264 and drawtext.
 
 ```sh
 ruby samples/pet_tracker/measure.rb /path/to/pet-film

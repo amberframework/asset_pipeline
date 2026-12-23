@@ -57,7 +57,7 @@ for dest in "$dir" "$data"; do
 done
 for ((i=0;i<145;i++));do
   [[ -f "$dir/done" && -f "$data/done" ]] && break
-  [[ -f "$dir/done" ]] || kill -0 "$pid"
+  [[ -f "$dir/done" ]] || kill -0 "$pid" 2>/dev/null || break
   sleep 1
 done
 for dest in "$dir" "$data"; do
@@ -80,3 +80,4 @@ if [[ -n "$recorder" ]];then
   recorder=
   cp "$dir/windows/"*.mp4 "$dir/windows/"*-samples.csv "$out/"
 fi
+rm -rf "$dir" "$data"

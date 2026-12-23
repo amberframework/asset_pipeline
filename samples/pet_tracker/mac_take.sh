@@ -18,10 +18,10 @@ ruby -e 'puts Time.now.to_f+3' > "$dir/start.tmp"
 mv "$dir/start.tmp" "$dir/start"
 for ((i=0;i<125;i++));do
   [[ -f "$dir/done" ]] && break
-  kill -0 "$pid"
+  kill -0 "$pid" 2>/dev/null || break
   sleep 1
 done
-grep -qx ok "$dir/done"
+grep -qx ok "$dir/done" || { echo "Mac recording failed or timed out in $dir" >&2; exit 1; }
 if [[ ${PET_PROFILE:-} == 1 ]]; then
   for f in "$dir"/mac*.csv; do cp "$f" "$out/profile-${f##*/}"; done
 else
@@ -29,3 +29,4 @@ else
 fi
 wait "$pid"
 pid=
+rm -rf "$dir"
