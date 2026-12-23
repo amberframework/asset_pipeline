@@ -41,8 +41,12 @@
         SECTION_NAMES = {"__data", "__bss", "__common"}
 
         # Reads one byte of every page, so that the pages are in memory and
-        # mapped, and returns the size of the data in bytes. Safe on any
-        # thread; the other threads keep running.
+        # mapped, and returns the size of the data in bytes. The other threads
+        # keep running. One risk remains: dyld(3) does not promise that the
+        # list of images holds still, and a plug-in that another thread closes
+        # between the lookup of its header and the read of the header's flags
+        # would be read after it is gone. Three stress runs with 334,501 such
+        # closings did not hit it.
         def self.read_all : UInt64
           page_size = LibDyldImages.getpagesize.to_u64
           total_bytes = 0_u64

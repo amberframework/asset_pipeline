@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/own_process"
 
 # Issue #268: when the garbage collector stops an app, and for how long. The
 # specs run the real collector thread, and mount the 120-row screen of the
@@ -28,18 +29,18 @@ require "../../src/ui"
     end
 
     # Page faults of the process so far, disk reads included.
-    def self.page_faults : Int64
+    def self.page_faults : UInt64
       LibC.getrusage(LibC::RUSAGE_SELF, out usage)
-      usage.ru_minflt.to_i64 + usage.ru_majflt.to_i64
+      usage.ru_minflt.to_u64 + usage.ru_majflt.to_u64
     end
 
-    @@faults_at_mark_start = 0_i64
-    class_getter list_of_page_faults_per_mark = [] of Int64
+    @@faults_at_mark_start = 0_u64
+    class_getter list_of_page_faults_per_mark = [] of UInt64
 
     # Notes the page faults of each collection's mark, during which every
     # thread is stopped. The callback allocates nothing: the list has room.
     def self.watch_marks : Nil
-      @@list_of_page_faults_per_mark = Array(Int64).new(64)
+      @@list_of_page_faults_per_mark = Array(UInt64).new(64)
       LibGC.set_on_collection_event(->(event : LibGC::EventType) {
         case event
         when .mark_start? then @@faults_at_mark_start = page_faults
@@ -54,6 +55,25 @@ require "../../src/ui"
       GC.prof_stats.gc_no
     end
 
+    # Releases a control and goes through run-loop turns, one after another
+    # without a pause, until the collector thread has collected. Returns
+    # whether it did within a second.
+    def self.release_until_collected : Bool
+      before = collection_number
+      give_up_at = Time.instant + 1.second
+      UI::CollectionAfterRelease.note_control_activated
+      while Time.instant < give_up_at
+        UI::CollectionAfterRelease.consider_collecting
+        if collection_number > before
+          # The turns right after the threads run again, in which the
+          # collector thread has not yet noted its collection.
+          2_000.times { UI::CollectionAfterRelease.consider_collecting }
+          return true
+        end
+      end
+      false
+    end
+
     ROW_COUNT  = 120
     IMAGE_URLS = {"hero_image.png", "hero_image_alt.png"}.map do |file_name|
       "file://#{File.expand_path("latency/fixtures/#{file_name}", __DIR__)}"
@@ -61,7 +81,7 @@ require "../../src/ui"
 
     # The lane's screen after *tap_count* taps (`TapLatencyProbe.build_screen`):
     # a button and a label over 120 rows of label, button, toggle and image.
-    def self.build_screen(tap_count : Int32) : UI::View
+    def self.build_screen(tap_count : UInt8) : UI::View
       root = UI::VStack.new(spacing: 6.0)
       root << UI::Button.new("Tap me") { }
       root << UI::Label.new("Taps: #{tap_count}")
@@ -87,7 +107,7 @@ require "../../src/ui"
 
     # Tap number *tap_count*: the tree is built again and patched. Returns
     # the bytes the build and the patch allocated.
-    def self.tap(screen : UI::MountedScreen, tap_count : Int32) : {UInt64, UInt64}
+    def self.tap(screen : UI::MountedScreen, tap_count : UInt8) : {UInt64, UInt64}
       before = GC.stats.total_bytes
       view = build_screen(tap_count)
       built = GC.stats.total_bytes
@@ -98,12 +118,9 @@ require "../../src/ui"
   end
 
   describe UI::CollectionAfterRelease do
-    it "collects after a release before the collector has ever started a collection by itself" do
+    it_in_its_own_process "collects after a release before the collector has ever started a collection by itself" do
       collections = UI::CollectionAfterRelease
       spec = CollectionAfterReleaseSpec
-      # Alone, this example sees the process's first collection. After other
-      # specs it starts from an empty count.
-      GC.collect if GC.prof_stats.bytes_since_gc > 5_000_000
       spec.watch_marks
       collections.start
 
@@ -136,6 +153,32 @@ require "../../src/ui"
       collections.note_control_activated
       collections.consider_collecting
       spec.wait_until { spec.collection_number > after_first }.should be_true
+    end
+
+    it_in_its_own_process "never learns the trigger from a collection it started itself" do
+      collections = UI::CollectionAfterRelease
+      spec = CollectionAfterReleaseSpec
+      collections.start
+      collections.consider_collecting
+      spec.wait_until { collections.estimated_trigger_bytes > 0 }.should be_true
+      # A collection this module did not start, after more than 4 MB: the
+      # trigger.
+      while GC.prof_stats.bytes_since_gc < 4_000_000
+        Bytes.new(4_096)
+      end
+      collections.consider_collecting
+      GC.collect
+      collections.consider_collecting
+      learned = collections.learned_trigger_bytes
+      learned.should be >= 4_000_000
+
+      100.times do
+        while GC.prof_stats.bytes_since_gc < learned * 65 // 100
+          Bytes.new(4_096)
+        end
+        spec.release_until_collected.should be_true
+        collections.learned_trigger_bytes.should eq(learned)
+      end
     end
   end
 
@@ -183,12 +226,12 @@ require "../../src/ui"
 
   describe "a tap on the 120-row screen" do
     it "stays within its allocation budget" do
-      screen = UI::MountedScreen.new(UI::AppKit::Renderer.new, CollectionAfterReleaseSpec.build_screen(0))
-      3.times { |index| CollectionAfterReleaseSpec.tap(screen, index + 1) }
+      screen = UI::MountedScreen.new(UI::AppKit::Renderer.new, CollectionAfterReleaseSpec.build_screen(0_u8))
+      (1_u8..3_u8).each { |tap_count| CollectionAfterReleaseSpec.tap(screen, tap_count) }
       build_bytes = 0_u64
       patch_bytes = 0_u64
-      10.times do |index|
-        built, patched = CollectionAfterReleaseSpec.tap(screen, index + 4)
+      (4_u8..13_u8).each do |tap_count|
+        built, patched = CollectionAfterReleaseSpec.tap(screen, tap_count)
         build_bytes += built
         patch_bytes += patched
       end
