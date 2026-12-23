@@ -6,9 +6,6 @@
 //   * A SwiftUI Material value for the per-widget modifier dispatch
 //     (`.background(Material)`, `.presentationBackground(Material)`,
 //     `.toolbarBackground(Material, for:)`).
-//   * A boolean predicate `shouldSkipModifier` indicating that the caller
-//     should emit NO material modifier (the `SystemResolved` sentinel —
-//     used for widgets whose chrome is system-drawn).
 //
 // The approximation table from the v2 architecture doc:
 //
@@ -37,17 +34,9 @@ import SwiftUI
 
 @available(iOS 15.0, macOS 12.0, *)
 public enum MaterialSemanticResolver {
-    /// True when the given Crystal-side key means "let Apple defaults
-    /// apply" (no material modifier should be emitted by the facade).
-    public static func shouldSkipModifier(_ key: String?) -> Bool {
-        guard let k = key?.lowercased() else { return true }
-        return k == "system_resolved" || k == "systemresolved" || k.isEmpty
-    }
-
-    /// SwiftUI Material lookup. Returns nil for `system_resolved` /
-    /// nil / unknown keys — callers should check `shouldSkipModifier`
-    /// first when nil should mean "no modifier", or treat nil as
-    /// "platform default" when calling the modifier is unconditional.
+    /// The SwiftUI Material a key names, or nil for `system_resolved`, no
+    /// key and an unknown one: the caller then adds no material, or the
+    /// standard bar.
     @available(iOS 15.0, macOS 12.0, *)
     public static func material(for key: String?) -> Material? {
         guard let k = key?.lowercased() else { return nil }
