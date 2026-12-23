@@ -288,7 +288,7 @@
 
       # A branded grid owns rows of stacks and a branded stack may live in
       # a decorated wrapper. Only SwiftKit knows those internal layout nodes.
-      private def patch_apple_control(native : NativeView, binding : Native::AppleControlBinding, view : View, summary : PatchSummary) : Bool
+      private def patch_apple_control(native : NativeView, binding : Native::AppleControlBinding, view : View, summary : PatchSummary, *, checking : Bool = false, checked : Bool = false) : Bool
         return false if (view.is_a?(Button) || view.is_a?(IconButton)) && view.action
         return false if (view.is_a?(Toggle) || view.is_a?(Slider)) && view.action_builder
         before = binding.inputs
@@ -296,15 +296,21 @@
         return false unless binding.can_rebind?(view)
         children = after.list_of_children
         arrangeable = view.is_a?(Grid) || view.is_a?(VStack) || view.is_a?(HStack)
-        # A fixed wrapper can patch existing slots, but cannot install a
-        # replacement. Refuse structural changes before touching the wrapper.
-        unless arrangeable || (before.list_of_children.empty? && children.empty?)
-          return false unless children_line_up?(before.list_of_children, children)
-          children.each_with_index do |child, index|
-            return false unless before.list_of_children[index].class == child.class
+        changed = before.properties != after.properties
+        # Fixed slots must all accept their updates before even the parent
+        # changes. A stack or grid can replace its own incompatible children.
+        if checking && changed
+          return false unless LibSwiftKitBridge.apsk_brand_can_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
+        end
+        unless checked || (before.list_of_children.empty? && children.empty?)
+          if arrangeable
+            return false unless LibSwiftKitBridge.apsk_brand_can_arrange(native.handle.ptr!, children.size.to_u32)
+          else
+            return false unless children_line_up?(before.list_of_children, children)
+            return false unless patch_fixed_children(native, children, summary, checking: true)
           end
         end
-        changed = before.properties != after.properties
+        return true if checking
         if changed
           return false unless LibSwiftKitBridge.apsk_brand_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
         end
@@ -316,16 +322,23 @@
         binding.rebind(view)
       end
 
+      private def patch_fixed_children(container : NativeView, list_of_views : Array(View), summary : PatchSummary, *, checking : Bool) : Bool
+        return false unless container.children.size == list_of_views.size
+        list_of_views.each_with_index do |child, index|
+          native = container.children[index]
+          binding = native.control_binding
+          return false unless binding.is_a?(Native::AppleControlBinding)
+          return false unless patch_apple_control(native, binding, child, summary, checking: checking, checked: !checking)
+        end
+        true
+      end
+
       private def patch_apple_children(container : NativeView, before : Native::AppleControlInputs, after : Native::AppleControlInputs, arrangeable : Bool, summary : PatchSummary) : Bool
         previous = before.list_of_children
         views = after.list_of_children
         current = container.children
         natives = nil
-        unless arrangeable
-          return views.each_with_index.all? do |view, index|
-            patch_in_place(previous[index], current[index], view, summary)
-          end
-        end
+        return patch_fixed_children(container, views, summary, checking: false) unless arrangeable
 
         # The common aligned path needs no scratch array until a slot changes.
         if children_line_up?(previous, views)

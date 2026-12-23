@@ -282,9 +282,9 @@ final class BrandSlider: BrandNativeSlider {
         label.componentID = "stepperValue"
         label.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal)
         let box = wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
-        box.applyOptions = { options in
+        box.applyOptions = { options, checking in
             guard let newValue = options.value else { return false }
-            _ = update(newValue)
+            if !checking { _ = update(newValue) }
             return true
         }
         return box
@@ -347,14 +347,15 @@ final class BrandSlider: BrandNativeSlider {
         if let i = o.index { select(Int(i), row, active, false) }
         for (index, key) in buttons.enumerated() {
             key.componentID = "segment:\(index)"
-            key.activate = { [weak row, weak active] in
-                guard let row, let active else { return }
+            key.activate = { [weak row, weak active, weak key] in
+                guard let row, let active, let key, !key.chosen else { return }
                 select(index, row, active, true)
                 CallbackBridge.fire(token: token, value: Double(index))
             }
         }
-        selector.applyOptions = { [weak row, weak active] options in
+        selector.applyOptions = { [weak row, weak active] options, checking in
             guard let row, let active else { return false }
+            if checking { return true }
             for (view, title) in zip(row.arrangedSubviews, options.labels ?? []) {
                 guard let button = view as? BrandButton, button.caption != title else { continue }
                 button.caption = title

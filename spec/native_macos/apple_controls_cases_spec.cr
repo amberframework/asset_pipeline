@@ -512,6 +512,45 @@ describe UI::MountedScreen do
         old.torn_down?.should be_true
       end
 
+      it "preflights every fixed sibling before changing text or redirecting callbacks" do
+        with_amber_renderer do |renderer|
+          tapped = ""
+          original = UI::ZStack.new << UI::Button.new("A") { tapped = "old" }.identified("a")
+          original << (UI::ZStack.new << UI::Button.new("B").identified("b"))
+          screen = UI::MountedScreen.new(renderer, original)
+          old = screen.native_view.children.first
+          binding = old.control_binding
+          fail("Missing button binding") unless binding.is_a?(UI::Native::AppleControlBinding)
+          token = binding.token
+          UI::CallbackRegistry.call(token)
+          tapped.should eq("old")
+          accepted = UI::ZStack.new << UI::Button.new("C") { tapped = "current" }.identified("a")
+          accepted << (UI::ZStack.new << UI::Button.new("D").identified("b"))
+          screen.update(accepted).root_replaced?.should be_false
+          UI::CallbackRegistry.call(token)
+          tapped.should eq("current")
+          previous = binding.inputs.properties
+          replacement = UI::ZStack.new << UI::Button.new("E") { tapped = "new" }.identified("a")
+          replacement << (UI::ZStack.new << UI::Button.new("D", style: :prominent).identified("b"))
+          patch = screen.update(replacement)
+          patch.root_replaced?.should be_true
+          tapped = ""
+          UI::CallbackRegistry.call(token)
+          tapped.should eq("current")
+          binding.inputs.properties.should eq(previous)
+          patch.patched_view_count.should eq(0)
+          screen.release_retired_views
+          old.torn_down?.should be_true
+          tapped = ""
+          UI::CallbackRegistry.call(token)
+          tapped.should eq("")
+          replacement_binding = screen.native_view.children.first.control_binding || fail("Missing replacement")
+          UI::CallbackRegistry.call(replacement_binding.token)
+          tapped.should eq("new")
+          screen.teardown!
+        end
+      end
+
       it "mounts each fixed wrapper once without replacing its retired child" do
         with_amber_renderer do |renderer|
           before = UI::CallbackRegistry.size

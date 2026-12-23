@@ -139,6 +139,9 @@ import UIKit
         XCTAssertTrue(last.chosen)
         XCTAssertEqual(last.caption, "B")
         spec.labels = ["C", "D"]
+        XCTAssertTrue(control.applyBrandUpdate(spec, checking: true))
+        XCTAssertEqual(last.caption, "B")
+        XCTAssertTrue(last.chosen)
         spec.index = nil
         XCTAssertTrue(control.applyBrandUpdate(spec))
         XCTAssertEqual(last.caption, "D")

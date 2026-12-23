@@ -72,7 +72,7 @@ final class BrandSurface: APSKPlatformView {
     typealias S = ComponentStyle
     var fill = "", line = "", folded = false, dashed = false, focusActive = false
     var radius: CGFloat = 0
-    var applyOptions: ((ComponentOptions) -> Bool)?
+    var applyOptions: ((ComponentOptions, Bool) -> Bool)?
     var onPress: (() -> Void)?
     var elevation: CGFloat = 0
     var natural = CGSize(width: -1, height: -1)

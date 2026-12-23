@@ -82,11 +82,12 @@ extension ComponentOptions {
         return nil
     }
 
-    func applyBrandUpdate(_ options: ComponentOptions) -> Bool {
+    func applyBrandUpdate(_ options: ComponentOptions, checking: Bool = false) -> Bool {
         let text = options.text ?? ""
         switch options.kind {
         case "Button", "IconButton":
             guard let button = self as? BrandButton else { return false }
+            if checking { return true }
             let role = BrandButton.role(for: options)
             let needsSize = button.caption != text || button.faceRole != role
             if button.caption != text { button.caption = text }
@@ -103,6 +104,7 @@ extension ComponentOptions {
             button.redrawComponent()
         case "Card":
             guard let card = self as? BrandSurface else { return false }
+            if checking { return true }
             card.accessible(options.name, hint: options.hint)
             card.focusActive = options.role == "Selected"
             card.effects()
@@ -110,6 +112,7 @@ extension ComponentOptions {
         case "Label":
             if let icon = options.icon, !icon.isEmpty {
                 guard let image = firstControl(BrandImage.self), image.glyph else { return false }
+                if checking { return true }
                 image.resource = icon
                 image.redrawComponent()
                 return true
@@ -122,6 +125,7 @@ extension ComponentOptions {
                 let value = NSMutableAttributedString(attributedString: attributed)
             #endif
             guard value.length > 0, options.role != "Eyebrow" else { return false }
+            if checking { return true }
             value.replaceCharacters(in: NSRange(location: 0, length: value.length), with: text)
             #if os(macOS)
                 label.attributedStringValue = value
@@ -135,24 +139,28 @@ extension ComponentOptions {
             label.invalidateIntrinsicContentSize()
         case "TextField", "SecureField", "SearchField", "TextArea":
             guard let field = firstControl(BrandEditor.self) else { return false }
+            if checking { return true }
             field.applyPermissions(options)
             _ = field.setText(text)
         case "Slider":
             guard let slider = firstControl(BrandSlider.self), let value = options.value else { return false }
+            if checking { return true }
             slider.setCurrent(value)
         case "Toggle":
             guard let toggle = firstControl(BrandSwitch.self) else { return false }
+            if checking { return true }
             if let checked = options.checked, toggle.active != checked {
                 toggle.active = checked
                 toggle.update(true)
             }
         case "Stepper", "SegmentedControl":
             guard let apply = (self as? BrandSurface)?.applyOptions else { return false }
-            return apply(options)
+            return apply(options, checking)
         case "TabView":
             guard let bar = findComponent("TabBar") else { return false }
             for index in (options.labels ?? []).indices {
                 guard let button = bar.findComponent("tab:\(index)") as? BrandButton else { return false }
+                if checking { continue }
                 button.chosen = index == options.index.map(Int.init)
                 button.redrawComponent()
             }
@@ -164,6 +172,21 @@ extension ComponentOptions {
 
 private func options(_ bytes: UnsafePointer<CChar>) -> ComponentOptions? {
     try? JSONDecoder().decode(ComponentOptions.self, from: Data(bytes: bytes, count: strlen(bytes)))
+}
+
+@MainActor @_cdecl("apsk_brand_can_patch")
+func apsk_brand_can_patch(_ ptr: UnsafeMutableRawPointer, _ before: UnsafePointer<CChar>,
+                          _ after: UnsafePointer<CChar>) -> Bool {
+    guard let previous = options(before), let next = options(after), previous.accepts(next) else { return false }
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(ptr).takeUnretainedValue()
+    return view.applyBrandUpdate(next, checking: true)
+}
+
+@MainActor @_cdecl("apsk_brand_can_arrange")
+func apsk_brand_can_arrange(_ ptr: UnsafeMutableRawPointer, _ count: UInt32) -> Bool {
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(ptr).takeUnretainedValue()
+    if let row = view as? BrandGridRow { return count <= row.columnCount }
+    return view.firstControl(BrandStack.self) != nil
 }
 
 @MainActor @_cdecl("apsk_brand_patch")
