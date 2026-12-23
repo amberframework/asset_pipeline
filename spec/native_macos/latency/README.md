@@ -738,7 +738,9 @@ under `build/latency-macos/runs/<stamp>/`.
     cores other work kept busy during each row, over the busiest 15 s and
     without the probe (`outside_load.rb`). When every crossed gate was
     measured with more than 2 cores in use that way, the verdict is
-    `MAC BUSY` (exit code 3) and the shard counts as "not run". One gate
+    `MAC BUSY` (exit code 3) and the shard counts as "not run". The load is
+    that of the measurement the gate stands on: the row's re-run when it
+    measured the gate, otherwise the first run. One gate
     crossed on a quiet Mac is a failure as always, and a shard that passed
     on a busy Mac passed. The poster's log names the five busiest programs
     at the start, every minute and at the end.

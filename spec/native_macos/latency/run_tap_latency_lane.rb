@@ -206,7 +206,7 @@ end
         puts "gate crossed: #{result[:row]} / #{result[:gate]}: measured #{format_value(result[:measured])}, #{result[:reason]}"
       end
       if measured_on_a_busy_mac?(crossed)
-        most = crossed.map { |result| outside_cores(result[:row], result[:decided_by]) }.max
+        most = crossed.map { |result| deciding_cores(result) }.max
         puts "tap-latency lane: MAC BUSY (#{most} cores in use by other work; #{crossed.size} of #{results.size} gates crossed)"
         return EXIT_MAC_BUSY
       end
@@ -226,10 +226,22 @@ end
 
   # A gate that crossed while the Mac was quiet is a crossed gate, whatever
   # else ran during the other rows: only when every crossed gate was decided
-  # on a busy Mac does the shard say so instead of failing. The run that
-  # decided a gate is the row's re-run when it had one, else its first run.
+  # on a busy Mac does the shard say so instead of failing.
   def measured_on_a_busy_mac?(crossed)
-    !@outside_load.nil? && crossed.all? { |result| OutsideLoad.too_busy?(outside_cores(result[:row], result[:decided_by])) }
+    !@outside_load.nil? && crossed.all? { |result| OutsideLoad.too_busy?(deciding_cores(result)) }
+  end
+
+  # Of a gate's first measurement and its re-run's ({ result:, cores: }), the
+  # one that decides it, with the load it was measured under: the re-run's
+  # when it measured the gate, and otherwise the first (no re-run, or one that
+  # failed, was broken or left the gate unmeasured: its result is nil).
+  def deciding_measurement(first, second)
+    second && second[:result] ? second : first
+  end
+
+  # The cores other work kept busy during the measurement that decided a gate.
+  def deciding_cores(result)
+    result.fetch(:deciding_cores) { outside_cores(result[:row]) }
   end
 
   def outside_cores(name, row_dir = nil)
@@ -393,8 +405,12 @@ end
     list_of_candidates.group_by { |result| result[:row] }.each do |name, list_of_crossed|
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
-      summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
-      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
+      begin
+        summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
+        again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
+      rescue StandardError => error # samples that cannot be read
+        summary, failure, again = nil, "the re-run could not be read (#{error.class})", {}
+      end
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
@@ -406,14 +422,14 @@ end
       broken = again.values.find { |result| LIST_OF_GATES_NEVER_PARDONED.include?(result[:gate]) && result[:status] == "FAIL" }
       failure ||= "the re-run crossed #{broken[:gate]}" if broken
       list_of_crossed.each do |result|
-        result[:decided_by] = rerun_dir
-        second = again[result[:gate]]
-        if second && second[:status] != "FAIL" && !broken
+        second = again[result[:gate]] unless broken
+        result[:deciding_cores] = deciding_measurement({ result: result, cores: outside_cores(name) }, { result: second, cores: outside_cores(name, rerun_dir) })[:cores]
+        if second && second[:status] != "FAIL"
           result[:status] = "PARDONED"
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          why = if broken || !second then failure || "the re-run did not measure #{result[:gate]}"
+          why = if !second then failure || "the re-run did not measure #{result[:gate]}"
                 else "crossed again in the re-run (#{format_value(second[:measured])})"
                 end
           result[:reason] = "#{result[:reason]}; not pardoned: #{why}"

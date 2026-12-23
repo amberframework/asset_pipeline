@@ -667,8 +667,9 @@ class EffectRowsTest < Minitest::Test
   end
 
   # perform with the measuring stubbed: press crossed a gate, on a Mac with
-  # these many busy cores in its first run and its re-run.
-  def lane_verdict(shard: "2/7", first: 5.6, rerun: nil, quiet_row_crossed: false)
+  # these many busy cores in its first run and its re-run. *again* is how the
+  # re-run ended (RE_RUNS).
+  def lane_verdict(shard: "2/7", first: 5.6, rerun: nil, quiet_row_crossed: false, again: "completed, crossed again")
     Dir.mktmpdir do |out_dir|
       lane = lane([], %w[press gc])
       crossings = [{ row: "press", gate: "first_mount_ms", status: "FAIL", measured: 90.1, limit: 50.0, reason: "gate is <= 50.0" }]
@@ -681,8 +682,12 @@ class EffectRowsTest < Minitest::Test
       lane.define_singleton_method(:first_pass_frame_costs) { |_rows, _names| [] }
       lane.define_singleton_method(:baseline) { {} }
       lane.define_singleton_method(:single_event_miss?) { |_result, _summary| !rerun.nil? }
-      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| [{}, nil] }
-      lane.define_singleton_method(:evaluate_gates) { |rows, _summaries| crossings.select { |result| rows.key?(result[:row]) }.map(&:dup) }
+      ended = RE_RUNS.fetch(again)
+      re_run = false
+      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| re_run = true; ended.key?(:raises) ? raise(ended[:raises]) : ended[:run] }
+      lane.define_singleton_method(:evaluate_gates) do |rows, _summaries|
+        re_run ? ended[:gates].map { |gate, status| crossings.first.merge(gate: gate, status: status) } : crossings.select { |result| rows.key?(result[:row]) }.map(&:dup)
+      end
       status = nil
       output, = capture_io { status = lane.perform }
       return [status, output.lines.last.strip, output]
@@ -704,7 +709,50 @@ class EffectRowsTest < Minitest::Test
       assert_equal 1, status, why
       assert_match(/\Atap-latency lane: FAIL \(\d of \d gates crossed\)\z/, verdict, why)
     end
-    assert_equal 3, lane_verdict(first: 1.2, rerun: 5.0).first, "the re-run that decided the gate was not quiet"
+  end
+
+  # Every way a re-run can end (pardon_single_event_misses), and which run
+  # decides the gate then.
+  RE_RUNS = {
+    "completed, crossed again" => { run: [{}, nil], gates: { "first_mount_ms" => "FAIL" }, decides: :rerun },
+    "completed, held" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS" }, decides: :pardon },
+    "failed (killed, exited, left no samples, or one of its repeats did)" => { run: [nil, "press: exit 9"], gates: {}, decides: :first },
+    "failed (its samples could not be read)" => { raises: ArgumentError, decides: :first },
+    "missing (the gate was not measured)" => { run: [{}, nil], gates: { "taps_analyzed" => "PASS" }, decides: :first },
+    "incomplete (it lost a tap)" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "taps_analyzed" => "FAIL" }, decides: :first },
+  }.freeze
+
+  def test_the_load_that_decides_belongs_to_the_run_that_decides
+    RE_RUNS.each do |again, ended|
+      [1.2, 5.6].product([1.2, 5.6]).each do |first, rerun|
+        status, verdict, = lane_verdict(first: first, rerun: rerun, again: again)
+        why = "#{again}; first run #{first}, re-run #{rerun}"
+        next assert_equal([0, "tap-latency lane: PASS (1 gates; 0 known failures held at baseline; 1 single-event miss pardoned after a re-run)"], [status, verdict], why) if ended[:decides] == :pardon
+        deciding = ended[:decides] == :rerun ? rerun : first
+        expected = deciding == 1.2 ? [1, "tap-latency lane: FAIL (1 of 1 gates crossed)"] : [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"]
+        assert_equal expected, [status, verdict], why
+      end
+    end
+  end
+
+  # The same with a real run of a probe that ends badly: the first run's load
+  # stays, and the gate stays crossed.
+  def test_a_re_run_that_ends_badly_leaves_the_first_run_to_decide
+    { "exit 9" => /press: exit 9/, "exit 0" => /press: exit 0/, "echo torn > $PROBE_OUT/rows.txt" => /the re-run could not be read \(TypeError\)/ }.each do |ending, reason|
+      Dir.mktmpdir do |out_dir|
+        probe = File.join(out_dir, "probe")
+        File.write(probe, "#!/bin/sh\n#{ending}\n")
+        File.chmod(0o755, probe)
+        lane = lane([], %w[press])
+        { :@out_dir => out_dir, :@probe_path => probe, :@outside_load => OutsideLoad.new(10), :@outside_cores => { [out_dir, "press"] => 1.2 } }.each { |name, value| lane.instance_variable_set(name, value) }
+        crossed = [{ row: "press", gate: "pressed_missing_taps", status: "FAIL", measured: 1, limit: 0, reason: "gate is <= 0" }]
+        lane.define_singleton_method(:note_outside_cores) { |dir, name, _started, _cpu| @outside_cores[[dir, name]] = 5.6 }
+        capture_io { assert_empty lane.send(:pardon_single_event_misses, lane.send(:rows_to_run), { "press" => {} }, crossed) }
+        assert_equal ["FAIL", 1.2], crossed.first.values_at(:status, :deciding_cores), ending
+        assert_match reason, crossed.first[:reason]
+        refute lane.send(:measured_on_a_busy_mac?, crossed), ending
+      end
+    end
   end
 
   # A re-run that left no rows.txt, or a first pass without the reference
