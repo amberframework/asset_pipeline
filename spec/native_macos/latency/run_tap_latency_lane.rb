@@ -239,6 +239,16 @@ end
     second && second[:result] ? second : first
   end
 
+  # Prints both loads of a gate that took a re-run and which run decided it,
+  # and keeps the same in OUT/rerun/decisions.jsonl.
+  def note_decision(result, first_run, re_run, deciding)
+    puts "decided by the #{deciding[:run]}: #{result[:row]} / #{result[:gate]}; cores other work kept busy: " +
+         [first_run, re_run].map { |measurement| "#{measurement[:cores] || "not measured"} in the #{measurement[:run]}" }.join(", ")
+    FileUtils.mkdir_p(File.join(@out_dir, "rerun"))
+    File.write(File.join(@out_dir, "rerun", "decisions.jsonl"), JSON.generate("row" => result[:row], "gate" => result[:gate], "decided_by" => deciding[:run],
+                                                                            "first_run_cores" => first_run[:cores], "re_run_cores" => re_run[:cores]) + "\n", mode: "a")
+  end
+
   # The cores other work kept busy during the measurement that decided a gate.
   def deciding_cores(result)
     result.fetch(:deciding_cores) { outside_cores(result[:row]) }
@@ -405,6 +415,7 @@ end
     list_of_candidates.group_by { |result| result[:row] }.each do |name, list_of_crossed|
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
+      crossed_at_first = results.select { |result| result[:row] == name && result[:status] == "FAIL" }.map { |result| result[:gate] }
       begin
         summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
         again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
@@ -414,7 +425,7 @@ end
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
-        newly_crossed = again.values.select { |result| result[:status] == "FAIL" && list_of_crossed.none? { |first| first[:gate] == result[:gate] } }
+        newly_crossed = again.values.select { |result| result[:status] == "FAIL" && !crossed_at_first.include?(result[:gate]) }
         newly_crossed.each { |result| puts "re-run of #{name} crossed #{result[:gate]} (#{format_value(result[:measured])}), which held in the first run" }
       end
       # A re-run that lost a tap, hung or started a second action proves
@@ -423,7 +434,11 @@ end
       failure ||= "the re-run crossed #{broken[:gate]}" if broken
       list_of_crossed.each do |result|
         second = again[result[:gate]] unless broken
-        result[:deciding_cores] = deciding_measurement({ result: result, cores: outside_cores(name) }, { result: second, cores: outside_cores(name, rerun_dir) })[:cores]
+        first_run = { run: "first run", result: result, cores: outside_cores(name) }
+        re_run = { run: "re-run", result: second, cores: outside_cores(name, rerun_dir) }
+        deciding = deciding_measurement(first_run, re_run)
+        result[:deciding_cores] = deciding[:cores]
+        note_decision(result, first_run, re_run, deciding)
         if second && second[:status] != "FAIL"
           result[:status] = "PARDONED"
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"

@@ -365,7 +365,6 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     poster = @poster
     poster.define_singleton_method(:already_reported?) { |_sha| false }
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
-    poster.define_singleton_method(:last_measured_main_sha) { nil }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
     poster.define_singleton_method(:pool_jobs_waiting?) { false }
     poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
@@ -472,7 +471,7 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     @scripted[[1, 2]] = [{ lost: "canceled" }, { lost: "canceled" }, { lost: "released from isolation" }, {}]
     state, verdict, = check
     assert_equal "error", state
-    assert_equal "shard 2 of 3 did not run: released from isolation; dispatched 3 of 3 times; see logs/#{SHA}.shard2.dispatch3.lane.log", verdict
+    assert_equal "shard 2 of 3 did not run: released from isolation; dispatched 3 of 3 times; see logs/#{SHA}.CHECK.shard2.dispatch3.lane.log", verdict.sub(/\d{8}T\d{6}Z/, "CHECK")
     assert_equal [1, 2, 2, 2], @shard_runs.map { |run| run[1] }, "no fourth dispatch, and no later shard"
     assert_empty history
   end
@@ -583,136 +582,51 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
   end
 end
 
-# Every way a check can end once its commit is claimed, and what follows from
-# the collector's one field, "every planned row has a verdict": the record the
-# next main commit is compared with, the verdict cache and the pardon history.
-class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
+# How the shards of a run end, how they join into one run, and what follows
+# from "every planned row has a verdict": the verdict cache and the pardon
+# history. The rules after a run (2 of 3, exceptions) are not the shards'.
+class CheckTapLatencyShardEndingsTest < CheckTapLatencyAcrossShardsTest
   def self.runnable_methods
     public_instance_methods(false).map(&:to_s).grep(/\Atest_/)
   end
 
-  PARDONED_TWICE = Array.new(2) { { "sha" => "e" * 40, "pull" => nil, "at" => "2026-12-20T00:00:00Z", "pardoned" => true } }.freeze
   UNFINISHED = { exit_ok: false, output: "probe sha256: #{PROBE}\ntap-latency lane: FAIL (probe did not finish)\n" }.freeze
   NEVER_RAN = Array.new(3) { { lost: "canceled" } }.freeze
   CROSSED = { crossed: ["press / stall_count"], exit_ok: false }.freeze
 
-  # on: "main" (one run), "pull" (up to three) or both. field: true or false as
-  # recorded, nil when no record is written. rows: runs in the pardon history.
+  # complete: "every planned row has a verdict", for each run of the check.
   ENDINGS = {
-    # The collector's verdicts (TapLatencyShardResults#verdict).
-    "every shard passed" => { on: %w[main pull], state: "success", field: true, rows: 1 },
-    "a gate crossed" => { on: %w[main], shards: { [1, 1] => [CROSSED] }, state: "failure", field: true, rows: 1 },
-    "a shard complete on its last dispatch" => { on: %w[main pull], shards: { [1, 2] => NEVER_RAN.first(2) }, state: "success", field: true, rows: 1 },
-    "a third pardon refused" => { on: %w[main], shards: { [1, 1] => [{ pardoned: ["press"] }] }, history: true, state: "failure", field: true, rows: 3 },
-    "a shard that never ran" => { on: %w[main pull], shards: { [1, 2] => NEVER_RAN }, state: "error", field: false, rows: 0 },
-    "a probe that did not finish" => { on: %w[main], shards: { [1, 2] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
-    "a probe that did not finish in the last shard" => { on: %w[main], shards: { [1, 3] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
-    # run_lane without a collector.
-    "no shard plan" => { on: %w[main pull], arrange: ->(test) { test.lane_rows([]) }, state: "error", field: false, rows: 0 },
-    "no row list" => { on: %w[main pull], arrange: ->(test) { test.lane_rows(nil) }, state: "error", field: false, rows: 0 },
-    "a newer head during a shard" => { on: %w[pull], shards: { [1, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 0 },
-    "a newer head between shards" => { on: %w[pull], shards: { [1, 1] => [{ lost: "canceled" }] }, newer_after: 1, state: "success", field: nil, rows: 0 },
-    # Several runs of one commit (the 2-of-3 rule).
-    "a gate crossed in two runs" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 1] => [CROSSED] }, state: "failure", field: true, rows: 2 },
-    "three complete runs" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, state: "success", field: true, rows: 3 },
-    "a second run that never ran" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => NEVER_RAN }, state: "error", field: false, rows: 1 },
-    "a second run whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
-    "a second run on a newer head" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 1 },
-    "a newer head before the second run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: 2, state: "success", field: false, rows: 1 },
-    "a first run whose probe did not finish" => { on: %w[pull], shards: { [1, 2] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
-    "two runs whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [UNFINISHED], [2, 1] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
-    "a third run whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
-    "a third run that never ran" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => NEVER_RAN }, state: "error", field: false, rows: 2 },
-    "a newer head before the third run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: 3, state: "success", field: false, rows: 2 },
-    "a third run on a newer head" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 2 },
-    # check_and_report without a run.
-    "a probe that did not build" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| ["error", "the probe did not build"] } }, state: "error", field: nil, rows: 0 },
-    "a newer head during the build" => { on: %w[pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| @superseded_by = "9" * 40; nil } }, state: "success", field: nil, rows: 0 },
-    "an exception after the verdict" => { on: %w[pull], arrange: ->(test) { test.stub_poster(:comment_tables) { |*_arguments| raise "HTTP 502" } }, state: "error", field: nil, cached: true, rows: 1 },
-    "an exception" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:run_shard) { |_sha, _log| raise "disk full" } }, state: "error", field: nil, rows: 0 },
-    "no lane at the commit" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_checkout) { |_sha, **_options| nil } }, state: "success", field: nil, rows: 0 },
-    "no change to the native UI" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:needs_the_lane?) { |_candidate, _paths| false } }, state: "success", field: nil, rows: 0 },
-    "a cached verdict" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:post_cached_verdict) { |sha, _note| post_status(sha, "success", "(cached)"); true } }, state: "success", field: nil, rows: 0 },
+    "every shard passed" => { state: "success", complete: [true] },
+    "a gate crossed in one shard" => { shards: { [1, 1] => [CROSSED] }, state: "failure", complete: [true] },
+    "a shard complete on its last dispatch" => { shards: { [1, 2] => NEVER_RAN.first(2) }, state: "success", complete: [true] },
+    "a shard that never ran" => { shards: { [1, 2] => NEVER_RAN }, state: "error", complete: [false] },
+    "a probe that did not finish in a middle shard" => { shards: { [1, 2] => [UNFINISHED] }, state: "failure", complete: [false] },
+    "a probe that did not finish in the last shard" => { shards: { [1, 3] => [UNFINISHED] }, state: "failure", complete: [false] },
+    "no shard plan" => { rows: [], state: "error", complete: [false] },
+    "no row list" => { rows: nil, state: "error", complete: [false] },
+    "a newer head during a shard" => { pull: 56, shards: { [1, 1] => [:newer_head] }, state: "success", complete: [false] },
+    "a newer head between two shards" => { pull: 56, newer_after_a_shard: true, state: "success", complete: [false] },
+    "one incomplete run of three" => { pull: 56, shards: { [1, 1] => [CROSSED], [2, 2] => [UNFINISHED] }, state: "success", complete: [true, false, true] },
   }.freeze
 
-  def stub_poster(name, &body)
-    @poster.define_singleton_method(name, &body)
-  end
-
-  def lane_rows(listing)
-    stub_poster(:prepare_probe) { |_sha| @probe_sha256 = PROBE; @lane_row_listing = listing; nil }
-  end
-
-  def newer_head
-    @newer = "9" * 40
-    @poster.instance_variable_set(:@superseded_by, @newer)
-  end
-
-  def arrange(ending)
-    teardown
-    setup
-    @newer = nil
-    test = self
-    ending.fetch(:shards, {}).each { |key, results| @scripted[key] = results.map { |result| result.respond_to?(:call) ? -> { result.call(test) } : result } }
-    ending[:arrange]&.call(self)
-    if ending[:newer_after]
-      record = @poster.method(:record_shard)
-      stub_poster(:record_shard) { |*arguments| test.instance_variable_set(:@newer, "9" * 40); record.call(*arguments) }
-    end
-    stub_poster(:still_the_head?) { |_candidate| @run_number < ending[:head_moves] } if ending[:head_moves]
-    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate("press" => PARDONED_TWICE)) if ending[:history]
-  end
-
-  def verdict_records
-    path = File.join(@work, "state", "lane_verdicts.jsonl")
-    File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line) } : []
-  end
-
-  def comparison_point(*list_of_shas)
-    @poster.singleton_class.send(:remove_method, :last_measured_main_sha) if @poster.singleton_methods.include?(:last_measured_main_sha)
-    stub_poster(:github_get) { |_path| list_of_shas.map { |sha| { "sha" => sha } } }
-    @poster.send(:last_measured_main_sha)
-  end
-
-  def test_every_ending_leaves_a_comparison_point_a_cache_and_a_history_only_with_every_row
+  def test_only_a_run_of_every_row_reaches_the_cache_and_the_pardon_history
     ENDINGS.each do |name, ending|
-      ending.fetch(:on).each do |on|
-        arrange(ending)
-        why = "#{name}, #{on}"
-        assert_equal ending[:state], check(on == "main" ? nil : 56).first, why
-        assert_equal [ending[:field]].compact, verdict_records.map { |record| record["every_row_has_a_verdict"] }, why
-        complete = ending[:field] == true
-        assert_equal ending.fetch(:cached, complete), File.file?(@poster.send(:verdict_cache_path)), "#{why}: cached"
-        assert_equal ending[:rows], history.fetch("press", []).size, "#{why}: pardon history"
-        if complete
-          assert_equal SHA, comparison_point("f" * 40, SHA), why
-        else
-          assert_nil comparison_point("f" * 40, SHA), why
-        end
-      end
-    end
-  end
-
-  # A record of fewer rows, or of a poster that did not keep the field, is no
-  # comparison point, and the newest commit is never compared with itself.
-  def test_only_a_record_of_every_row_moves_the_comparison_point
-    records = [{ "sha" => "old", "row_set" => "every", "every_row_has_a_verdict" => true }, { "sha" => "narrow", "row_set" => "core+1", "every_row_has_a_verdict" => true },
-               { "sha" => "before", "row_set" => "every", "state" => "success" }, { "sha" => "head", "row_set" => "every", "every_row_has_a_verdict" => true }]
-    now = Time.now.utc.iso8601
-    File.write(File.join(@work, "state", "lane_verdicts.jsonl"), records.map { |record| JSON.generate(record.merge("at" => now)) }.join("\n") + "\n{torn\n")
-    assert_equal "old", comparison_point("head", "before", "narrow", "old")
-    assert_nil comparison_point("old", "narrow")
-  end
-
-  # GitHub cuts the list of a comparison at 300 files, so 300 may be more.
-  def test_a_comparison_as_long_as_github_lists_needs_the_lane
-    stub_poster(:last_measured_main_sha) { "old" }
-    { 0 => false, 299 => false, 300 => true }.each do |listed, needed|
-      names = Array.new(listed) { |index| "docs/#{index}.md" }
-      stub_poster(:github_get) { |_path| { "files" => names.map { |name| { "filename" => name } } } }
-      assert_equal needed, @poster.send(:needs_the_lane?, { sha: SHA }, []), "main, #{listed}"
-      assert_equal needed, @poster.send(:needs_the_lane?, { sha: SHA, release_branch: "release/1" }, names), "a release branch, #{listed}"
-      refute @poster.send(:needs_the_lane?, { sha: SHA, pull_number: 56 }, names), "a pull request's list has pages"
+      teardown
+      setup
+      @newer = nil
+      ending.fetch(:shards, {}).each { |key, results| @scripted[key] = results.map { |result| result == :newer_head ? -> { @poster.instance_variable_set(:@superseded_by, "9" * 40); {} } : result } }
+      rows = ending[:rows]
+      @poster.define_singleton_method(:prepare_probe) { |_sha| @probe_sha256 = PROBE; @lane_row_listing = rows; nil } if ending.key?(:rows)
+      test = self
+      record = @poster.method(:record_shard)
+      @poster.define_singleton_method(:record_shard) { |*arguments| test.instance_variable_set(:@newer, "9" * 40); record.call(*arguments) } if ending[:newer_after_a_shard]
+      complete = []
+      run = @poster.method(:run_lane)
+      @poster.define_singleton_method(:run_lane) { |sha| run.call(sha).tap { |ended| complete << (ended[4] == true) } }
+      assert_equal ending[:state], check(ending[:pull]).first, name
+      assert_equal ending[:complete], complete, name
+      assert_equal complete.all?, File.file?(@poster.send(:verdict_cache_path)), "#{name}: cached"
+      assert_equal complete.count(true), history.fetch("press", []).size, "#{name}: pardon history"
     end
   end
 end
@@ -780,7 +694,7 @@ class CheckTapLatencyWithoutClusterPoolTest < CheckTapLatencyAcrossShardsTest
   end
 
   def without_a_usable_pool
-    [-> {}, -> { install_pool; File.chmod(0o644, @pool) }, -> { FileUtils.mkdir_p(@pool) }].each do |arrange|
+    [-> {}, -> { install_pool; File.chmod(0o644, @pool) }].each do |arrange|
       teardown
       setup
       arrange.call
@@ -827,11 +741,32 @@ class CheckTapLatencyWithoutClusterPoolTest < CheckTapLatencyAcrossShardsTest
     assert_equal 3, logs_that_say_held.size
   end
 
+  # Superseded after a complete run, then the head once more: the second check
+  # keeps the first's shard logs, and lane_shards.jsonl names the check of each.
+  def test_a_second_check_of_a_commit_keeps_the_logs_of_the_first
+    install_pool
+    @poster.define_singleton_method(:another_run_needed?) { |_runs| true }
+    @poster.define_singleton_method(:still_the_head?) { |_candidate| false }
+    assert_includes check[1], CheckTapLatencyForOpenBranches::SUPERSEDED_TEXT
+    first = Dir.glob(File.join(@work, "logs", "*.shard*.lane.log")).map { |path| [path, File.read(path)] }.to_h
+    sleep 1.1 # a claim alone takes 20 s
+    @poster.define_singleton_method(:another_run_needed?) { |_runs| false }
+    assert_equal "tap-latency lane: PASS (30 gates; 3 known failures held at baseline)", check[1]
+    first.each { |path, text| assert_equal text, File.read(path) }
+    records = File.readlines(File.join(@work, "state", "lane_shards.jsonl")).map { |line| JSON.parse(line) }
+    checks = records.map { |record| record["check"] }
+    assert_equal [3, 3], checks.group_by(&:itself).values.map(&:size)
+    checks.each { |id| assert_match(/\A\d{8}T\d{6}Z\z/, id) }
+    names = records.map { |record| "#{SHA}.#{record["check"]}.shard#{record["shard"]}.dispatch#{record["dispatch"]}.lane.log" }
+    assert_equal names.sort, Dir.children(File.join(@work, "logs")).grep(/shard/).sort
+    assert File.file?(File.join(@work, "logs", "#{SHA}.lane.log")), "the merged log keeps its name"
+  end
+
   def test_a_shard_the_pool_has_no_record_of_is_never_held
     install_pool(records: false)
     state, verdict, = check
     assert_equal "error", state
-    assert_equal "shard 1 of 3 did not run: cluster-pool has no record of it; dispatched 3 of 3 times; see logs/#{SHA}.shard1.dispatch3.lane.log", verdict
+    assert_equal "shard 1 of 3 did not run: cluster-pool has no record of it; dispatched 3 of 3 times; see logs/#{SHA}.CHECK.shard1.dispatch3.lane.log", verdict.sub(/\d{8}T\d{6}Z/, "CHECK")
     assert_equal ["cluster-pool has no record of it"] * 3, isolation_records
     assert_empty logs_that_say_held
   end

@@ -676,7 +676,7 @@ class EffectRowsTest < Minitest::Test
       lane = lane([], %w[press gc])
       crossings = [{ row: "press", gate: "first_mount_ms", status: "FAIL", measured: 90.1, limit: 50.0, reason: "gate is <= 50.0" }]
       crossings << crossings.first.merge(row: "gc") if quiet_row_crossed
-      cores = { [out_dir, "press"] => first, [out_dir, "gc"] => 2.0, [File.join(out_dir, "rerun"), "press"] => rerun }
+      cores = { [out_dir, "press"] => first, [out_dir, "gc"] => 2.0, [File.join(out_dir, "rerun"), "press"] => rerun || nil }
       { :@out_dir => out_dir, :@probe_path => "/usr/bin/true", :@shard => shard, :@outside_cores => cores }.each { |name, value| lane.instance_variable_set(name, value) }
       lane.define_singleton_method(:start_shard) { @outside_load = OutsideLoad.new(10).tap { |load| load.define_singleton_method(:start) { nil } } }
       lane.define_singleton_method(:run_rows) { |rows, _dir| [rows.transform_values { {} }, []] }
@@ -692,7 +692,8 @@ class EffectRowsTest < Minitest::Test
       end
       status = nil
       output, = capture_io { status = lane.perform }
-      return [status, output.lines.last.strip, output]
+      kept = File.join(out_dir, "rerun", "decisions.jsonl")
+      return [status, output.lines.last.strip, output, File.file?(kept) ? File.readlines(kept).map { |line| JSON.parse(line) } : []]
     end
   end
 
@@ -738,6 +739,33 @@ class EffectRowsTest < Minitest::Test
         expected = deciding == 1.2 ? [1, "tap-latency lane: FAIL (1 of 1 gates crossed)"] : [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"]
         assert_equal expected, [status, verdict], why
       end
+    end
+  end
+
+  # What a later reader needs to repeat the decision, in the log and on disk.
+  def test_both_loads_of_a_re_run_gate_and_the_deciding_run_are_printed_and_kept
+    { [5.6, 1.2, "completed, crossed again"] => ["re-run", "5.6 in the first run, 1.2 in the re-run"], [1.2, 5.6, "completed, crossed again"] => ["re-run", "1.2 in the first run, 5.6 in the re-run"],
+      [1.2, 5.6, "failed (its samples could not be read)"] => ["first run", "1.2 in the first run, 5.6 in the re-run"],
+      [5.6, false, "completed, crossed again"] => ["re-run", "5.6 in the first run, not measured in the re-run"] }.each do |(first, rerun, again), (run, loads)|
+      _status, _verdict, output, decisions = lane_verdict(first: first, rerun: rerun, again: again)
+      assert_includes output, "decided by the #{run}: press / first_mount_ms; cores other work kept busy: #{loads}\n"
+      assert_equal [{ "row" => "press", "gate" => "first_mount_ms", "decided_by" => run, "first_run_cores" => first, "re_run_cores" => rerun || nil }], decisions
+    end
+  end
+
+  # One gate of the row is retried, another crossed at first and never was.
+  def test_a_gate_that_crossed_at_first_is_not_called_new_in_the_re_run
+    Dir.mktmpdir do |out_dir|
+      lane = lane([], %w[press])
+      { :@out_dir => out_dir, :@outside_load => OutsideLoad.new(10), :@outside_cores => { [out_dir, "press"] => 1.2, [File.join(out_dir, "rerun"), "press"] => 5.6 } }.each { |name, value| lane.instance_variable_set(name, value) }
+      crossing = { row: "press", status: "FAIL", measured: 2, limit: 0, reason: "gate is <= 0" }
+      results = [crossing.merge(gate: "stall_count", measured: 1), crossing.merge(gate: "pressed_missing_taps")]
+      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| [{}, nil] }
+      lane.define_singleton_method(:evaluate_gates) { |_rows, _summaries| [crossing.merge(gate: "stall_count", status: "PASS", measured: 0), crossing.merge(gate: "pressed_missing_taps"), crossing.merge(gate: "stall_p95_ms")] }
+      output, = capture_io { lane.send(:pardon_single_event_misses, lane.send(:rows_to_run), { "press" => {} }, results) }
+      assert_equal ["re-run of press crossed stall_p95_ms (2), which held in the first run\n"], output.lines.grep(/held in the first run/)
+      assert_equal %w[PARDONED FAIL], results.map { |result| result[:status] }
+      refute lane.send(:measured_on_a_busy_mac?, results.last(1)), "the gate that took no re-run keeps the first run's load"
     end
   end
 

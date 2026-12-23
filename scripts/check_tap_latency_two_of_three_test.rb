@@ -36,10 +36,8 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     poster.define_singleton_method(:already_reported?) { |_sha| false }
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
     poster.define_singleton_method(:touches_native_ui?) { |_paths| true }
-    poster.define_singleton_method(:last_measured_main_sha) { nil }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
-    poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
-    poster.define_singleton_method(:pool_jobs_waiting?) { false }
+    poster.define_singleton_method(:lane_pool_path) { nil }
     poster.define_singleton_method(:start_run) do |label|
       test.instance_variable_set(:@starts, test.instance_variable_get(:@starts) + 1)
       @run_id = "#{label}-#{test.instance_variable_get(:@starts)}"

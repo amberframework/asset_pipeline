@@ -740,7 +740,9 @@ under `build/latency-macos/runs/<stamp>/`.
     measured with more than 2 cores in use that way, the verdict is
     `MAC BUSY` (exit code 3) and the shard counts as "not run". The load is
     that of the measurement the gate stands on: the row's re-run when it
-    measured the gate, otherwise the first run. One gate
+    measured the gate, otherwise the first run. For each gate with a re-run
+    the lane prints both loads and which run decided, and keeps them in
+    `rerun/decisions.jsonl` of the run's output. One gate
     crossed on a quiet Mac is a failure as always, and a shard that passed
     on a busy Mac passed. The poster's log names the five busiest programs
     at the start, every minute and at the end.
@@ -755,7 +757,8 @@ under `build/latency-macos/runs/<stamp>/`.
     history, main's record, the 2-of-3 rule and the comment. A probe that
     did not finish ends the run at that shard.
   - **Logs.** `logs/<sha>.lane.log` is the merged run;
-    `logs/<sha>.shard<N>.dispatch<K>.lane.log` is each job, and ends with
+    `logs/<sha>.<start of the check>.shard<N>.dispatch<K>.lane.log` is each
+    job, so a commit checked twice keeps both, and it ends with
     `poster: isolation: ...`. `state/lane_shards.jsonl` has each dispatch`s
     expected and measured seconds and its isolation.
   - A commit whose lane predates `--list-rows` gets an error status that asks

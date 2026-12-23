@@ -155,7 +155,8 @@
 #     (TapLatencyShardPlan), since the queue takes an isolated Mac back from a
 #     job that uses under half its cores for 15 minutes. Their results are
 #     one run's result (TapLatencyShardResults, run_lane). Each dispatch logs
-#     to logs/<sha>.shard<N>.dispatch<K>.lane.log and state/lane_shards.jsonl.
+#     to logs/<sha>.<start of the check>.shard<N>.dispatch<K>.lane.log and
+#     state/lane_shards.jsonl, so a second check of a commit keeps the first's.
 #   * Superseded heads: while a pull request's build or lane runs, its head
 #     is read every HEAD_POLL_SECONDS; once it moved, cluster-pool's runner
 #     gets TERM (it stops the job and drops its lease), the lane's groups
@@ -1008,9 +1009,8 @@ class TapLatencyShardResults
   end
 
   # True when every planned row has a verdict: each shard is complete, and no
-  # probe stopped before its rows were judged. Main's comparison point, the
-  # verdict cache and the pardon history go by this alone, never by the words
-  # of a verdict.
+  # probe stopped before its rows were judged. The verdict cache, the pardon
+  # history and the 2-of-3 table of the comment go by this.
   def every_row_has_a_verdict?
     @plan.list_of_shards.all? { |shard| complete?(shard) } && !probe_unfinished?
   end
@@ -1107,8 +1107,6 @@ class CheckTapLatencyForOpenBranches
                                     shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
                                     swift/AssetPipelineSwiftKit/Package.resolved].freeze
   GITHUB_FILES_LIST_LIMIT = 3000
-  # GitHub lists at most this many files of a comparison of two commits.
-  GITHUB_COMPARE_FILES_LIMIT = 300
   # Superseded heads (the lane owner, 2026-12-06): while a pull request's
   # build or lane runs, the poster reads its head this often, and stops the
   # lane once the pull request has a newer one.
@@ -1585,7 +1583,7 @@ class CheckTapLatencyForOpenBranches
       unless @quiet_started
         @quiet_started = true
         @measure_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, TapLatencyShardPlan::LIMIT_SECONDS + 600)
+        @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
       end
       count = @quiet.pause(@run_id, list_of_rows)
       @quiet_paused_count += count
@@ -1857,7 +1855,7 @@ class CheckTapLatencyForOpenBranches
 
   def lane_pool_path
     path = File.expand_path("~/.local/bin/cluster-pool")
-    path if File.file?(path) && File.executable?(path)
+    path if File.executable?(path)
   end
 
   def required_pool_path
@@ -1888,14 +1886,10 @@ class CheckTapLatencyForOpenBranches
 
   # Local capacity, just like `run`, is scoped to this Mac. A ticket is
   # waiting until admitted, even if there are no live leases. Do not take
-  # the Mac again on a failed or incomplete reading, or with no cluster-pool
-  # to ask.
+  # the Mac again on a failed or incomplete reading.
   def pool_jobs_waiting?
     pool = lane_pool_path
-    unless pool
-      log("no cluster-pool on #{@host_label}; yielding")
-      return true
-    end
+    return false unless pool
     output, status = Open3.capture2(pool, "capacity", "--json", err: File::NULL)
     capacity = JSON.parse(output) if status.success?
     if capacity.is_a?(Hash) && capacity["list_of_waiting_tickets"].is_a?(Array)
@@ -2076,29 +2070,6 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  # Whether a commit needs the lane. Main's changes count since the last of
-  # its commits whose every row has a verdict on this host's record: past any
-  # other commit they are still to be measured. A host with an older record,
-  # or none, only finds more to measure. Which host the commit belongs to is
-  # decided apart from this (resolve_baseline), from list_of_changed_paths,
-  # which reads GitHub alone and so is the same on every host.
-  def needs_the_lane?(candidate, list_of_paths)
-    unless candidate[:pull_number] || candidate[:release_branch]
-      base = last_measured_main_sha
-      return true unless base
-      list_of_paths = github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", []).flat_map { |file| paths_of(file) }
-    end
-    # As many files as GitHub lists of a comparison may be more.
-    return true if !candidate[:pull_number] && list_of_paths && list_of_paths.size >= GITHUB_COMPARE_FILES_LIMIT
-    touches_native_ui?(list_of_paths)
-  end
-
-  def last_measured_main_sha
-    measured = read_records("lane_verdicts.jsonl", Time.at(0)).select { |record| record["row_set"] == "every" && record["every_row_has_a_verdict"] == true }
-    commits = github_get("repos/#{@repo}/commits?sha=main&per_page=100")
-    commits.drop(1).map { |commit| commit["sha"] }.find { |sha| measured.any? { |record| record["sha"] == sha } }
-  end
-
   # README.md and the *_test.rb files of the latency folder change no row
   # (the hosted workflow runs those tests), so a diff of only those needs no lane.
   def touches_native_ui?(list_of_paths)
@@ -2205,6 +2176,7 @@ class CheckTapLatencyForOpenBranches
   def check_and_report(candidate)
     sha = candidate[:sha]
     claimed = false
+    @check_id = Time.now.utc.strftime("%Y%m%dT%H%M%SZ")
     @every_row_needed = candidate[:pull_number].nil?
     @candidate = candidate
     return if already_reported?(sha)
@@ -2217,7 +2189,7 @@ class CheckTapLatencyForOpenBranches
       return unless release_head(candidate) == sha
     end
     list_of_paths = list_of_changed_paths(candidate)
-    unless needs_the_lane?(candidate, list_of_paths)
+    unless touches_native_ui?(list_of_paths)
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
       return
     end
@@ -2371,7 +2343,6 @@ class CheckTapLatencyForOpenBranches
     # Refresh pending before the wait and again before the pooled run.
     deadline = nil
     loop do
-      required_pool_path
       unless still_the_head?(candidate)
         log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
         @head_moved = true
@@ -2626,7 +2597,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def cache_verdict(sha, state, verdict)
-    return unless @probe_sha256
+    return unless @probe_sha256 && %w[success failure].include?(state)
     cache = read_verdict_cache.reject { |_key, entry| Time.now - Time.parse(entry["recorded_at"].to_s) > RETENTION_SECONDS rescue true }
     cache[verdict_cache_key(sha)] = { "state" => state, "verdict" => verdict, "recorded_at" => Time.now.utc.iso8601 }
     File.write("#{verdict_cache_path}.tmp", JSON.pretty_generate(cache))
@@ -2666,7 +2637,6 @@ class CheckTapLatencyForOpenBranches
   def record_lane_verdict(sha, candidate, state, list_of_runs)
     append_record("lane_verdicts.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number],
                                          "row_set" => row_set_name, "state" => @head_moved ? "superseded" : state, "runs" => list_of_runs.size,
-                                         "every_row_has_a_verdict" => every_row_has_a_verdict?(list_of_runs),
                                          "host" => @host_label)
   end
 
@@ -3116,7 +3086,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def record_shard(sha, shard, dispatch, reason, result)
-    append_record("lane_shards.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "run" => @run_number, "shard" => shard.number, "of" => @shard_count,
+    append_record("lane_shards.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "check" => @check_id, "run" => @run_number, "shard" => shard.number, "of" => @shard_count,
                                        "dispatch" => dispatch, "expected_seconds" => shard.expected_seconds.round(1), "held_seconds" => result[:held_seconds].to_f.round(1),
                                        "isolation" => result[:held_the_mac] == true ? "held" : result[:lost_the_mac] || "unknown", "not_run" => reason, "host" => @host_label)
     log("#{sha}: shard #{shard.number} of #{@shard_count}, dispatch #{dispatch}: #{reason ? "not run (#{reason})" : "complete"}, " \
@@ -3129,9 +3099,11 @@ class CheckTapLatencyForOpenBranches
     run_number.to_i > 1 ? "#{sha}.run#{run_number}.lane.log" : "#{sha}.lane.log"
   end
 
-  # One dispatch of one shard, beside the run's merged log.
+  # One dispatch of one shard, beside the run's merged log. A commit may be
+  # checked again (superseded, then the head once more), so the name has the
+  # time this check started, as its line in lane_shards.jsonl does.
   def shard_log_name(sha, run_number, shard_number, dispatch)
-    lane_log_name(sha, run_number).sub(/\.lane\.log\z/, ".shard#{shard_number}.dispatch#{dispatch}.lane.log")
+    lane_log_name("#{sha}.#{@check_id}", run_number).sub(/\.lane\.log\z/, ".shard#{shard_number}.dispatch#{dispatch}.lane.log")
   end
 
   # Records, for every row the lane ran, whether this run pardoned it, keeping
