@@ -46,3 +46,12 @@ targets:
       TEST_TARGET_NAME: CascadeDemo
     dependencies:
       - target: CascadeDemo
+
+schemes:
+  CascadeDemo:
+    build:
+      targets:
+        CascadeDemo: all
+    test:
+      targets:
+        - CascadeDemoUITests

@@ -39,6 +39,12 @@ module InitiativeDemo
     "demo-tier-three",
   ]
 
+  # The width a phone leaves for content: its safe area less *margins* (both
+  # sides together), up to *design_width*.
+  def self.phone_width(design_width : Float64, margins : Float64) : Float64
+    (UI::DesignTokens::DeviceMetrics.current.content_width_pt - margins).clamp(0.0, design_width)
+  end
+
   # Build the requested screen as a UI::View.  Used by the per-platform
   # entry points (web/static_site_generator.cr, macos/host.cr, the iOS
   # bridge) to render any screen by slug.
