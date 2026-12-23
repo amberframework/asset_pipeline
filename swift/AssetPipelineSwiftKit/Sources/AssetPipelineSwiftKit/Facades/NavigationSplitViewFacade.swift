@@ -19,38 +19,14 @@ public class NavigationSplitViewFacade: NSObject {
         // are passed as freshly-allocated platform views holding nothing
         // (an empty NSView/UIView). Treat any entry as renderable.
         //
-        // Phase 5 v2: the sidebar pane gets a SwiftUI Material background
-        // resolved from `materialSemantic` (default :sidebar →
-        // .regularMaterial). The content + detail panes are left at
-        // SwiftUI defaults per architecture doc lines 100-102 (sidebar pane
-        // only). On iOS 26+ / macOS 26+ Liquid Glass path, the system
-        // resolves material strength automatically.
+        // Before iOS 26 and macOS 26 the sidebar pane gets the material that
+        // `materialSemantic` names (default "sidebar"). From 26 on the system
+        // draws it. The content and detail panes keep SwiftUI's defaults.
         let materialKey: String = overrides.materialSemantic ?? "sidebar"
         let sidebarBase: AnyView = childViews.indices.contains(0)
             ? AnyView(APSKHostedChild(view: childViews[0]))
             : AnyView(EmptyView())
-        // Phase 5 v2 Rem1 — sidebar-pane-only material gate (architecture
-        // doc line 90: "only the sidebar pane gets material … the content +
-        // detail panes remain system-default"). On iOS 26+ / macOS 26+ the
-        // sidebar pane swaps `.background(<Material>)` for `.glassEffect()`
-        // per architecture doc lines 117 + 119-120 — Liquid Glass is
-        // advisory-only / system-resolved regardless of semantic. Scoping is
-        // PRESERVED: only `sidebarBase` is wrapped; `mid` + `detail` are
-        // unchanged.
-        let sidebar: AnyView = {
-            if MaterialSemanticResolver.shouldSkipModifier(materialKey) {
-                return sidebarBase
-            }
-            if #available(iOS 26.0, macOS 26.0, *) {
-                return AnyView(sidebarBase.glassEffect())
-            }
-            if #available(iOS 15.0, macOS 12.0, *) {
-                if let mat = MaterialSemanticResolver.material(for: materialKey) {
-                    return AnyView(sidebarBase.background(mat))
-                }
-            }
-            return sidebarBase
-        }()
+        let sidebar = MaterialSemanticResolver.sidebarBackground(sidebarBase, key: materialKey)
         let mid: AnyView = childViews.indices.contains(1)
             ? AnyView(APSKHostedChild(view: childViews[1]))
             : AnyView(EmptyView())
