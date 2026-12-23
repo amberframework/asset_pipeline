@@ -213,11 +213,11 @@ describe PetTracker::Screens do
       else
         fail("Expected a tappable card")
       end
-      store.draft.name.should eq("Rocky")
+      store.draft.pet_name.should eq("Rocky")
       screen.build.should be_a(UI::NavigationStack)
       store.dispatch("back")
       store.page.should eq("list")
-      store.visible.map(&.name).should eq(%w[Mochi Rocky Pip])
+      store.visible.map(&.pet_name).should eq(%w[Mochi Rocky Pip])
     end
 
     it "preserves equal columns, selected segments, vector buttons and custom knobs in HTML" do
@@ -300,7 +300,7 @@ describe PetTracker::Screens do
         card.id.should eq("open:#{store.draft.id}")
         store.pets.size.should eq(count)
         store.dispatch("save")
-        store.visible.last.name.should eq("Ziggy")
+        store.visible.last.pet_name.should eq("Ziggy")
         store.pets.size.should eq(count + 1)
       end
     end

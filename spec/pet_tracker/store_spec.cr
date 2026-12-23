@@ -17,6 +17,18 @@ describe PetTracker::Store do
     expect_raises(ArgumentError, "Invalid archive") { PetTracker::Store.new("07b", restored.archive) }
   end
 
+  it "round-trips a pre-rename file with the original name key" do
+    original = File.read("spec/fixtures/pet_tracker_legacy.json")
+    store = PetTracker::Store.new("07a", original)
+    store.pets.first.pet_name.should eq("Mochi")
+    store.archive.should eq(original)
+    store.pets.first.pet_name = "Scout"
+    store.archive.should eq(original.sub("Mochi", "Scout"))
+    PetTracker::Store.new("07a", store.archive).pets.first.pet_name.should eq("Scout")
+    store.pets.first.pet_name = " "
+    expect_raises(ArgumentError, "Invalid archive") { PetTracker::Store.new("07a", store.archive) }
+  end
+
   describe "#initialize" do
     it "loads a saved pet even when its ID matches a removal fixture" do
       saved = [PetTracker::Pet.new(2_u32, "Scout", "Dog")].to_json
@@ -37,7 +49,7 @@ describe PetTracker::Store do
           store.notice.should be_empty
           store.archive.should eq(saved)
           store.dispatch("open", "9")
-          store.draft.name.should eq("Scout")
+          store.draft.pet_name.should eq("Scout")
         end
         PetTracker::Store.new("07a", saved).page.should eq("signin")
         PetTracker::Store.new("07b", saved).page.should eq("loading")
@@ -74,7 +86,7 @@ describe PetTracker::Store do
       store = PetTracker::Store.new("04")
       store.dispatch("name", "Scout")
       store.valid_submission?("save").should be_true
-      store.pets.first.name.should eq("Mochi")
+      store.pets.first.pet_name.should eq("Mochi")
     end
 
     context "at the boundary" do
@@ -154,7 +166,7 @@ describe PetTracker::Store do
       store.dispatch("signin")
       store.page.should eq("loading")
       store.dispatch("loaded")
-      store.visible.map(&.name).should eq(%w[Mochi Rocky])
+      store.visible.map(&.pet_name).should eq(%w[Mochi Rocky])
     end
 
     it "validates, saves, edits and adopts a record, including after restart" do
@@ -166,7 +178,7 @@ describe PetTracker::Store do
       store.dispatch("name", " Pip ")
       store.dispatch("species", "Rabbit")
       store.dispatch("save")
-      store.pets.first.name.should eq("Pip")
+      store.pets.first.pet_name.should eq("Pip")
       store.dispatch("open", "1")
       store.dispatch("adopt")
       store.pets.first.adopted?.should be_false
@@ -177,9 +189,9 @@ describe PetTracker::Store do
     it "filters by status and case-insensitive text and ignores missing records" do
       store = PetTracker::Store.new("03")
       store.dispatch("filter", "1")
-      store.visible.map(&.name).should eq(%w[Mochi Pip])
+      store.visible.map(&.pet_name).should eq(%w[Mochi Pip])
       store.dispatch("search", "PI")
-      store.visible.map(&.name).should eq(["Pip"])
+      store.visible.map(&.pet_name).should eq(["Pip"])
       store.dispatch("filter", "2")
       store.visible.should be_empty
       store.dispatch("open", "4")
@@ -350,7 +362,7 @@ describe PetTracker::Store do
       store.page.should eq("edit")
       store.dispatch("filter", "2")
       store.page.should eq("list")
-      store.visible.map(&.name).should eq(["Rocky"])
+      store.visible.map(&.pet_name).should eq(["Rocky"])
       store.revision.should eq(0)
     end
   end

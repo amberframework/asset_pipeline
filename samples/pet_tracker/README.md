@@ -16,6 +16,8 @@ Mount the same public tree on each platform and keep the native root between act
 
 ```crystal
 store = PetTracker::Store.new("03")
+pet = store.pets.first
+pet.pet_name # => "Mochi"
 screen = PetTracker::Screens.new(store, compact: false)
 mounted = UI::MountedScreen.new(renderer, screen.build)
 store.dispatch("filter", "2")
@@ -29,7 +31,7 @@ changes = mounted.update(screen.build)
 * `slider.knob_icon = :crystal` selects the bundled vector knob. `slider.tick_labels` adds a legend without changing the value range. `UI::TextArea#character_limit` uses an optional unsigned 16-bit count. The native footer shows the count next to `helper_text` when both are supplied.
 * Place the licensed variable fonts, italic face and vectors in the app's resources. The build copies the font licenses from [the shared font directory](../cross_platform/fonts/). AppKit and UIKit use their own stack views, input controls, focus system, buttons, scroll views and layout constraints. The macOS and iOS renderers mount each public child through the same visitor contract.
 
-The [store](store.cr) validates the name, species, coordinator, age (1–12), group size (1–99) and notes (up to 400 characters). It writes only on a committed change. Search checks the name, species and record ID. Select a status to adopt, open a card to edit, or use Remove and confirm. Cancel leaves the record unchanged.
+The Crystal model uses `pet_name` for the pet’s name. The archive still uses the JSON key `"name"` so earlier files load unchanged. The [store](store.cr) validates the name, species, coordinator, age (1–12), group size (1–99) and notes (up to 400 characters). It writes only on a committed change. Search checks the name, species and record ID. Select a status to adopt, open a card to edit, or use Remove and confirm. Cancel leaves the record unchanged.
 
 ## Build and check
 

@@ -57,10 +57,10 @@ module PetTracker
       info = UI::VStack.new(alignment: :fill).gap(:roomy)
       info << portrait(pet).styled(:detail)
       if @compact
-        info << (UI::HStack.new << UI::Label.new(pet.name).styled(:heading) << identifier(pet) << UI::Spacer.new << status(pet))
+        info << (UI::HStack.new << UI::Label.new(pet.pet_name).styled(:heading) << identifier(pet) << UI::Spacer.new << status(pet))
       else
         info << (UI::HStack.new << species_label(pet) << UI::Spacer.new << status(pet))
-        info << UI::Label.new(pet.name).styled(:display) << identifier(pet) << UI::Divider.new
+        info << UI::Label.new(pet.pet_name).styled(:display) << identifier(pet) << UI::Divider.new
         remove = UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }.identified("remove", "Remove pet")
         info << (UI::HStack.new << remove << UI::Spacer.new)
       end
@@ -69,7 +69,7 @@ module PetTracker
         fields << UI::Card.new(info, folded: true)
       else
         fields << UI::Label.new("EDIT RECORD").styled(:eyebrow)
-        fields << UI::Label.new("Edit #{pet.name}").styled(:heading)
+        fields << UI::Label.new("Edit #{pet.pet_name}").styled(:heading)
       end
       fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
       if @store.full?
@@ -101,10 +101,10 @@ module PetTracker
 
     private def confirmation(root : UI::View) : UI::ZStack
       pet = @store.draft
-      dialog = UI::ConfirmationDialog.new("Remove #{pet.name}?", "This removes #{pet.name} from your foster list. You cannot undo this action.")
+      dialog = UI::ConfirmationDialog.new("Remove #{pet.pet_name}?", "This removes #{pet.pet_name} from your foster list. You cannot undo this action.")
       dialog.accessibility_hint = pet.tag
       dialog.is_presented = true
-      dialog.confirm_label = @compact ? "Remove" : "Remove #{pet.name}"
+      dialog.confirm_label = @compact ? "Remove" : "Remove #{pet.pet_name}"
       dialog.confirm_style = :destructive
       dialog.on_confirm = -> { send("confirm") }
       dialog.on_cancel = -> { send("cancel") }

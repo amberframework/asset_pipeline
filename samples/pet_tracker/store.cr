@@ -8,11 +8,14 @@ module PetTracker
   class Pet
     include JSON::Serializable
     getter id : UInt32
-    property name : String, species : String, notes : String, coordinator : String
+    # Preserves archives written by earlier tutorial chapters.
+    @[JSON::Field(key: "name")]
+    property pet_name : String
+    property species : String, notes : String, coordinator : String
     property? adopted : Bool
     property age : UInt8, group : UInt8
 
-    def initialize(@id : UInt32, @name : String, @species : String, @adopted : Bool = false, @age : UInt8 = 1_u8, @group : UInt8 = 1_u8, @notes : String = "", @coordinator : String = "Nora")
+    def initialize(@id : UInt32, @pet_name : String, @species : String, @adopted : Bool = false, @age : UInt8 = 1_u8, @group : UInt8 = 1_u8, @notes : String = "", @coordinator : String = "Nora")
     end
 
     def tag : String
@@ -29,7 +32,7 @@ module PetTracker
     end
 
     def valid? : Bool
-      id > 0 && !name.blank? && SPECIES.includes?(species) && PEOPLE.includes?(coordinator) &&
+      id > 0 && !pet_name.blank? && SPECIES.includes?(species) && PEOPLE.includes?(coordinator) &&
         (1..12).includes?(age) && (1..99).includes?(group) && Pet.valid_notes?(notes)
     end
   end
@@ -91,7 +94,7 @@ module PetTracker
       query = search.strip.downcase
       pets.select do |pet|
         (filter == 0 || pet.adopted? == (filter == 2)) &&
-          (pet.name + " " + pet.species + " " + pet.tag).downcase.includes?(query)
+          (pet.pet_name + " " + pet.species + " " + pet.tag).downcase.includes?(query)
       end
     end
 
@@ -117,7 +120,7 @@ module PetTracker
     end
 
     private def save : Nil
-      @draft.name = draft.name.strip
+      @draft.pet_name = draft.pet_name.strip
       unless draft.valid?
         @error = "Name is required."
         return
@@ -150,7 +153,7 @@ module PetTracker
           @page = "edit"
         elsif action == "confirm"
           @pets.reject! { |record| record.id == draft.id }
-          @notice = "#{draft.name} was removed."
+          @notice = "#{draft.pet_name} was removed."
           @revision += 1
           @page = "list"
         end
@@ -218,7 +221,7 @@ module PetTracker
         @page = "list"
         @error = ""
       when "name"
-        @draft.name = value
+        @draft.pet_name = value
         @error = "" unless value.blank?
       when "filter" then leave_with_filter(value)
       when "remove" then @page = "confirm" if page == "edit"

@@ -67,7 +67,7 @@ module PetTracker
         return UI::Sheet.new(screen).tap(&.is_presented=(true))
       elsif @store.page == "edit"
         detail = @store.full? ? filters(screen) : screen
-        return UI::NavigationStack.new(detail, @store.draft.name).tap(&.shows_navigation_bar=(false))
+        return UI::NavigationStack.new(detail, @store.draft.pet_name).tap(&.shows_navigation_bar=(false))
       end
       content = filters(screen)
       navigation = UI::NavigationStack.new(UI::VStack.new(alignment: :fill).gap(:none) << list_bar << content)
@@ -92,7 +92,7 @@ module PetTracker
       label = editing ? "Remove" : "Save"
       navigation_bar = UI::HStack.new.styled(:navigation).identified("NavigationBar")
       navigation_bar << UI::Button.new(back_title, style: :borderless) { send("cancel") }.identified("back", back_title)
-      navigation_bar << UI::Spacer.new << UI::Label.new(editing ? @store.draft.name : "Add a pet").styled(:title).identified("routeTitle") << UI::Spacer.new
+      navigation_bar << UI::Spacer.new << UI::Label.new(editing ? @store.draft.pet_name : "Add a pet").styled(:title).identified("routeTitle") << UI::Spacer.new
       navigation_bar << UI::Button.new(label, style: :borderless) { send(action) }.identified("bar:#{action}", label)
     end
 
@@ -218,11 +218,11 @@ module PetTracker
     end
 
     private def portrait(pet : Pet)
-      UI::Image.new("#{pet.species.downcase}.svg").styled(:portrait).identified("portrait:#{pet.id}", pet.name)
+      UI::Image.new("#{pet.species.downcase}.svg").styled(:portrait).identified("portrait:#{pet.id}", pet.pet_name)
     end
 
     private def avatar(pet : Pet)
-      UI::Avatar.new("#{pet.species.downcase}.svg").styled(:thumbnail).identified("avatar:#{pet.id}", pet.name)
+      UI::Avatar.new("#{pet.species.downcase}.svg").styled(:thumbnail).identified("avatar:#{pet.id}", pet.pet_name)
     end
 
     private def species_label(pet : Pet)
@@ -257,7 +257,7 @@ module PetTracker
 
     private def name_field(pet : Pet)
       placeholder = @compact ? "Enter pet name" : "Enter pet name (for example, Mochi)"
-      input = UI::TextField.new(placeholder, text: pet.name) { |name| send("name", name) }
+      input = UI::TextField.new(placeholder, text: pet.pet_name) { |name| send("name", name) }
       input.styled(:selected)
       input.error_message = @store.error unless @store.error.empty?
       hint = "Required" if !@compact && !@store.error.empty?
@@ -299,7 +299,7 @@ module PetTracker
     end
 
     private def adoption_hint(pet : Pet) : String
-      return "Turn on when #{pet.name} goes home" if @store.page == "edit"
+      return "Turn on when #{pet.pet_name} goes home" if @store.page == "edit"
       return "Off while looking for a home" if @compact
       @store.full? ? "Looking for a home while off" : "Leave off while this pet is still looking for a home."
     end
