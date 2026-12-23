@@ -57,7 +57,6 @@ public class PopoverFacade: NSObject {
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(PopoverHost(storage: storage, content: content))
     }
-
 }
 
 private struct PopoverHost<Content: View>: View {

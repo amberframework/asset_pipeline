@@ -82,14 +82,14 @@ public enum MaterialSemanticResolver {
     /// The background of a split view's sidebar pane.
     static func sidebarBackground(_ sidebar: AnyView, key: String) -> AnyView {
         if #available(iOS 26.0, macOS 26.0, *) { return sidebar }
-        guard let material = material(for: key) else { return sidebar }
+        guard let material = Self.material(for: key) else { return sidebar }
         return AnyView(sidebar.background(material))
     }
 
     /// The background of a presented sheet or popover.
     static func presentationBackground(_ body: AnyView, key: String) -> AnyView {
         if #available(iOS 26.0, macOS 26.0, *) { return body }
-        if #available(iOS 16.4, macOS 13.3, *), let material = material(for: key) {
+        if #available(iOS 16.4, macOS 13.3, *), let material = Self.material(for: key) {
             return AnyView(body.presentationBackground(material))
         }
         return body

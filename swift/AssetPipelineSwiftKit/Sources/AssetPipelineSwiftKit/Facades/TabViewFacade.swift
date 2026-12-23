@@ -53,7 +53,6 @@ public class TabViewFacade: NSObject {
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(TabHost(storage: storage, content: content))
     }
-
 }
 
 private struct TabHost<Content: View>: View {

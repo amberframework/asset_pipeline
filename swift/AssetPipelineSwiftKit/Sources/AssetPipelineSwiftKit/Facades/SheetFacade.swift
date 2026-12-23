@@ -94,7 +94,6 @@ public class SheetFacade: NSObject {
         }
         return v
     }
-
 }
 
 // SheetHost owns the @ObservedObject reference to the published
