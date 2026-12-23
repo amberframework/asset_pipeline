@@ -17,6 +17,7 @@ module UI
     # Phase 5 v2 — Apple semantic material override. nil = HIG-canonical
     # default :popover (NSVisualEffectMaterialPopover on macOS,
     # .regularMaterial via .presentationBackground on iOS 16.4+).
+    # Applies before iOS 26 and macOS 26; from 26 on the system draws it.
     property material_semantic : Symbol? = nil
 
     # The label of a button that opens and closes the popover, anchored to
