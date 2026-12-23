@@ -96,17 +96,17 @@ module InitiativeDemo
     end
 
     private def path_control_row : UI::View
-      # The whole path beside its label is wider than a phone, so on iOS it
-      # sits below the label.
-      h : UI::VStack | UI::HStack = UI::HStack.new(spacing: 12.0)
-      {% if flag?(:ios) %}
-        h = UI::VStack.new(spacing: 8.0)
-        h.alignment = UI::Alignment::Leading
-      {% end %}
       label = UI::Label.new("PathControl")
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
+      # The whole path beside its label is wider than a phone, so on iOS it
+      # sits below the label.
+      h = {% if flag?(:ios) %} UI::VStack.new(spacing: 8.0) {% else %} UI::HStack.new(spacing: 12.0) {% end %}
       h << label.as(UI::View)
-      h << UI::Spacer.new.as(UI::View) if h.is_a?(UI::HStack)
+      {% if flag?(:ios) %}
+        h.alignment = UI::Alignment::Leading
+      {% else %}
+        h << UI::Spacer.new.as(UI::View)
+      {% end %}
 
       pc_components = ["Home", "Documents", "Projects", "Demo"].map do |name|
         UI::PathControlWithWebFallback::Component.new(name: name)
