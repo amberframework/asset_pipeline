@@ -61,8 +61,10 @@ import AppKit
             verify(host.content === first && host.page == "signin", "Rejected shell preserves the previous screen")
             verify((frame.findComponent("problem") as? NSTextField)?.stringValue == message, "Shell refusal is visible")
             host.mount = mount
-            host.render()
+            (frame.findComponent("retry") as? BrandButton)?.fire()
             verify(host.page == "loading" && frame.findComponent("problem") == nil, "Shell retry displays the pending route")
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            verify(host.page == "list", "A retried sign-in mount completes loading")
             return
         }
         let files = FileManager.default

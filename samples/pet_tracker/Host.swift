@@ -397,7 +397,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         let width = size.width / S.scale
         func mounted(_ shell: Bool) -> APSKPlatformView? {
             guard let pointer = mount(S.compact, width, shell) else {
-                showProblem("Could not display this screen. Try again.") { [weak self] in self?.render() }
+                showProblem("Could not display this screen. Try again.") { [weak self] in self?.commit("", "") }
                 return nil
             }
             return Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
