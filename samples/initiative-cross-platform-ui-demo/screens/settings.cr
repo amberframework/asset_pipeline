@@ -93,13 +93,8 @@ module InitiativeDemo
     end
 
     private def build_row(label_text : String, width : Float64, &control_block : -> UI::View) : UI::View
-      h = UI::HStack.new(spacing: 12.0)
+      h = InitiativeDemo.control_row(width)
       h.alignment = UI::Alignment::Center
-      {% if flag?(:ios) %}
-        # Controls line up at the trailing edge, as in iOS Settings.
-        h.minimum_width = width
-        h.maximum_width = width
-      {% end %}
       label = UI::Label.new(label_text)
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
       h << label.as(UI::View)

@@ -90,6 +90,17 @@ module InitiativeDemo
     row << text
   end
 
+  # A row for a label, a spacer and a control. On a phone it is as wide as the
+  # column, so controls line up at the trailing edge, as in iOS Settings.
+  def self.control_row(width : Float64, layout : ColumnLayout = ColumnLayout.current) : UI::HStack
+    row = UI::HStack.new(spacing: 12.0)
+    if layout.phone?
+      row.minimum_width = width
+      row.maximum_width = width
+    end
+    row
+  end
+
   # Build the requested screen as a UI::View.  Used by the per-platform
   # entry points (web/static_site_generator.cr, macos/host.cr, the iOS
   # bridge) to render any screen by slug.

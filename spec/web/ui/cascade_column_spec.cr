@@ -73,3 +73,13 @@ describe "InitiativeDemo.paragraph" do
     {row.minimum_width, row.maximum_width, text.maximum_width}.should eq({640.0, 640.0, nil})
   end
 end
+
+describe "InitiativeDemo.control_row" do
+  it "is as wide as the column on the phone only" do
+    {InitiativeDemo::ColumnLayout::Phone => 354.0, InitiativeDemo::ColumnLayout::Mac => nil,
+     InitiativeDemo::ColumnLayout::Web => nil}.each do |layout, width|
+      row = InitiativeDemo.control_row(354.0, layout)
+      {row.minimum_width, row.maximum_width}.should eq({width, width})
+    end
+  end
+end

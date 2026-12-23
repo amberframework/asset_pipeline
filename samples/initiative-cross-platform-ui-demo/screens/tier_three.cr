@@ -31,15 +31,15 @@ module InitiativeDemo
       blurb.text_color_role = UI::LabelRole::Secondary
       root << InitiativeDemo.paragraph(blurb, Math.min(600.0, inner))
 
-      root << action_sheet_row(state)
-      root << context_menu_row
+      root << action_sheet_row(state, inner)
+      root << context_menu_row(inner)
       root << path_control_row
 
       root.as(UI::View)
     end
 
-    private def action_sheet_row(state : InitiativeDemo::State) : UI::View
-      h = UI::HStack.new(spacing: 12.0)
+    private def action_sheet_row(state : InitiativeDemo::State, width : Float64) : UI::View
+      h = InitiativeDemo.control_row(width)
       label = UI::Label.new("ActionSheet")
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
       h << label.as(UI::View)
@@ -68,8 +68,8 @@ module InitiativeDemo
       row.as(UI::View)
     end
 
-    private def context_menu_row : UI::View
-      h = UI::HStack.new(spacing: 12.0)
+    private def context_menu_row(width : Float64) : UI::View
+      h = InitiativeDemo.control_row(width)
       label = UI::Label.new("ContextMenu")
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
       h << label.as(UI::View)
