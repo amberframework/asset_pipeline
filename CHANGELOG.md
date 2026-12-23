@@ -26,6 +26,7 @@
   A branch without this change gets an error status; merge main into it.
 - #225 starts the prompt of a rounded text or password field inside its
   border on Mac and iPhone, in line with the text a person types.
+- #226 makes iPhone cards with a stack inside grow to fit it.
 
 ## 0.44.2 (2026-12-20)
 
