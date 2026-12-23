@@ -38,7 +38,8 @@ describe "InitiativeDemo.fit_column" do
   end
 
   # One point below, at, and above the design width, and the phones we ship to.
-  {0.0 => {0.0, 0.0}, 47.0 => {47.0, 0.0}, 49.0 => {49.0, 1.0}, 320.0 => {320.0, 272.0}, 402.0 => {402.0, 354.0},
+  {0.0 => {0.0, 0.0}, 47.0 => {47.0, 0.0}, 48.0 => {48.0, 0.0}, 49.0 => {49.0, 1.0},
+   320.0 => {320.0, 272.0}, 402.0 => {402.0, 354.0},
    599.0 => {599.0, 551.0}, 600.0 => {600.0, 552.0}, 601.0 => {600.0, 552.0}}.each do |screen, (width, inner)|
     it "gives a #{screen} pt phone a #{width} pt column" do
       with_phone_width(screen) do

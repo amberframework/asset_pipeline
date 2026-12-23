@@ -37,6 +37,10 @@ require "./support/objc_rect_message"
       frames.each { |frame| frame.height.should be < 24.0 }
     end
 
+    it "draws nothing for an empty path" do
+      PathControlCaptureSpec.render_for_screenshot([] of String).children.should be_empty
+    end
+
     it "lays one segment out on one line" do
       native = PathControlCaptureSpec.render_for_screenshot(["Home"])
       native.children.size.should eq(1)
