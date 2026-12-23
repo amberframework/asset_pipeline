@@ -65,7 +65,11 @@ if ARGV.include?("--paired")
   abort "Missing paired film: #{movie}" unless File.size?(movie)
   duration = IO.popen(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                        "stream=duration", "-of", "csv=p=0", movie], &:read)
-  abort "Incomplete paired video: #{movie}" unless $?.success? && duration.to_f >= 29
+  seconds = Float(duration, exception: false)
+  abort "Could not probe paired video: #{movie}" unless $?.success? && seconds
+  # Both ends count. The 30-second story needs 29 seconds of footage,
+  # and issue #232 caps the delivered film at 35 seconds.
+  abort "Expected paired video of 29 to 35 seconds: #{movie}" unless (29..35).cover?(seconds)
   puts "Paired video #{duration.strip} seconds"
 end
 puts "Machine #{File.read("machine.txt").strip}"

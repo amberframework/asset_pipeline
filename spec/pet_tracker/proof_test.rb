@@ -63,7 +63,30 @@ class PetTrackerProofTest < Minitest::Test
     end
   end
 
-  def test_real_measurement_rejects_one_nanosecond_over_and_missing_cues
+  def test_paired_film_duration_includes_both_limits_and_requires_a_successful_probe
+    with_clocks do |dir|
+      probe = File.join(dir, "ffprobe")
+      File.write(probe, <<~'RUBY')
+        #!/usr/bin/env ruby
+        duration = File.read(ARGV.last)
+        puts duration
+        exit 1 if duration == "unreadable"
+      RUBY
+      File.chmod(0755, probe)
+      env = {"PATH" => "#{dir}:#{ENV.fetch('PATH')}"}
+      invalid = "Expected paired video of 29 to 35 seconds: pet-tracker.mp4"
+      expected = ["Paired video 29.000000 seconds", "Paired video 35.000000 seconds",
+                  invalid, invalid, "Could not probe paired video: pet-tracker.mp4"]
+      results = %w[29.000000 35.000000 28.999999 35.000001 unreadable].map do |duration|
+        File.write(File.join(dir, "pet-tracker.mp4"), duration)
+        out, err, status = Open3.capture3(env, RbConfig.ruby, "samples/pet_tracker/measure.rb", dir, "--paired")
+        status.success? ? out.lines.first.chomp : err.strip
+      end
+      assert_equal expected, results
+    end
+  end
+
+  def with_clocks
     Dir.mktmpdir do |dir|
       File.write("#{dir}/machine.txt", "fixture")
       %w[mac iphone].each do |platform|
@@ -77,6 +100,12 @@ class PetTrackerProofTest < Minitest::Test
           ["", "profile-"].each { |prefix| File.write("#{dir}/#{prefix}#{platform}-#{kind}.csv", data.join("\n")) }
         end
       end
+      yield dir
+    end
+  end
+
+  def test_real_measurement_rejects_one_nanosecond_over_and_missing_cues
+    with_clocks do |dir|
       path = "#{dir}/iphone-actions.csv"
       original = File.read(path)
       {"0.1" => [], "0.100000001" => ["FAIL ready cue skew over 100 ms"], nil => ["FAIL Missing ready cue"]}.each do |delay, expected|
