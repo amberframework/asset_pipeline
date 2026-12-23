@@ -2,9 +2,10 @@
 #
 # C ABI:
 #   void cascade_init(void)          — must be called once before any
-#                                       render call. Seeds Crystal class-var
-#                                       state that the iOS embedding skips
-#                                       (per Phase 3 R9 BX/class-init gap).
+#                                       render call. Swift owns `main`, so
+#                                       this runs the app's startup code,
+#                                       which computes its constants.
+#                                       Later calls return at once.
 #   void* cascade_render(const char*) — builds a UI::View from the slug,
 #                                       renders it via the UIKit renderer,
 #                                       returns the raw UIView* with +1
