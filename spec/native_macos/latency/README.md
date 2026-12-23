@@ -18,6 +18,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per refresh interval against the row each one is built on, and the stretches of work longer than one refresh interval. |
 | `frame_gate.rb` | The dropped-frame rule shared by `effect_frame_cost.rb` and `tap_latency_analysis.rb`: the measured refresh interval and the stretches of main-thread work; see "The dropped-frame rule" below. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
+| `outside_load.rb` | How many cores other work kept busy while a row of a shard ran, from iostat (CI, below). |
+| `row_seconds.json` | How long one pass of each row takes, from the lane logs named in it. Only the split of a run into shards reads it (CI, below); no gate does. Add a new row here with the seconds its lane log prints; until then it is planned at 125 s. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
 | `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, or, on `settle:` rows, one interval after the previous cycle's start, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
@@ -657,11 +659,11 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run --whole-mac` on the mini. No other pool job can run
-  alongside it. Only main, `release/*`, ready PRs labeled `release` and
-  the ready release blockers listed in `RELEASE_BLOCKERS` use
-  `--priority merge-gate` for the build and the measurement. All other
-  jobs use normal priority. After each run the poster reads this Mac's
+  `cluster-pool run --whole-mac --isolate timing` on the mini as several
+  short jobs ("Shards", below). No other pool job can run beside one. The build
+  and every shard use `--priority merge-gate`, because a merge waits for
+  this status: on main, on `release/*` and on every PR that is ready for
+  review. The pool then starts them before its normal jobs. After each run the poster reads this Mac's
   `list_of_waiting_tickets` from `cluster-pool capacity --json`. Waiting
   work or an unreadable queue ends the pass between commits. Before a
   retry the poster keeps the claim and tally, releases the Mac and checks
@@ -713,6 +715,55 @@ under `build/latency-macos/runs/<stamp>/`.
   runs 2 and 3 to `logs/<sha>.run2.lane.log` and `.run3.lane.log`.
   Runs of main run once. This replaces pushing a same-tree re-test commit.
   Tests: `/usr/bin/ruby scripts/check_tap_latency_two_of_three_test.rb`.
+- **Shards.** The queue takes an isolated Mac back from a job that stayed
+  under half its reserved cores for 15 minutes, and the probe uses about
+  0.03 of 8. So the poster splits a run into shards of at most 12 minutes,
+  one whole-Mac job each, and gives the Mac back between them.
+  - **The plan** (`TapLatencyShardPlan`) comes from the commit alone: the
+    rows the built probe and `thresholds.yml` give (`run_tap_latency_lane.rb
+    --list-rows`) and `row_seconds.json`. Every row is in exactly one shard.
+    A shard has 720 s: up to 30 s of waiting for a settled Mac, 30 s for the
+    unit tests, the warm-up and the tables, and 660 s for its rows, each
+    counted twice so that every row may take its one re-run.
+  - **One measurement of each reference row.** The rows effect rows are
+    compared with (`press`, `press_120`, `rerender` and others) are in
+    shard 1. Later shards read what shard 1 measured (`--reference-dir`), so
+    the comparison is the one a single job makes.
+  - **Between shards** other jobs use the Mac. A shard first waits until the
+    processors were 85% idle for 3 s in a row (30 s at most), and from shard 2
+    on runs five discarded taps, so its first row follows a probe run as it
+    does within one job.
+  - **Work outside the pool** can still start beside a shard (a test suite
+    in a shell, say). The lane reads iostat every 5 s and prints how many
+    cores other work kept busy during each row, over the busiest 15 s and
+    without the probe (`outside_load.rb`). When every crossed gate was
+    measured with more than 2 cores in use that way, the verdict is
+    `MAC BUSY` (exit code 3) and the shard counts as "not run". The load is
+    that of the measurement the gate stands on: the row's re-run when it
+    measured the gate, otherwise the first run. For each gate with a re-run
+    the lane prints both loads and which run decided, and keeps them in
+    `rerun/decisions.jsonl` of the run's output. One gate
+    crossed on a quiet Mac is a failure as always, and a shard that passed
+    on a busy Mac passed. The poster's log names the five busiest programs
+    at the start, every minute and at the end.
+  - **One verdict** (`TapLatencyShardResults`). A shard counts when
+    cluster-pool's own record says it held the whole Mac to its end and was
+    neither canceled nor timed out, its verdict is not `MAC BUSY`, and it measured the plan's rows on the
+    run's commit, probe hash, gate files (with the baseline) and host.
+    Anything else is "not run": the shard is dispatched again, three times in
+    all, and then the status is an error that names the shard and the reason.
+    The first complete result of a shard stands. The complete results are
+    merged into the output of one job, and only that reaches the pardon
+    history, main's record, the 2-of-3 rule and the comment. A probe that
+    did not finish ends the run at that shard.
+  - **Logs.** `logs/<sha>.lane.log` is the merged run;
+    `logs/<sha>.<start of the check>.shard<N>.dispatch<K>.lane.log` is each
+    job, so a commit checked twice keeps both, and it ends with
+    `poster: isolation: ...`. `state/lane_shards.jsonl` has each dispatch`s
+    expected and measured seconds and its isolation.
+  - A commit whose lane predates `--list-rows` gets an error status that asks
+    for main to be merged into the branch.
+  - Tests: `/usr/bin/ruby scripts/check_tap_latency_shards_test.rb`.
 - **Which rows a commit runs** (the lane owner's rule, 2026-12-06). A
   commit on main always runs every row, so main's record, the pardon
   history and the investigations stay complete. A pull request head runs
@@ -737,7 +788,7 @@ under `build/latency-macos/runs/<stamp>/`.
     views and effects its entry names), any Crystal file those reach
     through relative `require`s, its entry in `effect_rows.cr`, its
     entry in `thresholds.yml`, or its entry in a baseline file;
-  - **no row** for `README.md` and the `*_test.rb` files here (the hosted
+  - **no row** for `README.md`, `row_seconds.json` and the `*_test.rb` files here (the hosted
     workflow runs those tests); a diff of only those needs no lane.
 
   A narrowed status ends with `(core rows + N effect rows)`, and the
@@ -746,15 +797,16 @@ under `build/latency-macos/runs/<stamp>/`.
   every row. Tests: `scripts/check_tap_latency_row_selection_test.rb`.
 - **The build is an ordinary pool job; only the measurement holds the
   Mac.** Run 1 of a commit builds the probe, runs this folder's two
-  unit-test files and lists the effect rows (`PROBE_LIST_EFFECT_ROWS=1`) in
+  unit-test files and lists the effect rows (`PROBE_LIST_EFFECT_ROWS=1`) and
+  every row (`--list-rows`) in
   the lane's sandbox as `cluster-pool run` with 4 cores and no
   `--whole-mac`. The probe is kept in
   `~/build/tap-latency-ci/probes.noindex/<commit>-<toolchain>/` with its
   sha256 (toolchain: the compiler, Swift, clang and macOS build), out of
-  every lane's reach, for 14 days. The measured section then runs
+  every lane's reach, for 14 days. Each shard then runs
   `make -o build/latency-macos/tap_latency_probe test-latency-macos` as the
-  whole-Mac job, so make builds nothing there. Runs 2 and 3 copy the kept
-  probe back (after checking its hash) into a fresh tree at the same path,
+  whole-Mac job, so make builds nothing there. Every later shard and run
+  copies the kept probe back (after checking its hash) into a fresh tree at the same path,
   since the probe names its fixtures by the path it was built at.
 - **A newer head stops the lane.** While a pull request's build or lane
   runs, the poster reads the pull request's head every 30 seconds. Once it
