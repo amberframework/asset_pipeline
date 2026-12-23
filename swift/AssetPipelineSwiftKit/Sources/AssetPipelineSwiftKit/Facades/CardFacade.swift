@@ -146,6 +146,7 @@ final class APSKStackMeasure: UIView {
     }
 
     override func layoutSubviews() {
+        if measured.width > 0, bounds.width != measured.width { offer(bounds.width, to: stack) }
         let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
         fill.isActive = bounds.height > content.height + 0.5
         super.layoutSubviews()
@@ -155,18 +156,32 @@ final class APSKStackMeasure: UIView {
         }
     }
 
+    /// Text in a stack keeps the line breaks of its last width, so a stack
+    /// that gets wider would stay as tall as before. This offers each hosted
+    /// view inside *view* the new *width* to wrap at.
+    private func offer(_ width: CGFloat, to view: UIView) {
+        for child in view.subviews {
+            if Self.isHost(child) {
+                child.bounds.size.width = width
+                child.invalidateIntrinsicContentSize()
+            } else {
+                offer(width, to: child)
+            }
+        }
+    }
+
     /// SwiftUI keeps a card's size while the card still fits its content, so
     /// the view that hosts the card is told as well.
     private func measureCardAgain() {
         invalidateIntrinsicContentSize()
         var view = superview
-        while let host = view {
-            if host.next is UIViewController {
-                host.invalidateIntrinsicContentSize()
-                return
-            }
-            view = host.superview
-        }
+        while let host = view, !Self.isHost(host) { view = host.superview }
+        view?.invalidateIntrinsicContentSize()
+    }
+
+    /// Whether *view* shows SwiftUI content that `HostingHelpers.host` made.
+    private static func isHost(_ view: UIView) -> Bool {
+        view.subviews.contains { $0 is APSKHostingWindowSentinel }
     }
 }
 #else
