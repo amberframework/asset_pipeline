@@ -32,8 +32,9 @@ The times varied with the shared network. The sizes are steady.
 
 ### Upgrading
 
-Run `minecart update asset_pipeline`, or pin the release commit. Nothing in your
-app changes. Minecart installs the `apple-hig` skill on the next install, unless
+Set asset_pipeline to `version: 0.44.3` (or the release commit) in your
+`shard.yml`, then run `minecart update asset_pipeline`. Your app's code stays
+the same. Minecart installs the `apple-hig` skill on the next install, unless
 you pass `--skip-ai-docs`.
 
 ## 0.44.2 (2026-12-20)
