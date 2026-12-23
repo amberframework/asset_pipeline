@@ -152,18 +152,25 @@ final class CascadeCardTests: XCTestCase {
         XCTAssertEqual(whole.frame.height, one, accuracy: 1)
     }
 
+    /// Narrower and wide again, as an iPhone turns or an iPad window moves.
     func testNewWidth() {
-        let content = stack(.vertical, [label(long)])
-        let whole = card(content)
-        let wide = show(whole, width: 350)
-        let first = whole.frame.height
-        wide.constant = 150
-        settle()
-        let narrow = whole.frame.height
-        wide.constant = 350
-        settle()
-        XCTAssertGreaterThan(narrow, first + 30)
-        XCTAssertEqual(whole.frame.height, first, accuracy: 1)
+        for (name, build) in [
+            ("vertical", { self.stack(.vertical, [self.label("Nature"), self.label(self.long)]) }),
+            ("horizontal", { self.stack(.horizontal, [self.label(self.long)]) }),
+            ("nested", { self.stack(.vertical, [self.stack(.vertical, [self.label(self.long)]), self.label("Trails")]) }),
+        ] as [(String, () -> UIView)] {
+            let whole = card(build())
+            let wide = show(whole, width: 350)
+            let first = whole.frame.height
+            wide.constant = 150
+            settle()
+            let narrow = whole.frame.height
+            wide.constant = 350
+            settle()
+            XCTAssertGreaterThan(narrow, first + 30, name)
+            XCTAssertEqual(whole.frame.height, first, accuracy: 1, name)
+            whole.removeFromSuperview()
+        }
     }
 
     func testLargestAccessibilityText() {
