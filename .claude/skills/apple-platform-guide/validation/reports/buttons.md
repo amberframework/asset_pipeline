@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Buttons — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-buttons-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/buttons), picture `components-buttons-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/buttons-macos-light.png)
+macOS light capture: `../screenshots/buttons-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/buttons-macos-dark.png)
+macOS dark capture: `../screenshots/buttons-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/buttons-ios-light.png)
+iOS light capture: `../screenshots/buttons-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/buttons-ios-dark.png)
+iOS dark capture: `../screenshots/buttons-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

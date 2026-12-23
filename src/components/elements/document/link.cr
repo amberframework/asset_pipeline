@@ -55,28 +55,40 @@ module Components
         new(rel: "preload", href: href, as: as_type)
       end
 
+      # HTML §§4.2.4 and 4.6.8.20 define a separate set for rel=preload.
+      private PRELOAD_DESTINATIONS = %w[fetch font image script style track]
+
+      private def preload?(rel : String) : Bool
+        rel.downcase(:ascii).matches?(/(?:\A|[\t\n\f\r ])preload(?:\z|[\t\n\f\r ])/)
+      end
+
+      private def validate_destination!(value : String) : Nil
+        unless keyword?(value, PRELOAD_DESTINATIONS)
+          raise ArgumentError.new("Invalid 'as' value for preload: #{value}")
+        end
+      end
+
+      # Elements can be assembled in either order. Require as at render time.
+      protected def render_attributes : String
+        if preload?(@attributes["rel"]?.to_s)
+          validate_destination!(@attributes["as"]?.to_s)
+        end
+        super
+      end
+
       # Validate link-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
 
         case name
         when "rel"
-          # Common rel values
-          valid_rels = ["stylesheet", "icon", "manifest", "preconnect", "prefetch",
-                        "preload", "apple-touch-icon", "canonical", "alternate"]
-          # Note: Many other rel values are valid, so we don't strictly enforce
+          if destination = @attributes["as"]?
+            validate_destination!(destination) if preload?(value.to_s)
+          end
         when "as"
-          # Valid values for preload
-          valid_as = ["audio", "document", "embed", "fetch", "font", "image",
-                      "object", "script", "style", "track", "video", "worker"]
-          if @attributes["rel"]? == "preload" && !valid_as.includes?(value.to_s)
-            raise ArgumentError.new("Invalid 'as' value for preload: #{value}")
-          end
+          validate_destination!(value.to_s) if preload?(@attributes["rel"]?.to_s)
         when "type"
-          # Validate MIME type format
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end

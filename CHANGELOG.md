@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
+  Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
+- #164 makes AppKit chart colors and design tokens follow a live window
+  as it switches between light and dark appearances.
+- #178 makes the CSS parser return `nil` when `scale-N` overflows.
+- #179 treats an oversized stored page field as a cache miss, rejects a
+  Select size of zero, and accepts `method="dialog"` case-insensitively.
+  Numeric `border-N` utilities set widths. As part of #195, element
+  attribute validators and `border-` utilities now reject trailing newlines.
+- #244 cuts the package tree from 691 MB to under 30 MB. Apple's Human
+  Interface Guidelines pictures, screen captures and validation records moved
+  to a private repository. The pictures the README and docs show stay here. The
+  `apple-hig` skill now installs into apps as text, and links each picture to
+  Apple's own page. For people with access, its `fetch_image.sh` downloads a
+  picture with their GitHub login and checks its sha256. The validation backdrops are rebuilt by `generate_backdrops.py`. A web
+  spec fails when the tracked files exceed 30 MB.
+- #163 clarifies how the macOS app host handles Objective-C exceptions.
+  Exit code 4 applies to setup exceptions. Window width and height must be
+  positive and finite on every platform.
+
+## 0.44.2 (2026-12-20)
+
+asset_pipeline now pins Mica 0.10.6 so that an app can resolve Amber 2.0.0-beta.23,
+Grant 0.32.1 and asset_pipeline 0.44.2 together. Beryl stays at 0.2.10.
+
+### Upgrading
+
+Update Grant and asset_pipeline together with `minecart update grant asset_pipeline`.
+If your app pins Mica directly, set it to 0.10.6 first. See
+[Amber #2331](https://github.com/amberframework/amber/issues/2331).
+
 ## 0.44.1 (2026-12-13)
 
 asset_pipeline 0.44.1 moves to Mica 0.10.4. Its own code and API are

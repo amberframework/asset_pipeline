@@ -101,8 +101,9 @@
 # at that commit, then success or failure with the lane's verdict line (error
 # when the check itself broke; success with a note for a commit that predates
 # the lane). On a pull request it also comments the two
-# tables. Logs and run folders stay in WORK for 14 days. It takes pull
-# requests labeled lane-priority first, then the rest, highest number first.
+# tables. Logs and run folders stay in WORK for 14 days. It takes main, standalone
+# release branches and ready release PRs before other ready PRs. Within a
+# tier, lane-priority comes first, then the highest number.
 # After each lane it reads the list again, so a branch pushed while a lane
 # ran is taken at its new head and a label added meanwhile counts for the
 # next pick.
@@ -834,6 +835,8 @@ class CheckTapLatencyForOpenBranches
   # build or lane runs, the poster reads its head this often, and stops the
   # lane once the pull request has a newer one.
   HEAD_POLL_SECONDS = 30
+  # Match the pool's --wait 2h, inside the refreshed pending claim.
+  POOL_YIELD_LIMIT_SECONDS = 2 * 3600
   # How long cluster-pool gets to stop a canceled job and drop its lease
   # before the poster kills what is left.
   CANCEL_GRACE_SECONDS = 30
@@ -877,8 +880,10 @@ class CheckTapLatencyForOpenBranches
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
   CLAIM_SETTLE_SECONDS = 20
-  # A pull request with this label is taken before the others in each pass.
+  # Within each tier this label goes first.
   PRIORITY_LABEL = "lane-priority"
+  # The current release blockers without a release label or branch (#239).
+  RELEASE_BLOCKERS = [216, 224, 225, 226].freeze
   # Kept at the end of a cut description.
   GATE_FILES_NOTE = " (this branch edits its own gate files)"
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
@@ -1510,14 +1515,48 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  # Open same-repository pull requests, then the head of main. Pull requests
-  # labeled PRIORITY_LABEL come first, then the rest; within each group the
-  # highest number comes first.
+  # A release branch may have no PR. A PR on it owns that slot even when
+  # draft, so the standalone branch cannot sneak a draft into the lane.
   def list_of_candidates
-    list_of_pulls = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
-      .select { |pull| (pull.dig("head", "repo", "full_name") || "") == @repo } # fork branches are never run
-    candidates = in_lane_order(list_of_pulls).map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref") } }
-    candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil }
+    pulls = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100").select do |pull|
+      pull.dig("head", "repo", "full_name") == @repo && !pull.dig("head", "ref").to_s.empty?
+    end
+    # Read the refs after all pages of PRs. The tip, not PR number or the
+    # age of a commit status, decides which SHA is eligible on each branch.
+    heads = github_get_all("repos/#{@repo}/git/matching-refs/heads/").to_h do |entry|
+      [entry.fetch("ref").delete_prefix("refs/heads/"), entry.fetch("object").fetch("sha")]
+    end
+    main = { sha: heads.fetch("main"), pull_number: nil, release_gate: true }
+    branches = heads.keys.grep(%r{\Arelease/.+}) - pulls.map { |pull| pull.dig("head", "ref") }
+    releases = branches.sort.map { |ref| { sha: heads.fetch(ref), release_branch: ref, pull_number: nil, release_gate: true } }
+    ready = pulls.select do |pull|
+      ref = pull.dig("head", "ref")
+      ref != "main" && pull["draft"] == false && heads.key?(ref) && pull.dig("head", "sha") == heads[ref]
+    end
+    ordered = in_lane_order(ready).uniq { |pull| pull.dig("head", "ref") }
+    [main] + releases + ordered.map { |pull| pull_candidate(pull) }
+  end
+
+  def pull_candidate(pull)
+    { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref"),
+      head_ref: pull.dig("head", "ref"), release_gate: release_gate?(pull) }
+  end
+
+  def release_gate?(pull)
+    return false unless pull["draft"] == false
+    RELEASE_BLOCKERS.include?(pull["number"]) || pull.dig("head", "ref").to_s.start_with?("release/") ||
+      (pull["labels"] || []).any? { |label| label["name"] == "release" }
+  end
+
+  # lane-priority orders this poster's queue only. Both pool reservations
+  # use normal priority unless this head gates the release.
+  def pool_priority
+    @candidate && @candidate[:release_gate] ? "merge-gate" : "normal"
+  end
+
+  def lane_pool_path
+    path = File.expand_path("~/.local/bin/cluster-pool")
+    path if File.executable?(path)
   end
 
   # Checks each candidate once per pass, in lane order. A lane takes many
@@ -1533,8 +1572,33 @@ class CheckTapLatencyForOpenBranches
       list_of_checked_shas << candidate[:sha]
       count_before = @count_of_lane_runs
       check_and_report(candidate)
-      list_of_current_candidates = list_after_a_lane(list_of_current_candidates) if @count_of_lane_runs > count_before
+      next unless @count_of_lane_runs > count_before
+      if pool_jobs_waiting?
+        log("yielding to the pool on #{@host_label}; leaving other heads for the next pass")
+        break
+      end
+      list_of_current_candidates = list_after_a_lane(list_of_current_candidates)
     end
+  end
+
+  # Local capacity, just like `run`, is scoped to this Mac. A ticket is
+  # waiting until admitted, even if there are no live leases. Do not take
+  # the Mac again on a failed or incomplete reading.
+  def pool_jobs_waiting?
+    pool = lane_pool_path
+    return false unless pool
+    output, status = Open3.capture2(pool, "capacity", "--json", err: File::NULL)
+    capacity = JSON.parse(output) if status.success?
+    if capacity.is_a?(Hash) && capacity["list_of_waiting_tickets"].is_a?(Array)
+      mac_name = capacity["mac_name"]
+      return false if mac_name.is_a?(String) && mac_name != @host_label
+      return !capacity["list_of_waiting_tickets"].empty?
+    end
+    log("pool capacity unavailable on #{@host_label}; yielding")
+    true
+  rescue JSON::ParserError, SystemCallError => error
+    log("pool capacity unavailable on #{@host_label} (#{error.class}); yielding")
+    true
   end
 
   def list_after_a_lane(list_of_previous_candidates)
@@ -1547,7 +1611,7 @@ class CheckTapLatencyForOpenBranches
   # The order the pass takes pull requests in. The label only orders the
   # queue; every commit still runs the same lane and gates.
   def in_lane_order(list_of_pulls)
-    list_of_pulls.sort_by { |pull| [priority_labeled?(pull) ? 0 : 1, -pull["number"].to_i] }
+    list_of_pulls.sort_by { |pull| [release_gate?(pull) ? 0 : 1, priority_labeled?(pull) ? 0 : 1, -pull["number"].to_i] }
   end
 
   def priority_labeled?(pull)
@@ -1672,7 +1736,7 @@ class CheckTapLatencyForOpenBranches
     if candidate[:pull_number]
       github_get_all("repos/#{@repo}/pulls/#{candidate[:pull_number]}/files?per_page=100").flat_map { |file| paths_of(file) }
     else
-      base = last_reported_main_sha
+      base = candidate[:release_branch] ? "main" : last_reported_main_sha
       # With no reported commit to compare against, the commits in between
       # are unknown, so the lane runs.
       return nil unless base
@@ -1812,6 +1876,14 @@ class CheckTapLatencyForOpenBranches
     @every_row_needed = candidate[:pull_number].nil?
     @candidate = candidate
     return if already_reported?(sha)
+    # A list kept after a failed refresh can be stale. Recheck before any
+    # claim, including after the previous head needed a long build.
+    if candidate[:head_ref]
+      pull = github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}")
+      return unless pull["state"] == "open" && pull["draft"] == false && pull.dig("head", "sha") == sha
+    elsif candidate[:release_branch]
+      return unless release_head(candidate) == sha
+    end
     list_of_paths = list_of_changed_paths(candidate)
     unless touches_native_ui?(list_of_paths)
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
@@ -1870,7 +1942,8 @@ class CheckTapLatencyForOpenBranches
       tables = "baseline: #{baseline_source}\n#{rows_line}#{tables}"
       state, verdict, list_of_tracked, list_of_refused = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
                                                                              edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_changed_against_main,
-                                                                             lane_rules: lane_rules, run_number: @run_number)
+                                                                             lane_rules: lane_rules, run_number: @run_number,
+                                                                             release_branch: candidate[:release_branch])
       list_of_tracked ||= []
       list_of_runs << { number: @run_number, state: state, verdict: verdict, tables: tables, tracked: list_of_tracked,
                         failing: list_of_failing_gates(state, output.to_s, list_of_tracked, list_of_refused || []) }
@@ -1893,7 +1966,7 @@ class CheckTapLatencyForOpenBranches
       comment_runs(candidate[:pull_number], sha, verdict, list_of_runs, gate_files)
     end
     record_lane_verdict(sha, candidate, state, list_of_runs)
-    note_effect_regressions_on_main(sha, list_of_runs) unless candidate[:pull_number]
+    note_effect_regressions_on_main(sha, list_of_runs) unless candidate[:pull_number] || candidate[:release_branch]
     log("#{sha}: #{verdict}")
   rescue StandardError => error
     log("#{sha}: check failed: #{error.class}: #{error.message}")
@@ -1949,10 +2022,23 @@ class CheckTapLatencyForOpenBranches
   # Returns false (and the series ends) when the pull request's head moved
   # meanwhile: its new head gets runs of its own.
   def prepare_another_run(sha, candidate, list_of_runs)
-    unless still_the_head?(candidate)
-      log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
-      @head_moved = true
-      return false
+    # run_lane has released the lease and resumed the Mac. Keep the claim,
+    # baseline and tally here, outside the pool, until waiting work starts.
+    # Refresh pending before the wait and again before the pooled run.
+    deadline = nil
+    loop do
+      unless still_the_head?(candidate)
+        log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
+        @head_moved = true
+        return false
+      end
+      break unless pool_jobs_waiting? || lane_waits_for_unpausable_job
+      unless deadline
+        post_status(sha, "pending", "Yielding to other jobs before run #{@run_number}")
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + POOL_YIELD_LIMIT_SECONDS
+      end
+      raise CheckRefused, "Mac still busy after yielding for 2 hours" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      sleep HEAD_POLL_SECONDS
     end
     # The pending status first, before any git work, so it is fresh for the
     # whole run that follows (STALE_PENDING_SECONDS).
@@ -1979,14 +2065,27 @@ class CheckTapLatencyForOpenBranches
     true
   end
 
+  def release_head(candidate)
+    ref = URI.encode_www_form_component(candidate.fetch(:release_branch))
+    github_get("repos/#{@repo}/commits/#{ref}").fetch("sha")
+  end
+
+  def candidate_label(candidate)
+    candidate[:release_branch] ? "branch #{candidate[:release_branch]}" : "pull #{candidate[:pull_number]}"
+  end
+
   # The pull request's head now when it is another commit than the
   # candidate's, or nil (the same head, main, or a head that cannot be read).
   def newer_head(candidate)
-    return nil unless candidate && candidate[:pull_number]
-    head = github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}").dig("head", "sha")
+    return nil unless candidate
+    head = if candidate[:release_branch]
+             release_head(candidate)
+           elsif candidate[:pull_number]
+             github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}").dig("head", "sha")
+           end
     head && head != candidate[:sha] ? head : nil
   rescue StandardError => error
-    log("#{candidate[:sha]}: reading pull #{candidate[:pull_number]} failed (#{error.class}); running on")
+    log("#{candidate[:sha]}: reading #{candidate_label(candidate)} failed (#{error.class}); running on")
     nil
   end
 
@@ -2119,10 +2218,10 @@ class CheckTapLatencyForOpenBranches
     # Grouped, so its "|| true" never hides a failed build or test.
     steps << "{ PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true; }"
     build = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}", "/bin/sh", "-c", steps.join(" && ")]
-    pool = File.expand_path("~/.local/bin/cluster-pool")
-    return build unless File.executable?(pool)
+    pool = lane_pool_path
+    return build unless pool
     [pool, "run", "--label", "tap-latency build #{sha[0, 8]} (#{@run_id})", "--cores", "4", "--ram", "4", "--storage", "3",
-     "--time", "30m", "--wait", "2h", "--priority", "merge-gate", "--"] + build
+     "--time", "30m", "--wait", "2h", "--priority", pool_priority, "--"] + build
   end
 
   # Ends the narrowed status, so main never takes it for a full verdict.
@@ -2258,7 +2357,8 @@ class CheckTapLatencyForOpenBranches
   end
 
   def still_the_head?(candidate)
-    github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}").dig("head", "sha") == candidate[:sha]
+    pull = github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}")
+    pull["state"] == "open" && pull["draft"] == false && pull.dig("head", "sha") == candidate[:sha]
   rescue StandardError => error
     # The head cannot be read: keep running the same tree.
     log("#{candidate[:sha]}: reading pull #{candidate[:pull_number]} failed (#{error.class}); running on")
@@ -2346,8 +2446,7 @@ class CheckTapLatencyForOpenBranches
   # load, so a 10-core request would never be granted. --whole-mac holds the
   # whole Mac: the lane starts only once every pool job here has ended, and no
   # pool job starts here until it ends (dispatch sends them to another Mac).
-  # --priority merge-gate puts the lane ahead of normal jobs waiting here (it
-  # gates merges), without stopping a running one.
+  # Only release gates go ahead of normal jobs waiting here.
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
   #
@@ -2366,8 +2465,8 @@ class CheckTapLatencyForOpenBranches
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
-    pool = File.expand_path("~/.local/bin/cluster-pool")
-    unless File.executable?(pool)
+    pool = lane_pool_path
+    unless pool
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
       return make
     end
@@ -2376,7 +2475,7 @@ class CheckTapLatencyForOpenBranches
     # Macs up over ssh, which this Mac's own session has no aliases for.
     sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
     [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
-      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", "merge-gate", "--"] + make
+      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", pool_priority, "--"] + make
   end
 
   POOL_CARD = "job-tap-latency"
@@ -2432,7 +2531,7 @@ class CheckTapLatencyForOpenBranches
               next_head_check = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HEAD_POLL_SECONDS
               if (newer = newer_head(candidate))
                 @superseded_by = newer
-                log("#{candidate[:sha]}: pull #{candidate[:pull_number]} has a newer head #{newer}; stopping #{@run_id}")
+                log("#{candidate[:sha]}: #{candidate_label(candidate)} has a newer head #{newer}; stopping #{@run_id}")
                 stop_superseded_job(wait_thread, lane_groups, pooled: File.basename(command.first.to_s) == "cluster-pool")
               end
             end
@@ -2529,7 +2628,7 @@ class CheckTapLatencyForOpenBranches
   # [state, verdict, list of those rows as { row:, crossings:, worst: },
   # list of rows whose pardon was refused]. run_number is the run of the
   # same commit (the 2-of-3 rule); each run counts as a run of its own.
-  def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false, list_of_changed_paths: nil, lane_rules: {}, run_number: 1)
+  def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false, list_of_changed_paths: nil, lane_rules: {}, run_number: 1, release_branch: nil)
     rows_line = output.lines.find { |line| line.start_with?("rows run:") }
     return [state, verdict, [], []] unless rows_line && %w[success failure].include?(state)
     list_of_named_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).reject(&:empty?).uniq
@@ -2548,6 +2647,7 @@ class CheckTapLatencyForOpenBranches
     list_of_rows.each do |row|
       entries = (history[row] ||= [])
       entry = { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "pardoned" => list_of_pardoned_rows.include?(row) }
+      entry["branch"] = release_branch if release_branch
       entry["run"] = run_number if run_number.to_i > 1
       entries << entry
       entries.shift while entries.size > PARDON_WINDOW_RUNS
@@ -2579,7 +2679,7 @@ class CheckTapLatencyForOpenBranches
           tracked = !judged.key?(:main_pardons) && judged[:worse].empty?
           (tracked ? list_of_tracked : list_of_worsened) << judged
         end
-      else
+      elsif !release_branch
         # Main's runs, pardoned or clean, are the investigation's evidence
         # while it is open.
         list_of_open_rows.each do |row|
@@ -2954,7 +3054,7 @@ class CheckTapLatencyForOpenBranches
     if investigations && !investigation_open?(row, investigations)
       # Every pardoned run of the window, and main's clean runs too, so the
       # record can tell how often main itself was pardoned.
-      runs = entries.select { |entry| entry["pardoned"] || entry["pull"].nil? }.map do |entry|
+      runs = entries.reject { |entry| entry["branch"] }.select { |entry| entry["pardoned"] || entry["pull"].nil? }.map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "pardoned" => entry["pardoned"] ? true : false,
           "values" => entry["pardoned"] ? run_values(row, entry["sha"], sha, output, run_number: entry["run"], current_run_number: run_number) : {} }
       end
@@ -2967,7 +3067,10 @@ class CheckTapLatencyForOpenBranches
       file.puts "Find what makes it miss once per run (lane logs in #{@log_dir}, run output in #{@runs_dir}), fix it,"
       file.puts "then remove the row from #{pardon_history_path} so its window starts again."
       file.puts
-      entries.each { |entry| file.puts "- #{entry["at"]} #{entry["sha"]} (pull #{entry["pull"].inspect}): #{entry["pardoned"] ? "pardoned" : "clean"}" }
+      entries.each do |entry|
+        source = entry["branch"] ? "branch #{entry["branch"]}" : "pull #{entry["pull"].inspect}"
+        file.puts "- #{entry["at"]} #{entry["sha"]} (#{source}): #{entry["pardoned"] ? "pardoned" : "clean"}"
+      end
       file.puts
     end
     path
@@ -3021,7 +3124,7 @@ class CheckTapLatencyForOpenBranches
           { "sha" => sha, "pull" => pull == "nil" ? nil : pull.to_i, "at" => at, "pardoned" => outcome == "pardoned" }
         end
       end
-      live = read_pardon_history.fetch(row, []).map do |entry|
+      live = read_pardon_history.fetch(row, []).reject { |entry| entry["branch"] }.map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "pardoned" => entry["pardoned"] ? true : false }
       end
       runs = stretches_of(list_of_listings, live).flat_map do |segment, stretch|

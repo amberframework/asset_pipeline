@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Collections -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-collection-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/collections), picture `components-collection-view-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/collections-macos-light.png)
+macOS light capture: `../screenshots/collections-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/collections-macos-dark.png)
+macOS dark capture: `../screenshots/collections-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/collections-ios-light.png)
+iOS light capture: `../screenshots/collections-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/collections-ios-dark.png)
+iOS dark capture: `../screenshots/collections-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

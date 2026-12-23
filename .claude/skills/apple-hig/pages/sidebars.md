@@ -12,7 +12,7 @@ related: []
 
 A sidebar appears on the leading side of a view and lets people navigate between sections in your app or game.
 
-![A stylized representation of the top portion of a window's sidebar displaying a title, a section, and some folders. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-sidebar-intro.png)
+[Picture: A stylized representation of the top portion of a window's sidebar displaying a title, a section, and some folders. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/sidebars) `components-sidebar-intro.png`
 
 A sidebar floats above content without being anchored to the edges of the view. It provides a broad, flat view of an app’s information hierarchy, giving people access to several peer content areas or modes at the same time.
 
@@ -22,13 +22,13 @@ A sidebar requires a large amount of vertical and horizontal space. When space i
 
 **Extend content beneath the sidebar.** In iOS, iPadOS, and macOS, as with other controls such as toolbars and tab bars, sidebars float above content in the [Liquid Glass](./materials.md) layer. To reinforce the separation and floating appearance of the sidebar, extend content beneath it either by letting it horizontally scroll or applying a background extension view, which mirrors adjacent content to give the impression of stretching it under the sidebar. For developer guidance, see [backgroundExtensionEffect()](https://developer.apple.com/documentation/SwiftUI/View/backgroundExtensionEffect()).
 
-![A screenshot of the leading side of an app on iPad. An image spans the upper part of the window, stopping at the edge of the sidebar.](../images/sidebars-extend-content-beneath-sidebar-incorrect.png)
+[Picture: A screenshot of the leading side of an app on iPad. An image spans the upper part of the window, stopping at the edge of the sidebar.](https://developer.apple.com/design/human-interface-guidelines/sidebars) `sidebars-extend-content-beneath-sidebar-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/sidebars) `crossout.png`
 
-![A screenshot of the leading side of an app on iPad. An image spans the upper part of the window, and uses a background extension effect to flip, blur, and extend the image beneath the sidebar to the edge of the window.](../images/sidebars-extend-content-beneath-sidebar-correct.png)
+[Picture: A screenshot of the leading side of an app on iPad. An image spans the upper part of the window, and uses a background extension effect to flip, blur, and extend the image beneath the sidebar to the edge of the window.](https://developer.apple.com/design/human-interface-guidelines/sidebars) `sidebars-extend-content-beneath-sidebar-correct.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/sidebars) `checkmark.png`
 
 **When possible, let people customize the contents of a sidebar.** A sidebar lets people navigate to important areas in your app, so it works well when people can decide which areas are most important and in what order they appear.
 

@@ -26,13 +26,13 @@ module Components
         when "controls", "autoplay", "loop", "muted", "playsinline"
           # Boolean attributes
         when "preload"
-          valid_values = ["none", "metadata", "auto"]
-          if value && !valid_values.includes?(value)
+          valid_values = ["none", "metadata", "auto", ""]
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid preload value: #{value}")
           end
         when "crossorigin"
-          valid_values = ["anonymous", "use-credentials"]
-          if value && !valid_values.includes?(value)
+          valid_values = ["anonymous", "use-credentials", ""]
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid crossorigin value: #{value}")
           end
         end
@@ -60,13 +60,13 @@ module Components
         when "controls", "autoplay", "loop", "muted"
           # Boolean attributes
         when "preload"
-          valid_values = ["none", "metadata", "auto"]
-          if value && !valid_values.includes?(value)
+          valid_values = ["none", "metadata", "auto", ""]
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid preload value: #{value}")
           end
         when "crossorigin"
-          valid_values = ["anonymous", "use-credentials"]
-          if value && !valid_values.includes?(value)
+          valid_values = ["anonymous", "use-credentials", ""]
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid crossorigin value: #{value}")
           end
         end
@@ -92,10 +92,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         when "media"
           # Media queries are complex to validate
         end
@@ -123,7 +120,7 @@ module Components
         case name
         when "kind"
           valid_kinds = ["subtitles", "captions", "descriptions", "chapters", "metadata"]
-          if value && !valid_kinds.includes?(value)
+          if value && !keyword?(value, valid_kinds)
             raise ArgumentError.new("Invalid track kind: #{value}")
           end
         when "srclang"
@@ -265,7 +262,7 @@ module Components
           # Validate tokens if needed
         when "loading"
           valid_values = ["lazy", "eager"]
-          if value && !valid_values.includes?(value)
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid loading value: #{value}")
           end
         end
@@ -305,10 +302,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end
@@ -351,10 +345,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end

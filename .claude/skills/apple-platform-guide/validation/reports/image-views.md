@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Image views -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-image-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/image-views), picture `components-image-view-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/image-views-macos-light.png)
+macOS light capture: `../screenshots/image-views-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/image-views-macos-dark.png)
+macOS dark capture: `../screenshots/image-views-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/image-views-ios-light.png)
+iOS light capture: `../screenshots/image-views-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/image-views-ios-dark.png)
+iOS dark capture: `../screenshots/image-views-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

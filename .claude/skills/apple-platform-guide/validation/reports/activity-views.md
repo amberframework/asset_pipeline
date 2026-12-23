@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Activity views — Visual validation (Round 4 / iter-24 live glass refresh)
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-activity-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/activity-views), picture `components-activity-view-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/activity-views-macos-light.png)
+macOS light capture: `../screenshots/activity-views-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/activity-views-macos-dark.png)
+macOS dark capture: `../screenshots/activity-views-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/activity-views-ios-light.png)
+iOS light capture: `../screenshots/activity-views-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/activity-views-ios-dark.png)
+iOS dark capture: `../screenshots/activity-views-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

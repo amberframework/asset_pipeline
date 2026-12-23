@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Page controls -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-page-dots-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/page-controls), picture `components-page-dots-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/page-controls-macos-light.png)
+macOS light capture: `../screenshots/page-controls-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/page-controls-macos-dark.png)
+macOS dark capture: `../screenshots/page-controls-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/page-controls-ios-light.png)
+iOS light capture: `../screenshots/page-controls-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/page-controls-ios-dark.png)
+iOS dark capture: `../screenshots/page-controls-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

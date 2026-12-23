@@ -12,7 +12,7 @@ related: []
 
 ShazamKit supports audio recognition by matching an audio sample against the ShazamKit catalog or a custom audio catalog.
 
-![A sketch of the ShazamKit icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-ShazamKit-intro.png)
+[Picture: A sketch of the ShazamKit icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/shazamkit) `technologies-ShazamKit-intro.png`
 
 You can use ShazamKit to provide features like:
 
@@ -22,7 +22,7 @@ You can use ShazamKit to provide features like:
 
 If you need the device microphone to get audio samples for your app to recognize, you must request access to it. As with all types of permission requests, it’s important to help people understand why you’re asking for access. For guidance, see [Privacy](./privacy.md).
 
-![A screenshot of the Math School app’s permission alert on iPhone. The alert reads 'Math School would like to access your microphone. Synchronize reading and math exercises with videos played by your teacher.' There are two buttons available: Not Now and Allow.](../images/shazamkit-mic-permission.png)
+[Picture: A screenshot of the Math School app’s permission alert on iPhone. The alert reads 'Math School would like to access your microphone. Synchronize reading and math exercises with videos played by your teacher.' There are two buttons available: Not Now and Allow.](https://developer.apple.com/design/human-interface-guidelines/shazamkit) `shazamkit-mic-permission.png`
 
 ## Best practices
 

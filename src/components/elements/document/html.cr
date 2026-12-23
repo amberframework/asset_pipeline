@@ -13,14 +13,30 @@ module Components
         "<!DOCTYPE html>#{super}"
       end
 
+      # RFC 5646 §2.1, matched on ASCII lowercase text. The regular
+      # grandfathered forms already fit langtag. The other 17 are explicit.
+      private LANGUAGE_TAG = /\A(?:
+        (?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})
+        (?:-[a-z]{4})?
+        (?:-[a-z]{2}|-[0-9]{3})?
+        (?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*
+        (?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*
+        (?:-x(?:-[a-z0-9]{1,8})+)?
+        |x(?:-[a-z0-9]{1,8})+
+        |en-gb-oed
+        |i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)
+        |sgn-(?:be-fr|be-nl|ch-de)
+      )\z/x
+
       # Validate HTML-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
 
         case name
         when "lang"
-          # Language tags should follow BCP 47 format (simplified validation)
-          unless value.to_s.match(/\A[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?(-[a-zA-Z0-9]{1,8})*\z/)
+          # HTML §3.2.6.2 uses the empty string for an unknown language.
+          tag = value.to_s
+          unless tag.empty? || tag.downcase(:ascii).matches?(LANGUAGE_TAG)
             raise ArgumentError.new("Invalid language tag format: #{value}")
           end
         when "xmlns"

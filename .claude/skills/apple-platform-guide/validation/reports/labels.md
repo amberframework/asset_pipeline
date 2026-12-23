@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Labels -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-label-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/labels), picture `components-label-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/labels-macos-light.png)
+macOS light capture: `../screenshots/labels-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/labels-macos-dark.png)
+macOS dark capture: `../screenshots/labels-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/labels-ios-light.png)
+iOS light capture: `../screenshots/labels-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/labels-ios-dark.png)
+iOS dark capture: `../screenshots/labels-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

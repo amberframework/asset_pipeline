@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Pull-down buttons -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-pull-down-button-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/pull-down-buttons), picture `components-pull-down-button-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/pull-down-buttons-macos-light.png)
+macOS light capture: `../screenshots/pull-down-buttons-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/pull-down-buttons-macos-dark.png)
+macOS dark capture: `../screenshots/pull-down-buttons-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/pull-down-buttons-ios-light.png)
+iOS light capture: `../screenshots/pull-down-buttons-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/pull-down-buttons-ios-dark.png)
+iOS dark capture: `../screenshots/pull-down-buttons-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

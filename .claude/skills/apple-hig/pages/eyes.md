@@ -12,7 +12,7 @@ related: []
 
 In visionOS, people look at a virtual object to identify it as a target they can interact with.
 
-![A sketch of a human eye. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](../images/inputs-eyes-intro.png)
+[Picture: A sketch of a human eye. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/eyes) `inputs-eyes-intro.png`
 
 When people look at an interactive element, visionOS highlights it, providing visual feedback that helps them confirm the item is one they want. The visual feedback, or *hover effect*, shows people that they can use an [visionOS](./gestures.md) like tap to interact with the element.
 
@@ -47,13 +47,13 @@ visionOS also supports *focus effects* that help people navigate apps and the sy
 
 **In general, give an interactive item a rounded shape.** People’s eyes tend to be drawn toward the corners in a shape, making it difficult to keep looking at the shape’s center. The more rounded an item’s shape, the easier it is for people to use their eyes to target it.
 
-![A square button.](../images/visionos-eyes-sharp-button-incorrect.png)
+[Picture: A square button.](https://developer.apple.com/design/human-interface-guidelines/eyes) `visionos-eyes-sharp-button-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/eyes) `crossout.png`
 
-![A circular button.](../images/visionos-eyes-rounded-button-correct.png)
+[Picture: A circular button.](https://developer.apple.com/design/human-interface-guidelines/eyes) `visionos-eyes-rounded-button-correct.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/eyes) `checkmark.png`
 
 **If you create an interactive component that consists of more than one element, be sure to provide an overall containing shape that visionOS can highlight.** For example, if an image and a label below it combine to act as one interactive component, you need to define a custom region that encompasses both elements, allowing visionOS to highlight the entire region when people look at either element.
 

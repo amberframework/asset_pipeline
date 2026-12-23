@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Dock menus -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-dock-menu-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/dock-menus), picture `components-dock-menu-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/dock-menus-macos-light.png)
+macOS light capture: `../screenshots/dock-menus-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/dock-menus-macos-dark.png)
+macOS dark capture: `../screenshots/dock-menus-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/dock-menus-ios-light.png)
+iOS light capture: `../screenshots/dock-menus-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/dock-menus-ios-dark.png)
+iOS dark capture: `../screenshots/dock-menus-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 
