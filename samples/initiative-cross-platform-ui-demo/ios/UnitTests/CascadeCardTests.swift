@@ -158,6 +158,7 @@ final class CascadeCardTests: XCTestCase {
             ("vertical", { self.stack(.vertical, [self.label("Nature"), self.label(self.long)]) }),
             ("horizontal", { self.stack(.horizontal, [self.label(self.long)]) }),
             ("nested", { self.stack(.vertical, [self.stack(.vertical, [self.label(self.long)]), self.label("Trails")]) }),
+            ("two in a row", { self.stack(.horizontal, [self.label(self.long), self.label(self.long)]) }),
         ] as [(String, () -> UIView)] {
             let whole = card(build())
             let wide = show(whole, width: 350)
@@ -252,6 +253,49 @@ final class CascadeCardTests: XCTestCase {
         settle()
         XCTAssertGreaterThan(row.frame.height, first + 30, "a stretched stack outgrows its card")
         XCTAssertEqual(low.frame.height, row.frame.height - padding, accuracy: 1)
+    }
+
+    /// A card of a fixed height keeps it. Content that is taller is cut off
+    /// inside the card's padding.
+    func testContentAroundAFixedHeight() {
+        let plain = plainHeight(stack(.vertical, [label("Nature"), label(long)]), width: 200 - padding)
+        for (difference, cut) in [(-20, true), (-1, true), (0, false), (1, false), (20, false)] as [(CGFloat, Bool)] {
+            let content = stack(.vertical, [label("Nature"), label(long)])
+            let whole = card(content, minHeight: Double(plain + padding + difference))
+            show(whole, width: 200)
+            XCTAssertEqual(whole.frame.height, plain + padding + difference, accuracy: 0.5, "\(difference)")
+            XCTAssertEqual(content.superview!.frame.height, plain + difference, accuracy: 0.5, "\(difference)")
+            XCTAssertEqual(content.superview!.clipsToBounds, cut, "\(difference)")
+            whole.removeFromSuperview()
+        }
+    }
+
+    /// A card 42 pt wide leaves its stack nothing, one of 43 pt leaves 1 pt.
+    func testNarrowestCards() {
+        for width in [padding, padding + 1] {
+            let whole = card(stack(.vertical, [label("Nature")]))
+            show(whole, width: width)
+            XCTAssertEqual(whole.frame.width, width, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(whole.frame.height, 62, "\(width)")
+            XCTAssertLessThan(whole.frame.height, 1000, "\(width)")
+            whole.removeFromSuperview()
+        }
+    }
+
+    func testCardInsideACard() {
+        let content = stack(.vertical, [label("Nature")])
+        let inner = card(content)
+        let outer = card(stack(.vertical, [inner]))
+        show(outer, width: 250)
+        let first = outer.frame.height
+        XCTAssertEqual(first, inner.frame.height + padding, accuracy: 1)
+        content.addArrangedSubview(label(long))
+        settle()
+        XCTAssertGreaterThan(outer.frame.height, first + 30)
+        XCTAssertEqual(outer.frame.height, inner.frame.height + padding, accuracy: 1)
+        content.arrangedSubviews[1].isHidden = true
+        settle()
+        XCTAssertEqual(outer.frame.height, first, accuracy: 1)
     }
 
     /// The sizes these cards had before a card measured its stack.

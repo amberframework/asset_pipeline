@@ -79,7 +79,7 @@ module InitiativeDemo
         cell = UI::VStack.new(spacing: 0.0, alignment: UI::Alignment::Fill) << card
       {% end %}
       card.minimum_width = width
-      card.maximum_width = 240.0
+      card.maximum_width = {% if flag?(:ios) %} width {% else %} 240.0 {% end %}
       card.elevation = 1.0
       cell.accessibility_label = "Card: #{title}"
       cell.test_id = "demo-dashboard-card-#{title.downcase}"
