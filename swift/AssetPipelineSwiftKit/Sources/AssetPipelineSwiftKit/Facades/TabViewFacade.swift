@@ -49,30 +49,7 @@ public class TabViewFacade: NSObject {
             #endif
         }
 
-        // Phase 5 v2 — always apply `.toolbarBackground(.bar, for: .automatic)`
-        // for the tab-bar chrome per brief.yml I-1: "SystemResolved does NOT
-        // suppress TabView/Toolbar `.toolbarBackground(.bar, for: .automatic)`
-        // — that's the canonical SwiftUI bar chrome, separate from the
-        // setMaterial: surface." Per architecture doc lines 88-89, .tabBar
-        // placement is iOS-only; .automatic is cross-platform-safe.
-        //
-        // When the caller overrides materialSemantic to a non-system role,
-        // the resolved Material replaces .bar. Otherwise .bar is the default.
-        //
-        // Phase 5 v2 Rem1 — iOS 26+ / macOS 26+ Liquid Glass path: per
-        // architecture doc lines 117 + 119-120, the 26+ SDKs swap the pre-26
-        // per-widget modifier for `.glassEffect()`. `.glassEffect()` is
-        // advisory only on this path — the system resolves material strength
-        // regardless of the AppleSemantic + intensity inputs. This mirrors
-        // the GlassBackgroundFacade.swift:64-70 reference pattern.
-        if #available(iOS 26.0, macOS 26.0, *) {
-            content = AnyView(content.glassEffect())
-        } else if #available(iOS 16.0, macOS 13.0, *) {
-            let materialKey: String = overrides.materialSemantic ?? "system_resolved"
-            let mat: Material = MaterialSemanticResolver.material(for: materialKey) ?? .bar
-            content = AnyView(content.toolbarBackground(mat, for: .automatic))
-        }
-
+        content = MaterialSemanticResolver.barBackground(content, key: overrides.materialSemantic)
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(TabHost(storage: storage, content: content))
     }

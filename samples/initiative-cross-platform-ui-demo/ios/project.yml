@@ -13,9 +13,6 @@ targets:
       - path: Sources
     settings:
       GENERATE_INFOPLIST_FILE: YES
-      # A launch screen gives the app the whole display. Without one iOS runs
-      # it in a 320 x 480 pt compatibility window between black bars.
-      INFOPLIST_KEY_UILaunchScreen_Generation: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.cascade.CascadeDemo
       LIBRARY_SEARCH_PATHS:
         - $(PROJECT_DIR)/build
@@ -49,6 +46,16 @@ targets:
       TEST_TARGET_NAME: CascadeDemo
     dependencies:
       - target: CascadeDemo
+  CascadeDemoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: UnitTests
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.cascade.CascadeDemoTests
+    dependencies:
+      - target: CascadeDemo
 
 schemes:
   CascadeDemo:
@@ -57,4 +64,5 @@ schemes:
         CascadeDemo: all
     test:
       targets:
+        - CascadeDemoTests
         - CascadeDemoUITests

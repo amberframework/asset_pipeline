@@ -24,6 +24,7 @@
 - #260 splits the `tap-latency (our runner)` check into isolated jobs of at
   most 12 minutes, so other work on the test Mac no longer spoils its timings.
   A branch without this change gets an error status; merge main into it.
+- #226 makes iPhone cards with a stack inside grow to fit it.
 
 ## 0.44.2 (2026-12-20)
 
