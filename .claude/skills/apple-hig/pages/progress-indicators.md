@@ -12,7 +12,7 @@ related: []
 
 Progress indicators let people know that your app isn’t stalled while it loads content or performs lengthy operations.
 
-![A stylized representation of a spinning indeterminate activity indicator above a progress bar. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-progress-indicators-intro.png)
+[Picture: A stylized representation of a spinning indeterminate activity indicator above a progress bar. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `components-progress-indicators-intro.png`
 
 Some progress indicators also give people a way to estimate how long they have to wait for something to complete. All progress indicators are transient, appearing only while an operation is ongoing and disappearing after it completes.
 
@@ -23,15 +23,15 @@ Because the duration of an operation is either known or unknown, there are two t
 
 Both determinate and indeterminate progress indicators can have different appearances depending on the platform. A determinate progress indicator shows the progress of a task by filling a linear or circular track as the task completes. *Progress bars* include a track that fills from the leading side to the trailing side. *Circular progress indicators* have a track that fills in a clockwise direction.
 
-![An image of a horizontal progress bar in macOS filled almost to the midpoint with solid color.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/progress-indicator-determinate-bar.png)
+[Picture: An image of a horizontal progress bar in macOS filled almost to the midpoint with solid color.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `progress-indicator-determinate-bar.png`
 
-![An image of a circular progress indicator in macOS filled almost to the eight o'clock position with solid color.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/progress-indicator-determinate-circle.png)
+[Picture: An image of a circular progress indicator in macOS filled almost to the eight o'clock position with solid color.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `progress-indicator-determinate-circle.png`
 
 An indeterminate progress indicator — also called an *activity indicator* — uses an animated image to indicate progress. All platforms support a circular image that appears to spin; however, macOS also supports an indeterminate progress bar.
 
-![An image of a spinning, circular activity indicator in macOS.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/progress-indicator-intermediate-spinner.png)
+[Picture: An image of a spinning, circular activity indicator in macOS.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `progress-indicator-intermediate-spinner.png`
 
-![An image of a spinning activity indicator in watchOS.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/activity-indicators-watch.png)
+[Picture: An image of a spinning activity indicator in watchOS.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `activity-indicators-watch.png`
 
 For developer guidance, see [ProgressView](https://developer.apple.com/documentation/SwiftUI/ProgressView).
 
@@ -65,7 +65,7 @@ For developer guidance, see [ProgressView](https://developer.apple.com/documenta
 
 A refresh control lets people immediately reload content, typically in a table view, without waiting for the next automatic content update to occur. A refresh control is a specialized type of activity indicator that’s hidden by default, becoming visible when people drag down the view they want to reload. In Mail, for example, people can drag down the list of Inbox messages to check for new messages.
 
-![A screenshot of a refresh content control spinning while Mail checks for new messages.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/refresh-controls.png)
+[Picture: A screenshot of a refresh content control spinning while Mail checks for new messages.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `refresh-controls.png`
 
 **Perform automatic content updates.** Although people appreciate being able to do an immediate content refresh, they also expect automatic refreshes to occur periodically. Don’t make people responsible for initiating every update. Keep data fresh by updating it regularly.
 
@@ -77,9 +77,9 @@ For developer guidance, see [UIRefreshControl](https://developer.apple.com/docum
 
 In macOS, an indeterminate progress indicator can have a bar or circular appearance. Both versions use an animated image to indicate that the app is performing a task.
 
-![An image of a completely filled horizontal progress bar in macOS. The fill is animated to cycle through various shade changes as progress continues.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/progress-indicator-intermediate-bar.png)
+[Picture: An image of a completely filled horizontal progress bar in macOS. The fill is animated to cycle through various shade changes as progress continues.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `progress-indicator-intermediate-bar.png`
 
-![An image of a spinning, circular activity indicator in macOS.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/progress-indicator-intermediate-spinner.png)
+[Picture: An image of a spinning, circular activity indicator in macOS.](https://developer.apple.com/design/human-interface-guidelines/progress-indicators) `progress-indicator-intermediate-spinner.png`
 
 **Prefer an activity indicator (spinner) to communicate the status of a background operation or when space is constrained.** Spinners are small and unobtrusive, so they’re useful for asynchronous background tasks, like retrieving messages from a server. Spinners are also good for communicating progress within a small area, such as within a text field or next to a specific control, such as a button.
 

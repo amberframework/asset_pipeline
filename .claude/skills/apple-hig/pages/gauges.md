@@ -12,7 +12,7 @@ related: []
 
 A gauge displays a specific numerical value within a range of values.
 
-![A stylized representation of a circular numeric gauge above a linear percentage gauge. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-gauges-intro.png)
+[Picture: A stylized representation of a circular numeric gauge above a linear percentage gauge. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/gauges) `components-gauges-intro.png`
 
 In addition to indicating the current value in a range, a gauge can provide more context about the range itself. For example, a temperature gauge can use text to identify the highest and lowest temperatures in the range and display a spectrum of colors that visually reinforce the changing values.
 
@@ -41,11 +41,11 @@ In addition to supporting gauges, macOS also defines a level indicator that disp
 
 The capacity style can depict discrete or continuous values.
 
-![An image of a continuous capacity indicator that uses the default green fill to indicate an amount of about two-thirds of the total capacity.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/indicators-continuous.png)
+[Picture: An image of a continuous capacity indicator that uses the default green fill to indicate an amount of about two-thirds of the total capacity.](https://developer.apple.com/design/human-interface-guidelines/gauges) `indicators-continuous.png`
 
 **Continuous.** A horizontal translucent track that fills with a solid bar to indicate the current value.
 
-![An image of a discrete capacity indicator that uses the default green fill to indicate an amount of three-quarters of the total capacity.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/indicators-discrete.png)
+[Picture: An image of a discrete capacity indicator that uses the default green fill to indicate an amount of three-quarters of the total capacity.](https://developer.apple.com/design/human-interface-guidelines/gauges) `indicators-discrete.png`
 
 **Discrete.** A horizontal row of separate, equally sized, rectangular segments. The number of segments matches the total capacity, and the segments fill completely — never partially — with color to indicate the current value.
 
@@ -53,7 +53,7 @@ The capacity style can depict discrete or continuous values.
 
 **Consider changing the fill color to inform people about significant parts of the range.** By default, the fill color for both capacity indicator styles is green. If it makes sense in your app, you can change the fill color when the current value reaches certain levels, such as very low, very high, or just past the middle. You can change the fill color of the entire indicator or you can use the tiered state to show a sequence of several colors in one indicator, as shown below.
 
-![An image of a continuous capacity indicator in which the leftmost one-eigth is red, the next three-eighths are yellow, the next one-fourth is green, and the last one-fourth is unfilled.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/indicators-continuous-tiered.png)
+[Picture: An image of a continuous capacity indicator in which the leftmost one-eigth is red, the next three-eighths are yellow, the next one-fourth is green, and the last one-fourth is unfilled.](https://developer.apple.com/design/human-interface-guidelines/gauges) `indicators-continuous-tiered.png`
 
 For guidance using the rating style to help people rank something, see [Rating indicators](./rating-indicators.md).
 

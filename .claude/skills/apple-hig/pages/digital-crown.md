@@ -12,13 +12,13 @@ related: []
 
 The Digital Crown is an important hardware input for Apple Vision Pro and Apple Watch.
 
-![A sketch of a curved arrow beside a Digital Crown, that suggests turning the Digital Crown. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/inputs-digital-crown-intro.png)
+[Picture: A sketch of a curved arrow beside a Digital Crown, that suggests turning the Digital Crown. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/digital-crown) `inputs-digital-crown-intro.png`
 
 On both Apple Vision Pro and Apple Watch, people can use the Digital Crown to interact with the system; on Apple Watch, people can also use the Digital Crown to interact with apps.
 
-![A close-up photograph of a person's head wearing Apple Vision Pro, with their index finger pointing at the Digital Crown.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/digital-crown-apple-vision-pro.png)
+[Picture: A close-up photograph of a person's head wearing Apple Vision Pro, with their index finger pointing at the Digital Crown.](https://developer.apple.com/design/human-interface-guidelines/digital-crown) `digital-crown-apple-vision-pro.png`
 
-![A close-up photograph of Apple Watch, shown at an angle, with the Digital Crown prominently featured at the center of the image.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/digital-crown-apple-watch.png)
+[Picture: A close-up photograph of Apple Watch, shown at an angle, with the Digital Crown prominently featured at the center of the image.](https://developer.apple.com/design/human-interface-guidelines/digital-crown) `digital-crown-apple-watch.png`
 
 ## Apple Vision Pro
 

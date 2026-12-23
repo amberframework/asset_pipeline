@@ -1,26 +1,27 @@
 require "./spec_helper"
 
 # Every app that depends on asset_pipeline downloads this repository's whole
-# tree at the locked commit. Images, captures and records live in
-# amberframework/asset_pipeline-media instead, linked at one commit and checked
-# by sha256 (issue #244). These examples keep it that way.
+# tree at the locked commit. Apple's HIG pictures, captures and records live in
+# the private repository amberframework/asset_pipeline-media instead (issue
+# #244), and the pictures public pages show are tracked here. These examples keep
+# the package small and every public picture and link open to everyone.
 
-private REPOSITORY_ROOT        = File.expand_path("../..", __DIR__)
-private PACKAGE_BUDGET_BYTES   = 30_000_000_u64
-private MEDIA_URL_PREFIX       = "https://raw.githubusercontent.com/amberframework/asset_pipeline-media/"
-private HIG_SKILL_DIRECTORY    = File.join(REPOSITORY_ROOT, ".claude/skills/apple-hig")
-private HIG_IMAGE_PATH         = ".claude/skills/apple-hig/images/"
-private MEDIA_COMMIT_LINE      = /^MEDIA_COMMIT=([0-9a-f]{40})$/m
-private MEDIA_COMMIT_REFERENCE = %r{amberframework/asset_pipeline-media/(?:blob/|tree/)?([0-9a-f]{40})}
-private MANIFEST_LINE          = /\A([0-9a-f]{64})  ([A-Za-z0-9_.@-]+)\z/
+private REPOSITORY_ROOT       = File.expand_path("../..", __DIR__)
+private PACKAGE_BUDGET_BYTES  = 30_000_000_u64
+private HIG_SKILL_DIRECTORY   = File.join(REPOSITORY_ROOT, ".claude/skills/apple-hig")
+private PRIVATE_STORE_LINK    = %r{https?://[a-z.]*github(?:usercontent)?\.com/amberframework/asset_pipeline-media}
+private SOURCE_URL_LINE       = %r{^source_url: "(https://developer\.apple\.com/design/human-interface-guidelines[^"]*)"$}m
+private PICTURE_LINK          = /\[Picture: (?:[^\[\]\n]|\[[^\[\]\n]*\])*\]\(([^)\s]+)\) `([^`\n]+)`/
+private PAGE_PICTURE          = /(?:src|srcset)="([^"]+)"|!\[[^\]\n]*\]\(([^)\s]+)\)/
+private LIST_OF_PICTURE_PAGES = ["README.md", "docs/web-design-system/icons.md"]
+private MANIFEST_LINE         = /\A([0-9a-f]{64})  ([A-Za-z0-9_.@-]+)\z/
 
-# Paths whose files moved to the media repository; .gitignore keeps them out.
+# Paths whose files moved to the private media repository; .gitignore keeps them out.
 private LIST_OF_MEDIA_ONLY_PREFIXES = [
   ".claude/skills/apple-hig/images/",
   ".claude/skills/apple-platform-guide/validation/screenshots/",
   "docs/initiative-cross-platform-ui/handoff/",
   "docs/android-material-validation/screenshots/",
-  "docs/brand/",
   ".claude/plans/",
 ]
 
@@ -33,13 +34,6 @@ end
 
 private def within_package_budget?(total_bytes : UInt64) : Bool
   total_bytes <= PACKAGE_BUDGET_BYTES
-end
-
-private def media_commit_in_fetcher : String
-  fetcher = File.read(File.join(HIG_SKILL_DIRECTORY, "fetch_image.sh"))
-  match = MEDIA_COMMIT_LINE.match(fetcher)
-  raise "fetch_image.sh has no MEDIA_COMMIT line" unless match
-  match[1]
 end
 
 private def hig_image_names_with_hashes : Hash(String, String)
@@ -64,7 +58,7 @@ describe "asset_pipeline package tree" do
       # A path staged for deletion is tracked but no longer on disk.
       File.exists?(full_path) ? File.size(full_path).to_u64 : 0_u64
     end
-    within_package_budget?(total_bytes).should be_true, "tracked files hold #{total_bytes} bytes; move media to amberframework/asset_pipeline-media"
+    within_package_budget?(total_bytes).should be_true, "tracked files hold #{total_bytes} bytes; move captures to the private amberframework/asset_pipeline-media"
   end
 
   it "tracks nothing under the folders that moved to the media repository" do
@@ -74,38 +68,44 @@ describe "asset_pipeline package tree" do
     list_of_tracked_media_paths.should be_empty
   end
 
-  it "links every HIG image at the fetcher's commit to a name with a sha256" do
-    media_commit = media_commit_in_fetcher
+  it "links every HIG picture to its page on developer.apple.com and names a listed file" do
     names_with_hashes = hig_image_names_with_hashes
     names_with_hashes.size.should be > 0
-    image_link = %r{\]\((#{Regex.escape(MEDIA_URL_PREFIX)}[^)\s]+)\)}
-    expected_prefix = "#{MEDIA_URL_PREFIX}#{media_commit}/#{HIG_IMAGE_PATH}"
     link_count = 0_u32
 
     Dir.glob(File.join(HIG_SKILL_DIRECTORY, "pages", "*.md")).each do |page|
       content = File.read(page)
-      content.includes?("](../images/").should be_false, "#{page} still links to the removed images/ folder"
-      content.scan(image_link) do |match|
-        url = match[1]
-        url.starts_with?(expected_prefix).should be_true, "#{page} links #{url}, not commit #{media_commit}"
-        names_with_hashes.has_key?(url.lchop(expected_prefix)).should be_true, "#{page} links #{url}, which images.sha256 lacks"
+      content.includes?("![").should be_false, "#{page} embeds a picture"
+      source_url = SOURCE_URL_LINE.match(content)
+      raise "#{page} has no source_url on developer.apple.com" unless source_url
+      content.scan(PICTURE_LINK) do |match|
+        match[1].should eq(source_url[1])
+        names_with_hashes.has_key?(match[2]).should be_true, "#{page} names #{match[2]}, which images.sha256 does not list"
         link_count += 1
       end
+      content.scan("[Picture: ").size.should eq(content.scan(PICTURE_LINK).size)
     end
+
     link_count.should be > 0
   end
 
-  it "names one media commit everywhere the repository links to the media repository" do
-    media_commit = media_commit_in_fetcher
-    list_of_other_commits = [] of String
-    list_of_tracked_paths.each do |path|
-      next unless path.ends_with?(".md") || path.ends_with?(".html") || path.ends_with?(".sh")
+  it "links no page to the private media repository" do
+    list_of_private_links = list_of_tracked_paths.select do |path|
+      next false unless path.ends_with?(".md") || path.ends_with?(".html")
       full_path = File.join(REPOSITORY_ROOT, path)
-      next unless File.exists?(full_path)
-      File.read(full_path).scan(MEDIA_COMMIT_REFERENCE) do |match|
-        list_of_other_commits << "#{path}: #{match[1]}" unless match[1] == media_commit
+      File.exists?(full_path) && File.read(full_path).matches?(PRIVATE_STORE_LINK)
+    end
+    list_of_private_links.should be_empty
+  end
+
+  it "tracks every picture the README and the icon guide show" do
+    tracked_paths = list_of_tracked_paths.to_set
+    LIST_OF_PICTURE_PAGES.each do |page|
+      list_of_pictures = File.read(File.join(REPOSITORY_ROOT, page)).scan(PAGE_PICTURE).map { |match| match[1]? || match[2] }
+      list_of_pictures.should_not be_empty
+      list_of_pictures.each do |picture|
+        tracked_paths.includes?(Path.posix(File.dirname(page), picture).normalize.to_s).should be_true, "#{page} shows #{picture}, which is not tracked"
       end
     end
-    list_of_other_commits.should be_empty
   end
 end

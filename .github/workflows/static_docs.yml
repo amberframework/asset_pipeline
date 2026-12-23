@@ -81,6 +81,19 @@ jobs:
           PROJECT_VERSION: ${{ steps.release_tag.outputs.version }}
         run: crystal docs -o _site --project-version "$PROJECT_VERSION"
 
+      # The README is the site's front page, and it shows pictures from
+      # docs/brand by relative path. Stop when one of them is missing.
+      - name: Add the README's pictures to the site
+        run: |
+          set -euo pipefail
+          mkdir -p _site/docs
+          cp -R docs/brand _site/docs/brand
+          pictures="$(grep -oE '(src|srcset)="docs/[^"]+"' README.md | cut -d'"' -f2 | sort -u)"
+          test -n "$pictures"
+          while IFS= read -r picture; do
+            test -f "_site/$picture" || { echo "::error::the site lacks $picture"; exit 1; }
+          done <<< "$pictures"
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:

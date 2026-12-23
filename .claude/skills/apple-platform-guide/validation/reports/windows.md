@@ -13,7 +13,7 @@ verdict_per_appearance:
 # Windows -- Validation note
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-window-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/windows), picture `components-window-intro.png`
 
 ## Verdict: SKIPPED
 

@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Maps -- Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/technologies-maps-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/maps), picture `technologies-maps-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/maps-macos-light.png)
+macOS light capture: `../screenshots/maps-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/maps-macos-dark.png)
+macOS dark capture: `../screenshots/maps-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/maps-ios-light.png)
+iOS light capture: `../screenshots/maps-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/maps-ios-dark.png)
+iOS dark capture: `../screenshots/maps-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

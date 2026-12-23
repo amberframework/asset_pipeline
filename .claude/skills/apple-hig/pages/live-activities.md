@@ -12,7 +12,7 @@ related: []
 
 A Live Activity lets people track the progress of an activity, event, or task at a glance.
 
-![A stylized representation of the Dynamic Island, in collapsed and expanded form, displaying the score of a live sporting event. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-live-activities-intro.png)
+[Picture: A stylized representation of the Dynamic Island, in collapsed and expanded form, displaying the score of a live sporting event. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `components-live-activities-intro.png`
 
 Live Activities let people keep track of tasks and events in glanceable locations across devices.  They go beyond push notifications, delivering frequent content and status updates over a few hours and letting people interact with the displayed information.
 
@@ -42,7 +42,7 @@ In iOS and iPadOS, your Live Activity appears throughout the system using these 
 
 In the Dynamic Island, the system uses the compact presentation when only one Live Activity is active. The presentation consists of two separate elements: one on the leading side of the TrueDepth camera and one on the trailing side. Despite its limited space, the compact presentation displays up-to-date information about your app’s Live Activity.
 
-![An illustration that shows the compact leading and compact trailing views in the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/type-compact.png)
+[Picture: An illustration that shows the compact leading and compact trailing views in the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `type-compact.png`
 
 For design guidance, see [Compact presentation](./live-activities.md).
 
@@ -50,7 +50,7 @@ For design guidance, see [Compact presentation](./live-activities.md).
 
 When multiple Live Activities are active, the system uses the minimal presentation to display two of them in the Dynamic Island. One appears attached to the Dynamic Island while the other appears detached. Depending on its content size, the detached minimal presentation appears circular or oval. As with the compact presentation, people tap the minimal presentation to open its app or touch and hold it to see the expanded presentation.
 
-![An illustration that shows the minimal presentation in the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/type-minimal.png)
+[Picture: An illustration that shows the minimal presentation in the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `type-minimal.png`
 
 For design guidance, see [Minimal presentation](./live-activities.md).
 
@@ -58,7 +58,7 @@ For design guidance, see [Minimal presentation](./live-activities.md).
 
 When people touch and hold a Live Activity in compact or minimal presentation, the system displays the expanded presentation.
 
-![An illustration that shows the expanded view in the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/type-expanded.png)
+[Picture: An illustration that shows the expanded view in the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `type-expanded.png`
 
 For design guidance, see [Expanded presentation](./live-activities.md).
 
@@ -66,11 +66,11 @@ For design guidance, see [Expanded presentation](./live-activities.md).
 
 The system uses the Lock Screen presentation to display a banner at the bottom of the Lock Screen. In this presentation, use a layout similar to the expanded presentation.
 
-![A screenshot of a Live Activity on the Lock Screen of iPhone that supports the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activity-lock-screen.png)
+[Picture: A screenshot of a Live Activity on the Lock Screen of iPhone that supports the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activity-lock-screen.png`
 
 When you alert people about Live Activity updates on devices that don’t support the Dynamic Island, the Lock Screen presentation briefly appears as a banner that overlays the Home Screen or other apps.
 
-![A screenshot of a Live Activity that appears as a banner on the Home Screen of iPhone without Dynamic Island support.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activity-notch.png)
+[Picture: A screenshot of a Live Activity that appears as a banner on the Home Screen of iPhone without Dynamic Island support.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activity-notch.png`
 
 For design guidance, see [Lock Screen presentation](./live-activities.md).
 
@@ -78,7 +78,7 @@ For design guidance, see [Lock Screen presentation](./live-activities.md).
 
 On iPhone in StandBy, your Live Activity appears in the minimal presentation. When someone taps it, it transitions to the Lock Screen presentation, scaled up by 2x to fill the screen. If your Lock Screen presentation uses a custom background color, the system automatically extends it to the whole screen to create a seamless, full-screen design.
 
-![An image that shows the Lock Screen presentation of a Live Activity in StandBy, scaled up by 2x, with a dotted border to indicate the 2x scaling of the Live Activity.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activity-standby-default-outline.png)
+[Picture: An image that shows the Lock Screen presentation of a Live Activity in StandBy, scaled up by 2x, with a dotted border to indicate the 2x scaling of the Live Activity.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activity-standby-default-outline.png`
 
 For design guidance, see [StandBy presentation](./live-activities.md).
 
@@ -100,13 +100,13 @@ For design guidance, see [StandBy presentation](./live-activities.md).
 
 **Ensure text is easy to read.** Use large, heavier-weight text — a medium weight or higher. Use small text sparingly and make sure key information is legible at a glance.
 
-![An illustration that shows text in the Dynamic Island that's small and difficult to read.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-text-incorrect-size.png)
+[Picture: An illustration that shows text in the Dynamic Island that's small and difficult to read.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-text-incorrect-size.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration that shows text in the Dynamic Island with heavier weights and legible size.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-text-correct-size.png)
+[Picture: An illustration that shows text in the Dynamic Island with heavier weights and legible size.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-text-correct-size.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 ### Creating Live Activity layouts
 
@@ -116,46 +116,46 @@ For design guidance, see [StandBy presentation](./live-activities.md).
 
 **Use familiar layouts for custom views and layouts.** Templates with default system margins and recommended text sizes are available in [Apple Design Resources](https://developer.apple.com/design/resources/). Using them helps your Live Activity remain legible at a glance and fit in with the visual language of its surroundings; for example, the Smart Stack on Apple Watch.
 
-![An illustration that shows content in the Dynamic Island with even margins.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-margins.png)
+[Picture: An illustration that shows content in the Dynamic Island with even margins.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-margins.png`
 
 **Use consistent margins and concentric placement.** Use even, matching margins between rounded shapes and the edges of the Live Activity, including corners, to ensure a harmonious fit. This prevents elements from poking into the rounded shape of the Live Activity and creating visual tension. For example, when placing a rounded rectangle near a corner of your Live Activity, match its corner radius to the outer corner radius of the Live Activity by subtracting the margin and using a SwiftUI container to apply the correct corner radius. For developer guidance, see [ContainerRelativeShape](https://developer.apple.com/documentation/SwiftUI/ContainerRelativeShape).
 
-![An illustration a Live Activity that draws content to the edge of the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-rounded-shapes.png)
+[Picture: An illustration a Live Activity that draws content to the edge of the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-rounded-shapes.png`
 
 Keep content compact and snug within a margin that’s concentric to the outer edge of the Live Activity.
 
-![An illustration that shows how a Live Activity places an icon too far from the edge of the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-content-incorrect-position.png)
+[Picture: An illustration that shows how a Live Activity places an icon too far from the edge of the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-content-incorrect-position.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration that shows how a Live Activity places an icon close to the edge of the Dynamic Island without poking into the rounded shape of the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-content-correct-position.png)
+[Picture: An illustration that shows how a Live Activity places an icon close to the edge of the Dynamic Island without poking into the rounded shape of the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-content-correct-position.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 **When separating a block of content, place it in an inset container shape or use a thick line.** Don’t draw content all the way to the edge of the Dynamic Island.
 
-![An illustration that shows how a Live Activity draws content all the way to the edge of the Dynamic Island to separate content.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-separating-content-incorrect.png)
+[Picture: An illustration that shows how a Live Activity draws content all the way to the edge of the Dynamic Island to separate content.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-separating-content-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration of a Live Activity with content in an inset, rounded shape to group it together.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-separating-content-pill.png)
+[Picture: An illustration of a Live Activity with content in an inset, rounded shape to group it together.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-separating-content-pill.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
-![An illustration of a Live Activity that uses a line to separate a block of content.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-separating-content-separator.png)
+[Picture: An illustration of a Live Activity that uses a line to separate a block of content.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-separating-content-separator.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 > **Tip:**
 > To align nonrounded content in the rounded corners of the Live Activity view, it may be helpful to blur the nonrounded content in your drawing tool. When the content is blurred, it may be easier to find the positioning that best aligns with the outer perimeter of the view.
 
-![An illustration that shows a Live Activity with blurred text that's too far from the edge of the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-blur-content-incorrect-position.png)
+[Picture: An illustration that shows a Live Activity with blurred text that's too far from the edge of the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-blur-content-incorrect-position.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration that shows a Live Activity with blurred text that's close to the edge of the Dynamic Island without poking into the rounded shape of the Dynamic Island.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-blur-content-correct-position.png)
+[Picture: An illustration that shows a Live Activity with blurred text that's close to the edge of the Dynamic Island without poking into the rounded shape of the Dynamic Island.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-blur-content-correct-position.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 **Dynamically change the height of your Live Activity on the Lock Screen or in the expanded presentation.** When there’s less information to show, reduce the height of the Live Activity to only use the space needed for the content. When more information becomes available, increase the height to display additional content. For example, a rideshare app might display a more compact Live Activity without additional details while it locates a driver. The app’s height extends as more information is available to display the estimated pickup time, driver details, and so on.
 
@@ -215,13 +215,13 @@ Your Live Activity needs to support all locations, devices, and their correspond
 
 **Keep content as narrow as possible and ensure it’s snug against the TrueDepth camera.** Try not to obscure key information in the status bar, and don’t add padding between content and the TrueDepth camera. Maintain a balanced layout with similarly sized views for both leading and trailing elements; for example, use shortened units or less precise data to maintain appropriate width and balance.
 
-![An illustration that shows a compact presentation that appears unbalanced and too wide because it uses padding around the TrueDepth camera.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-unbalanced-content.png)
+[Picture: An illustration that shows a compact presentation that appears unbalanced and too wide because it uses padding around the TrueDepth camera.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-unbalanced-content.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration that shows a compact presentation that’s snug around the TrueDepth camera.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-balanced-content.png)
+[Picture: An illustration that shows a compact presentation that’s snug around the TrueDepth camera.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-balanced-content.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 **Link to relevant app content.** When people tap a compact Live Activity, open your app directly to the related details. Ensure both leading and trailing elements link to the same screen.
 
@@ -235,13 +235,13 @@ Your Live Activity needs to support all locations, devices, and their correspond
 
 **Wrap content tightly around the TrueDepth camera.** Arrange content close to the TrueDepth camera, and try to avoid leaving too much room around it to use space more efficiently and to help diminish the camera’s presence.
 
-![An illustration that shows an expanded presentation of a Live Activity that leaves empty space next to the TrueDepth camera.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-layout-incorrect.png)
+[Picture: An illustration that shows an expanded presentation of a Live Activity that leaves empty space next to the TrueDepth camera.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-layout-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `crossout.png`
 
-![An illustration that shows an expanded presentation of a Live Activity that uses the space next to the TrueDepth camera.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activities-layout-correct.png)
+[Picture: An illustration that shows an expanded presentation of a Live Activity that uses the space next to the TrueDepth camera.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activities-layout-correct.png`
 
-![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `checkmark.png`
 
 ### Lock Screen presentation
 
@@ -265,7 +265,7 @@ Your Live Activity needs to support all locations, devices, and their correspond
 
 **Verify your design in Night Mode.** In Night Mode, the system applies a red tint to your Live Activity. Check that your Live Activity design uses colors that provide enough contrast in Night Mode.
 
-![A Live Activity, scaled to fill the screen on iPhone in StandBy.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/live-activity-standby-night-mode.png)
+[Picture: A Live Activity, scaled to fill the screen on iPhone in StandBy.](https://developer.apple.com/design/human-interface-guidelines/live-activities) `live-activity-standby-night-mode.png`
 
 ## CarPlay
 

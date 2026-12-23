@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Image views -- Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-image-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/image-views), picture `components-image-view-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/image-views-macos-light.png)
+macOS light capture: `../screenshots/image-views-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/image-views-macos-dark.png)
+macOS dark capture: `../screenshots/image-views-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/image-views-ios-light.png)
+iOS light capture: `../screenshots/image-views-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/image-views-ios-dark.png)
+iOS dark capture: `../screenshots/image-views-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 
