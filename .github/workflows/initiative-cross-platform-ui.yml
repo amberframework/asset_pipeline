@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [with-repair, before]
+        code: [short-wait, long-wait]
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -24,7 +24,7 @@ jobs:
           export DEVELOPER_DIR="$x/Contents/Developer"
           xcodebuild -version
           cd swift/AssetPipelineSwiftKit
-          if [ "${{ matrix.code }}" = before ]; then git fetch -q --depth 1 origin 00c4fbe2f5c5caf86a89c39e62ddb16bb9fe1e3c; git checkout -q 00c4fbe2f5c5caf86a89c39e62ddb16bb9fe1e3c -- Sources Tests; fi
+          if [ "${{ matrix.code }}" = long-wait ]; then sed -i '' 's/addingTimeInterval(0\.1)/addingTimeInterval(2.0)/' Tests/AssetPipelineSwiftKitTests/FloatingLabelFieldTests.swift; fi
           git rev-parse HEAD; git diff --stat HEAD
           code=0; swift test --force-resolved-versions --filter "FloatingLabelFieldTests|GlassPlacementTests" > ../../out.log 2>&1 || code=$?
           grep -E "error:|failed|passed|Executed|skipped|Fatal|crash|signal" ../../out.log || true
