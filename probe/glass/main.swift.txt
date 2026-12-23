@@ -1,0 +1,38 @@
+import SwiftUI
+import UIKit
+
+func page(_ title: String, lines: Int = 26) -> UIView {
+    let stack = UIStackView(); stack.axis = .vertical; stack.spacing = 8; stack.alignment = .leading
+    stack.isLayoutMarginsRelativeArrangement = true; stack.layoutMargins = .init(top: 24, left: 20, bottom: 0, right: 20)
+    let head = UILabel(); head.text = title; head.font = .boldSystemFont(ofSize: 28); stack.addArrangedSubview(head)
+    for i in 1...lines { let l = UILabel(); l.text = "Line \(i) of the content of this screen"; stack.addArrangedSubview(l) }
+    stack.addArrangedSubview(UIView()); return stack
+}
+struct Rep: UIViewRepresentable { let v: UIView; func makeUIView(context: Context) -> UIView { v }; func updateUIView(_: UIView, context: Context) {} }
+
+@main struct GlassApp: App {
+    let place = UserDefaults.standard.string(forKey: "place") ?? "tab"
+    @MainActor func view() -> UIView {
+        switch place {
+        case "tab":
+            let o = TabViewOverrides(); o.tabLabels = ["Home", "Library"]; o.tabIcons = ["house", "books.vertical"]
+            return TabViewFacade.makeTabView(childViews: [page("Tab view"), page("Library")], overrides: o)
+        case "sheet":
+            let o = SheetOverrides(); o.isPresented = true; o.detents = ["medium"]
+            return SheetFacade.makeSheet(childViews: [page("Sheet", lines: 6)], overrides: o, dismissToken: 0)
+        case "popover":
+            let o = PopoverOverrides(); o.isPresented = true; o.preferredWidth = 320; o.preferredHeight = 300
+            return PopoverFacade.makePopover(childViews: [page("Popover", lines: 6)], overrides: o, dismissToken: 0)
+        case "toolbar":
+            let o = ToolbarOverrides(); o.title = "Toolbar"; o.itemLabels = ["Add", "Share"]; o.itemIcons = ["plus", "square.and.arrow.up"]; o.itemTokens = [0, 0]; o.itemPlacements = ["primary", "primary"]
+            return ToolbarFacade.makeToolbar(childViews: [], overrides: o)
+        default:
+            return NavigationSplitViewFacade.makeNavigationSplitView(childViews: [page("Sidebar", lines: 8), page("Content", lines: 8), page("Detail", lines: 8)], overrides: NavigationSplitViewOverrides())
+        }
+    }
+    var body: some Scene { WindowGroup {
+        if place == "toolbar" { NavigationStack { ZStack { Rep(v: page("Behind the toolbar host")); Rep(v: view()) } } }
+        else if place == "tab" || place == "split" { Rep(v: view()).ignoresSafeArea(edges: place == "split" ? .all : []) }
+        else { ZStack { Rep(v: page("Behind")); Rep(v: view()).frame(width: 10, height: 10) } }
+    } }
+}

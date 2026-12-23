@@ -39,10 +39,66 @@ module InitiativeDemo
     "demo-tier-three",
   ]
 
+  # How a platform lays out a screen's root column.
+  enum ColumnLayout
+    # The browser shrinks the column from its design width down to 320 px.
+    Web
+    # The window is wider than every column, so the design width is exact.
+    Mac
+    # The column is as wide as the phone's safe area, up to the design width.
+    Phone
+
+    def self.current : ColumnLayout
+      {% if flag?(:ios) %}
+        Phone
+      {% elsif flag?(:macos) %}
+        Mac
+      {% else %}
+        Web
+      {% end %}
+    end
+  end
+
   # The width a phone leaves for content: its safe area less *margins* (both
   # sides together), up to *design_width*.
   def self.phone_width(design_width : Float64, margins : Float64) : Float64
     (UI::DesignTokens::DeviceMetrics.current.content_width_pt - margins).clamp(0.0, design_width)
+  end
+
+  # Sizes a screen's root column and returns the width inside its padding.
+  # The native renderers lay a view out at one width, so they get the same
+  # minimum and maximum.
+  def self.fit_column(root : UI::VStack, design_width : Float64,
+                      layout : ColumnLayout = ColumnLayout.current) : Float64
+    column = layout.phone? ? phone_width(design_width, margins: 0.0) : design_width
+    root.minimum_width = layout.web? ? 320.0 : column
+    root.maximum_width = column
+    (column - root.padding.leading - root.padding.trailing).clamp(0.0, nil)
+  end
+
+  # Lays a wrapping paragraph out in *width*. The web and the phone cap the
+  # label. A Mac label wraps at the width of its row, so it gets a row; with a
+  # cap of its own it is measured on one line and cut off.
+  def self.paragraph(text : UI::Label, width : Float64, layout : ColumnLayout = ColumnLayout.current) : UI::View
+    unless layout.mac?
+      text.maximum_width = width
+      return text
+    end
+    row = UI::HStack.new(spacing: 0.0)
+    row.minimum_width = width
+    row.maximum_width = width
+    row << text
+  end
+
+  # A row for a label, a spacer and a control. On a phone it is as wide as the
+  # column, so controls line up at the trailing edge, as in iOS Settings.
+  def self.control_row(width : Float64, layout : ColumnLayout = ColumnLayout.current) : UI::HStack
+    row = UI::HStack.new(spacing: 12.0)
+    if layout.phone?
+      row.minimum_width = width
+      row.maximum_width = width
+    end
+    row
   end
 
   # Build the requested screen as a UI::View.  Used by the per-platform
