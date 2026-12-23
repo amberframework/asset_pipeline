@@ -1,7 +1,28 @@
 require "spec"
 require "../../../samples/pet_tracker/store"
 
+# Numeric equality alone accepts signed positions.
+private class IndexedPetStore < PetTracker::Store
+  def position_of(id : String) : UInt32?
+    pet_position(id)
+  end
+end
+
 describe PetTracker::Store do
+  it "locates the first and last records and leaves a missing ID alone" do
+    store = IndexedPetStore.new("03")
+    store.position_of("1").should eq(0_u32)
+    store.position_of("3").should eq(2_u32)
+    store.position_of("4").should be_nil
+    store.dispatch("toggle", "1")
+    store.pets.first.adopted?.should be_true
+    store.pets.last.adopted?.should be_false
+    store.dispatch("toggle", "3")
+    store.pets.last.adopted?.should be_true
+    store.dispatch("toggle", "4")
+    store.revision.should eq(2_u64)
+  end
+
   it "persists 400 graphemes and refuses the next one in drafts and archives" do
     store = PetTracker::Store.new("06")
     notes = "é" * 198 + "e\u0301" * 201 + "👩🏽‍⚕️"

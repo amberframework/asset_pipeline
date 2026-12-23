@@ -210,9 +210,10 @@ module PetTracker
       @notice = ""
     end
 
-    private def pet_position(value : String) : Int32?
-      id = value.to_u32?
-      @pets.index { |record| record.id == id } if id
+    private def pet_position(value : String) : UInt32?
+      return unless id = value.to_u32?
+      position = @pets.index { |record| record.id == id }
+      position.to_u32 if position
     end
 
     private def form_action(action : String, value : String) : Nil
