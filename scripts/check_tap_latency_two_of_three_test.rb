@@ -36,6 +36,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     poster.define_singleton_method(:already_reported?) { |_sha| false }
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
     poster.define_singleton_method(:touches_native_ui?) { |_paths| true }
+    poster.define_singleton_method(:last_measured_main_sha) { nil }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
     poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
     poster.define_singleton_method(:pool_jobs_waiting?) { false }
@@ -325,6 +326,17 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert_equal 2, @starts
     assert_equal "error", final_status[1]
     assert_includes final_status[2], "run 2: the lane did not finish (run 1 FAIL 1, run 2 ERROR)"
+  end
+
+  # A run that stopped early says nothing of the gates it never reached.
+  def test_the_tally_calls_a_gate_held_only_in_a_run_of_every_row
+    runs = [["failure", ["gc / stall_count"], true], ["failure", [CheckTapLatencyForOpenBranches::NO_GATE_LINE], false], ["success", [], true], ["error", [], false]]
+    runs = runs.each_with_index.map { |(state, failing, complete), index| { number: index + 1, state: state, verdict: "", tables: "", tracked: [], failing: failing, every_row_has_a_verdict: complete } }
+    @poster.singleton_class.send(:remove_method, :comment_runs) if @poster.singleton_methods.include?(:comment_runs)
+    body = nil
+    @poster.define_singleton_method(:github_post) { |_path, posted| body = posted["body"] }
+    @poster.send(:comment_runs, 56, SHA, "verdict", runs, [])
+    assert_includes body, "| `gc / stall_count` | failed | no result | held | no result | 1 of 4 |"
   end
 
   def test_a_failed_run_with_no_gate_line_counts_as_one_failed_entry

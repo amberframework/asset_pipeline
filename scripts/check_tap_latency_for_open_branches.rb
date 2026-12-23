@@ -2040,17 +2040,16 @@ class CheckTapLatencyForOpenBranches
   end
 
   # A pull request's whole diff; for main, everything since the last commit
-  # on main whose every row has a verdict, or nil when that is unknown.
+  # on main that already carries this status (or the head commit alone).
   def list_of_changed_paths(candidate)
     if candidate[:pull_number]
       github_get_all("repos/#{@repo}/pulls/#{candidate[:pull_number]}/files?per_page=100").flat_map { |file| paths_of(file) }
     else
-      base = candidate[:release_branch] ? "main" : last_measured_main_sha
-      # With no measured commit to compare against, or more files than GitHub
-      # lists, the changes are unknown, so the lane runs.
+      base = candidate[:release_branch] ? "main" : last_reported_main_sha
+      # With no reported commit to compare against, the commits in between
+      # are unknown, so the lane runs.
       return nil unless base
-      files = github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", [])
-      files.size >= GITHUB_COMPARE_FILES_LIMIT ? nil : files.flat_map { |file| paths_of(file) }
+      github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", []).flat_map { |file| paths_of(file) }
     end
   end
 
@@ -2069,9 +2068,31 @@ class CheckTapLatencyForOpenBranches
     [file["filename"], file["previous_filename"]].compact.uniq
   end
 
-  # The last commit of main whose every row has a verdict, from this host's
-  # own record (record_lane_verdict). Past any other commit, the changes are
-  # still to be measured. With none on record the lane runs.
+  def last_reported_main_sha
+    commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
+    commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
+      combined = github_get("repos/#{@repo}/commits/#{sha}/status")
+      combined.fetch("statuses", []).any? { |status| [@context, LEGACY_CONTEXT].include?(status["context"]) && status["state"] != "pending" }
+    end
+  end
+
+  # Whether a commit needs the lane. Main's changes count since the last of
+  # its commits whose every row has a verdict on this host's record: past any
+  # other commit they are still to be measured. A host with an older record,
+  # or none, only finds more to measure. Which host the commit belongs to is
+  # decided apart from this (resolve_baseline), from list_of_changed_paths,
+  # which reads GitHub alone and so is the same on every host.
+  def needs_the_lane?(candidate, list_of_paths)
+    unless candidate[:pull_number] || candidate[:release_branch]
+      base = last_measured_main_sha
+      return true unless base
+      list_of_paths = github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", []).flat_map { |file| paths_of(file) }
+    end
+    # As many files as GitHub lists of a comparison may be more.
+    return true if !candidate[:pull_number] && list_of_paths && list_of_paths.size >= GITHUB_COMPARE_FILES_LIMIT
+    touches_native_ui?(list_of_paths)
+  end
+
   def last_measured_main_sha
     measured = read_records("lane_verdicts.jsonl", Time.at(0)).select { |record| record["row_set"] == "every" && record["every_row_has_a_verdict"] == true }
     commits = github_get("repos/#{@repo}/commits?sha=main&per_page=100")
@@ -2196,7 +2217,7 @@ class CheckTapLatencyForOpenBranches
       return unless release_head(candidate) == sha
     end
     list_of_paths = list_of_changed_paths(candidate)
-    unless touches_native_ui?(list_of_paths)
+    unless needs_the_lane?(candidate, list_of_paths)
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
       return
     end
@@ -3695,7 +3716,7 @@ class CheckTapLatencyForOpenBranches
               header = "| Gate | " + list_of_runs.map { |run| "Run #{run[:number]}" }.join(" | ") + " | Failed in |"
               divider = "|---|" + list_of_runs.map { "---" }.join("|") + "|---|"
               rows = tally.map do |gate, count|
-                cells = list_of_runs.map { |run| run[:failing].include?(gate) ? "failed" : (%w[success failure].include?(run[:state]) ? "held" : "no result") }
+                cells = list_of_runs.map { |run| run[:failing].include?(gate) ? "failed" : (run[:every_row_has_a_verdict] ? "held" : "no result") }
                 "| `#{gate}` | #{cells.join(" | ")} | #{count} of #{list_of_runs.size}#{count >= RUNS_A_GATE_MUST_FAIL ? " (fails)" : ""} |"
               end
               "\n\n" + ([header, divider] + rows).join("\n")

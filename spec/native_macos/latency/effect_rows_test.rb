@@ -5,6 +5,8 @@
 #
 #   /usr/bin/ruby spec/native_macos/latency/effect_rows_test.rb
 require "minitest/autorun"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require "fileutils"
 require "yaml"
@@ -716,17 +718,21 @@ class EffectRowsTest < Minitest::Test
   RE_RUNS = {
     "completed, crossed again" => { run: [{}, nil], gates: { "first_mount_ms" => "FAIL" }, decides: :rerun },
     "completed, held" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS" }, decides: :pardon },
+    "completed, held, and a gate that held in the first run crossed" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "stall_count" => "FAIL" }, decides: :pardon,
+                                                                          says: "re-run of press crossed stall_count (90.1), which held in the first run\n" },
     "failed (killed, exited, left no samples, or one of its repeats did)" => { run: [nil, "press: exit 9"], gates: {}, decides: :first },
     "failed (its samples could not be read)" => { raises: ArgumentError, decides: :first },
     "missing (the gate was not measured)" => { run: [{}, nil], gates: { "taps_analyzed" => "PASS" }, decides: :first },
-    "incomplete (it lost a tap)" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "taps_analyzed" => "FAIL" }, decides: :first },
+    "incomplete (it lost a tap)" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "taps_analyzed" => "FAIL" }, decides: :first,
+                                     says: "re-run of press crossed taps_analyzed (90.1), which held in the first run\n" },
   }.freeze
 
   def test_the_load_that_decides_belongs_to_the_run_that_decides
     RE_RUNS.each do |again, ended|
       [1.2, 5.6].product([1.2, 5.6]).each do |first, rerun|
-        status, verdict, = lane_verdict(first: first, rerun: rerun, again: again)
+        status, verdict, output = lane_verdict(first: first, rerun: rerun, again: again)
         why = "#{again}; first run #{first}, re-run #{rerun}"
+        assert_equal ended.key?(:says), output.include?(ended.fetch(:says, "which held in the first run")), why
         next assert_equal([0, "tap-latency lane: PASS (1 gates; 0 known failures held at baseline; 1 single-event miss pardoned after a re-run)"], [status, verdict], why) if ended[:decides] == :pardon
         deciding = ended[:decides] == :rerun ? rerun : first
         expected = deciding == 1.2 ? [1, "tap-latency lane: FAIL (1 of 1 gates crossed)"] : [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"]
@@ -797,5 +803,70 @@ class EffectRowsTest < Minitest::Test
     tokens = TapLatencyAnalysis.motion_token_ms
     [80.0, 100.0, 150.0, 240.0, 420.0, 735.0].each { |token| assert_includes tokens, token }
     refute_includes tokens, 1000.0, "holds and delays are not motion"
+  end
+end
+
+# --reference-dir DIR of the lane's runner: an effect row's reference row is
+# left to the earlier shard that measured it only when DIR holds its samples.
+class ReferenceDirCommandTest < Minitest::Test
+  RUNNER = File.expand_path("run_tap_latency_lane.rb", __dir__)
+  EFFECT = { "row_name" => "effect_test", "slug" => "test", "target" => "added_view", "motion" => "loop", "scenario" => "press", "base_row_name" => "press",
+             "used_in_lists" => false, "reacts_to_hover" => false, "on_tapped_control" => false }.freeze
+
+  def setup
+    @work = Dir.mktmpdir
+    @earlier = File.join(@work, "earlier")
+    @probe = File.join(@work, "probe")
+    # Lists the effect row; as a measurement it ends at once, which the lane
+    # reports with the row's name.
+    File.write(@probe, "#!/bin/sh\n[ -n \"$PROBE_LIST_EFFECT_ROWS\" ] || exit 9\necho '#{JSON.generate([EFFECT])}'\n")
+    File.chmod(0o755, @probe)
+  end
+
+  def teardown
+    FileUtils.rm_rf(@work)
+  end
+
+  def run_lane(*arguments)
+    output, status = Open3.capture2e(RbConfig.ruby, RUNNER, "--probe", @probe, "--out", File.join(@work, "out"), "--only", "effect_test", *arguments, chdir: @work)
+    [status.exitstatus, output]
+  end
+
+  def measured_rows(*arguments)
+    code, output = run_lane(*arguments)
+    assert_equal 2, code, output
+    output.scan(/^(\S+) +exit 9$/).flatten
+  end
+
+  def samples(row)
+    FileUtils.mkdir_p(File.join(@earlier, row))
+    File.write(File.join(@earlier, row, "rows.txt"), "")
+  end
+
+  def test_without_the_option_the_reference_row_is_measured_here
+    assert_equal %w[press effect_test], measured_rows
+  end
+
+  def test_a_folder_with_the_reference_rows_samples_saves_measuring_it
+    samples("press")
+    assert_equal %w[effect_test], measured_rows("--reference-dir", @earlier)
+    assert_equal %w[effect_test], measured_rows("--reference-dir", "earlier"), "relative to the working folder"
+  end
+
+  def test_a_folder_without_its_samples_never_stands_for_a_measurement
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "no folder"
+    FileUtils.mkdir_p(File.join(@earlier, "press"))
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "no samples"
+    samples("press_120")
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "another row's samples"
+    file = File.join(@work, "file")
+    File.write(file, "")
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", file), "a file"
+  end
+
+  def test_the_option_needs_a_value
+    code, output = run_lane("--reference-dir")
+    assert_equal 1, code
+    assert_includes output, "missing argument: --reference-dir"
   end
 end

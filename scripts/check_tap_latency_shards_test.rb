@@ -365,6 +365,7 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     poster = @poster
     poster.define_singleton_method(:already_reported?) { |_sha| false }
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
+    poster.define_singleton_method(:last_measured_main_sha) { nil }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
     poster.define_singleton_method(:pool_jobs_waiting?) { false }
     poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
@@ -616,13 +617,21 @@ class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
     "three complete runs" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, state: "success", field: true, rows: 3 },
     "a second run that never ran" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => NEVER_RAN }, state: "error", field: false, rows: 1 },
     "a second run whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
-    "a newer head before the second run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: true, state: "success", field: false, rows: 1 },
+    "a second run on a newer head" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 1 },
+    "a newer head before the second run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: 2, state: "success", field: false, rows: 1 },
+    "a first run whose probe did not finish" => { on: %w[pull], shards: { [1, 2] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
+    "two runs whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [UNFINISHED], [2, 1] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
+    "a third run whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
+    "a third run that never ran" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => NEVER_RAN }, state: "error", field: false, rows: 2 },
+    "a newer head before the third run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: 3, state: "success", field: false, rows: 2 },
+    "a third run on a newer head" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [3, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 2 },
     # check_and_report without a run.
     "a probe that did not build" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| ["error", "the probe did not build"] } }, state: "error", field: nil, rows: 0 },
     "a newer head during the build" => { on: %w[pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| @superseded_by = "9" * 40; nil } }, state: "success", field: nil, rows: 0 },
+    "an exception after the verdict" => { on: %w[pull], arrange: ->(test) { test.stub_poster(:comment_tables) { |*_arguments| raise "HTTP 502" } }, state: "error", field: nil, cached: true, rows: 1 },
     "an exception" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:run_shard) { |_sha, _log| raise "disk full" } }, state: "error", field: nil, rows: 0 },
     "no lane at the commit" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_checkout) { |_sha, **_options| nil } }, state: "success", field: nil, rows: 0 },
-    "no change to the native UI" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:list_of_changed_paths) { |_candidate| ["README.md"] } }, state: "success", field: nil, rows: 0 },
+    "no change to the native UI" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:needs_the_lane?) { |_candidate, _paths| false } }, state: "success", field: nil, rows: 0 },
     "a cached verdict" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:post_cached_verdict) { |sha, _note| post_status(sha, "success", "(cached)"); true } }, state: "success", field: nil, rows: 0 },
   }.freeze
 
@@ -650,7 +659,7 @@ class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
       record = @poster.method(:record_shard)
       stub_poster(:record_shard) { |*arguments| test.instance_variable_set(:@newer, "9" * 40); record.call(*arguments) }
     end
-    stub_poster(:still_the_head?) { |_candidate| false } if ending[:head_moves]
+    stub_poster(:still_the_head?) { |_candidate| @run_number < ending[:head_moves] } if ending[:head_moves]
     File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate("press" => PARDONED_TWICE)) if ending[:history]
   end
 
@@ -660,6 +669,7 @@ class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
   end
 
   def comparison_point(*list_of_shas)
+    @poster.singleton_class.send(:remove_method, :last_measured_main_sha) if @poster.singleton_methods.include?(:last_measured_main_sha)
     stub_poster(:github_get) { |_path| list_of_shas.map { |sha| { "sha" => sha } } }
     @poster.send(:last_measured_main_sha)
   end
@@ -672,7 +682,7 @@ class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
         assert_equal ending[:state], check(on == "main" ? nil : 56).first, why
         assert_equal [ending[:field]].compact, verdict_records.map { |record| record["every_row_has_a_verdict"] }, why
         complete = ending[:field] == true
-        assert_equal complete, File.file?(@poster.send(:verdict_cache_path)), "#{why}: cached"
+        assert_equal ending.fetch(:cached, complete), File.file?(@poster.send(:verdict_cache_path)), "#{why}: cached"
         assert_equal ending[:rows], history.fetch("press", []).size, "#{why}: pardon history"
         if complete
           assert_equal SHA, comparison_point("f" * 40, SHA), why
@@ -694,39 +704,15 @@ class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
     assert_nil comparison_point("old", "narrow")
   end
 
-  # The review's sequence: a measured commit, a native change whose probe did
-  # not finish, and a head that changes only a document.
-  def test_a_native_change_whose_run_did_not_finish_is_measured_with_the_next_commit
-    measured, unfinished, head = %w[1 2 3].map { |digit| digit * 40 }
-    changes = { unfinished => ["src/ui/native/button.cr"], head => ["README.md"] }
-    main = [measured]
-    @poster.singleton_class.send(:remove_method, :list_of_changed_paths)
-    stub_poster(:github_get) do |path|
-      next main.reverse.map { |sha| { "sha" => sha } } if path.include?("commits?")
-      from, to = path[/compare\/(.*)\z/, 1].split("...")
-      { "files" => main[(main.index(from) + 1)..main.index(to)].flat_map { |sha| changes[sha] }.map { |name| { "filename" => name } } }
-    end
-    run = ->(sha) { @shard_runs.clear; @poster.send(:check_and_report, { sha: sha, pull_number: nil }); [@statuses.last[0], @shard_runs.size] }
-    assert_equal ["success", 3], run.call(measured), "with no commit on record the lane runs"
-    main << unfinished
-    @scripted[[1, 1]] = [UNFINISHED]
-    assert_equal ["failure", 1], run.call(unfinished)
-    main << head
-    assert_equal ["src/ui/native/button.cr", "README.md"], @poster.send(:list_of_changed_paths, { sha: head })
-    assert_equal ["success", 3], run.call(head)
-    main << "4" * 40
-    changes["4" * 40] = ["README.md"]
-    assert_equal ["success", 0], run.call("4" * 40), "past a complete run a document needs no lane"
-  end
-
-  # GitHub cuts the list at 300 files, so 300 may be more.
-  def test_a_comparison_as_long_as_github_lists_is_unknown
-    @poster.singleton_class.send(:remove_method, :list_of_changed_paths)
+  # GitHub cuts the list of a comparison at 300 files, so 300 may be more.
+  def test_a_comparison_as_long_as_github_lists_needs_the_lane
     stub_poster(:last_measured_main_sha) { "old" }
-    { 0 => 0, 299 => 299, 300 => nil }.each do |listed, known|
-      stub_poster(:github_get) { |_path| { "files" => Array.new(listed) { |index| { "filename" => "file#{index}" } } } }
-      paths = @poster.send(:list_of_changed_paths, { sha: SHA })
-      known ? assert_equal(known, paths.size) : assert_nil(paths)
+    { 0 => false, 299 => false, 300 => true }.each do |listed, needed|
+      names = Array.new(listed) { |index| "docs/#{index}.md" }
+      stub_poster(:github_get) { |_path| { "files" => names.map { |name| { "filename" => name } } } }
+      assert_equal needed, @poster.send(:needs_the_lane?, { sha: SHA }, []), "main, #{listed}"
+      assert_equal needed, @poster.send(:needs_the_lane?, { sha: SHA, release_branch: "release/1" }, names), "a release branch, #{listed}"
+      refute @poster.send(:needs_the_lane?, { sha: SHA, pull_number: 56 }, names), "a pull request's list has pages"
     end
   end
 end

@@ -285,3 +285,128 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     assert_operator CheckTapLatencyForOpenBranches::STALE_PENDING_SECONDS, :>, CheckTapLatencyForOpenBranches::POOLED_LANE_DEADLINE_SECONDS
   end
 end
+
+# Two minis with records of their own, one GitHub: the real check_and_report of
+# each, with GitHub, the checkout and the lane itself as stand-ins.
+class CheckTapLatencyOwnershipTest < Minitest::Test
+  LATENCY = "spec/native_macos/latency"
+  HOSTS = %w[m4-mini-01 m4-mini-02].freeze
+  CHANGES = { "native" => ["src/ui/native/button.cr"], "document" => ["README.md"], "baseline.json" => ["#{LATENCY}/baseline.json"],
+              "both baselines" => ["#{LATENCY}/baseline.json", "#{LATENCY}/baseline.m4-mini-02.json"] }.freeze
+
+  def setup
+    @work = Dir.mktmpdir
+    @main = []
+    @changes = {}
+    @statuses = Hash.new { |hash, sha| hash[sha] = [] }
+    @lanes = []
+    @unfinished = []
+  end
+
+  def teardown
+    FileUtils.rm_rf(@work)
+  end
+
+  def commit(sha, kind)
+    @main << sha
+    @changes[sha] = CHANGES.fetch(kind)
+  end
+
+  def github_get(path)
+    case path
+    when %r{/commits\?} then @main.reverse.map { |sha| { "sha" => sha } }
+    when %r{/commits/(\w+)/statuses} then @statuses[$1]
+    when %r{/commits/(\w+)/status\z} then { "statuses" => @statuses[$1].first(1) }
+    when %r{/compare/(\w+)\.\.\.(\w+)\z} then { "files" => @main[(@main.index($1) + 1)..@main.index($2)].flat_map { |sha| @changes[sha] }.map { |name| { "filename" => name } } }
+    else raise "no stand-in for #{path}"
+    end
+  end
+
+  def post_status(sha, state, description)
+    @posted = @posted.to_i + 1
+    @statuses[sha].unshift("id" => @posted, "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => state, "description" => description, "created_at" => Time.now.utc.iso8601)
+    @statuses[sha].first
+  end
+
+  def state_dir(host)
+    File.join(@work, host, "state").tap { |dir| FileUtils.mkdir_p([dir, File.join(@work, host, "logs")]) }
+  end
+
+  # A full verdict of *sha* on this host's own record.
+  def measured_on(host, sha)
+    File.write(File.join(state_dir(host), "lane_verdicts.jsonl"), JSON.generate("at" => Time.now.utc.iso8601, "sha" => sha, "row_set" => "every", "every_row_has_a_verdict" => true) + "\n", mode: "a")
+  end
+
+  def pass_of(host, sha)
+    state_dir(host)
+    test = self
+    lanes, unfinished = @lanes, @unfinished
+    checkout = File.join(@work, host, "checkout")
+    poster = CheckTapLatencyForOpenBranches.new(["--work", File.join(@work, host), "--host", host])
+    poster.define_singleton_method(:github_get) { |path| test.github_get(path) }
+    poster.define_singleton_method(:github_post) { |path, body| Struct.new(:body).new(JSON.generate(test.post_status(path[/\w+\z/], body["state"], body["description"]))) }
+    poster.define_singleton_method(:sleep) { |_seconds| nil }
+    poster.define_singleton_method(:lane_waits_for_unpausable_job) { nil }
+    poster.define_singleton_method(:toolchain_id) { "f" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    poster.define_singleton_method(:start_run) { |label| @run_id, @checkout_dir, @lane_tmp = label, checkout, checkout }
+    poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_checkout) do |_sha, **_options|
+      FileUtils.mkdir_p(File.join(checkout, LATENCY))
+      File.write(File.join(checkout, "Makefile"), "--baseline $(LATENCY_BASELINE)\n")
+      %w[thresholds.yml baseline.json baseline.m4-mini-02.json].each { |name| File.write(File.join(checkout, LATENCY, name), "{}\n") }
+    end
+    poster.define_singleton_method(:select_rows) { |_sha, _candidate, _paths| TapLatencyRowSelection.new(nil, head: nil, base: nil).perform }
+    poster.define_singleton_method(:prepare_probe) { |_sha| nil }
+    poster.define_singleton_method(:run_lane) do |measured|
+      lanes << [host, measured]
+      next ["failure", "tap-latency lane: FAIL (probe did not finish)", "", "", false] if unfinished.include?(measured)
+      ["success", "tap-latency lane: PASS (10 gates)", "", "rows run: press\n", true]
+    end
+    poster.send(:check_and_report, { sha: sha, pull_number: nil })
+  end
+
+  # Both hosts look at the newest commit, twice each; returns who measured it.
+  def lanes_of(sha, order = HOSTS)
+    2.times { order.each { |host| pass_of(host, sha) } }
+    assert_includes %w[success failure], @statuses[sha].first["state"], "#{sha} has its status"
+    @lanes.select { |_host, measured| measured == sha }.map(&:first)
+  end
+
+  # Mini 02 has measured A and mini 01 nothing; B re-records mini 01's baseline
+  # alone; C comes after mini 01 measured B; D does not finish.
+  def test_hosts_with_different_records_leave_no_commit_to_each_other
+    [HOSTS, HOSTS.reverse].each do |order|
+      teardown
+      setup
+      { "a1" => ["native", "m4-mini-02"], "b2" => ["baseline.json", "m4-mini-01"], "c3" => ["native", "m4-mini-02"],
+        "d4" => ["native", "m4-mini-02"], "e5" => ["document", "m4-mini-02"] }.each do |sha, (kind, owner)|
+        commit(sha, kind)
+        @unfinished << sha if sha == "d4"
+        assert_equal [owner], lanes_of(sha, order), "#{sha} (#{kind}), #{order.first} first"
+      end
+    end
+  end
+
+  # Each host's own record is missing, one commit old (A) or current (B, the
+  # commit before the newest). The newest commit has one owner in every cell.
+  def test_one_host_owns_a_commit_whatever_either_host_has_on_record
+    records = { "none" => [], "older" => %w[a1], "current" => %w[a1 b2] }
+    records.keys.product(records.keys, ["native", "baseline.json"], CHANGES.keys, [HOSTS, HOSTS.reverse]).each do |first, second, before, kind, order|
+      teardown
+      setup
+      { "a1" => "native", "b2" => before, "c3" => kind }.each { |sha, change| commit(sha, change) }
+      %w[a1 b2].each { |sha| post_status(sha, "failure", "m4-mini-02: tap-latency lane: FAIL") }
+      HOSTS.zip([first, second]).each { |host, record| records[record].each { |sha| measured_on(host, sha) } }
+      why = "mini 01 #{first}, mini 02 #{second}, #{before} then #{kind}, #{order.first} first"
+      owner = kind == "baseline.json" ? "m4-mini-01" : "m4-mini-02"
+      lanes = lanes_of("c3", order)
+      if kind == "document" && [first, second].include?("current")
+        # A host that has measured everything before it may say so instead.
+        assert_includes [[], [owner]], lanes, why
+      else
+        assert_equal [owner], lanes, why
+      end
+    end
+  end
+end

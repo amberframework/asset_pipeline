@@ -760,9 +760,6 @@ under `build/latency-macos/runs/<stamp>/`.
     expected and measured seconds and its isolation.
   - A commit whose lane predates `--list-rows` gets an error status that asks
     for main to be merged into the branch.
-  - **By hand,** from a clone, with no status posted and nothing of the
-    poster touched: `/usr/bin/ruby scripts/run_tap_latency_shards_by_hand.rb
-    --on m4-mini-02 --out DIR`.
   - Tests: `/usr/bin/ruby scripts/check_tap_latency_shards_test.rb`.
 - **Which rows a commit runs** (the lane owner's rule, 2026-12-06). A
   commit on main always runs every row, so main's record, the pardon
