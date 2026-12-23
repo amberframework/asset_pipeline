@@ -24,6 +24,9 @@
 - #260 splits the `tap-latency (our runner)` check into isolated jobs of at
   most 12 minutes, so other work on the test Mac no longer spoils its timings.
   A branch without this change gets an error status; merge main into it.
+- #272 removes a large oval of glass that lay over the content of tab views,
+  split view sidebars, sheets, popovers and toolbar hosts on iOS 26 and
+  macOS 26. The system draws their bars and backgrounds there.
 
 ## 0.44.2 (2026-12-20)
 

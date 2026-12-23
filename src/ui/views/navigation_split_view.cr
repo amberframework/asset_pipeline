@@ -20,6 +20,7 @@ module UI
     # `:sidebar`, `:menu`, `:system_resolved`); the renderer's populator
     # forwards the stringified key to the SwiftKit facade which resolves
     # it to a SwiftUI Material via `MaterialSemanticResolver`.
+    # Applies before iOS 26 and macOS 26; from 26 on the system draws it.
     property material_semantic : Symbol? = nil
 
     def initialize(@sidebar : View? = nil, @content : View? = nil, @detail : View? = nil)
