@@ -36,15 +36,22 @@ module InitiativeDemo
       header.accessibility_label = "Discover heading"
       content << header.as(UI::View)
 
-      # Card grid — 2 rows of 2 HStack cards each.
+      # Two columns of up to 160 pt, inside the padded tab on any phone.
+      gap = 12.0
+      card_width = 160.0
+      {% if flag?(:ios) %}
+        margins = content.padding.leading + content.padding.trailing
+        row_width = InitiativeDemo.phone_width(2 * card_width + gap, margins)
+        card_width = ((row_width - gap) / 2).clamp(0.0, card_width)
+      {% end %}
       [
         [{title: "Nature", body: "Mountain trails"}, {title: "Coffee", body: "Local roasters"}],
         [{title: "Reading", body: "Recent picks"}, {title: "Music", body: "New releases"}],
       ].each do |row|
-        h = UI::HStack.new(spacing: 12.0)
+        h = UI::HStack.new(spacing: gap)
         h.alignment = UI::Alignment::Top
         row.each do |item|
-          h << build_card(item[:title], item[:body])
+          h << build_card(item[:title], item[:body], card_width)
         end
         content << h.as(UI::View)
       end
@@ -52,25 +59,31 @@ module InitiativeDemo
       content.as(UI::View)
     end
 
-    private def build_card(title : String, body : String) : UI::View
+    private def build_card(title : String, body : String, width : Float64) : UI::View
+      body_label = UI::Label.new(body)
+      body_label.font = UI::Font.new(size: 13.0, weight: :regular)
+      body_label.text_color_role = UI::LabelRole::Secondary
+
       vs = UI::VStack.new(spacing: 8.0)
       vs.alignment = UI::Alignment::Leading
       title_label = UI::Label.new(title)
       title_label.font = UI::Font.new(size: 17.0, weight: :semibold)
-      body_label = UI::Label.new(body)
-      body_label.font = UI::Font.new(size: 13.0, weight: :regular)
-      body_label.text_color_role = UI::LabelRole::Secondary
       vs << title_label.as(UI::View)
       vs << body_label.as(UI::View)
 
       card = UI::Card.new(vs.as(UI::View))
-      card.title = nil
-      card.minimum_width = 160.0
+      cell : UI::View = card
+      {% if flag?(:ios) %}
+        # Keep the group name on one UIKit container. SwiftUI would pass a
+        # card's name on to the labels inside it.
+        cell = UI::VStack.new(spacing: 0.0, alignment: UI::Alignment::Fill) << card
+      {% end %}
+      card.minimum_width = width
       card.maximum_width = 240.0
       card.elevation = 1.0
-      card.accessibility_label = "Card: #{title}"
-      card.test_id = "demo-dashboard-card-#{title.downcase}"
-      card.as(UI::View)
+      cell.accessibility_label = "Card: #{title}"
+      cell.test_id = "demo-dashboard-card-#{title.downcase}"
+      cell
     end
 
     # Tab 2: list with section headers.
