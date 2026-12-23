@@ -94,7 +94,10 @@ extension Host {
                     flags = (flags & 1) | (large ? 2 : 0) | (dark ? 4 : 0)
                     for name in chapters {
                         let chapter = name.split(separator: "-")[0]
-                        render("start" + chapter)
+                        guard render("start" + chapter) else {
+                            write("failure.txt", "Could not render \(name)")
+                            return
+                        }
                         let key = name + "-" + platform + (dark ? "-dark" : "")
                         if environment["PET_AUDIT_IMAGES"] != nil && !dark {
                             try png().write(to: target.appendingPathComponent(key + "-\(w)-\(large).png"))

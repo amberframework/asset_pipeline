@@ -365,18 +365,19 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         return snap
     }
 
-    func render(_ action: String = "", _ value: String = "", interactiveFinish: Bool = false) {
+    @discardableResult
+    func render(_ action: String = "", _ value: String = "", interactiveFinish: Bool = false) -> Bool {
         chromeGeneration &+= 1
         let size = frame.bounds.size
-        guard size.width > 0 && size.height > 0 else { return }
+        guard size.width > 0 && size.height > 0 else { return false }
         let snap: Snapshot
         if let savedSnapshot {
-            guard action == "save" else { return }
+            guard action == "save" else { return false }
             finishSavedCard()
             snap = savedSnapshot
             self.savedSnapshot = nil
         } else {
-            guard let result = dispatch(action, value) else { return }
+            guard let result = dispatch(action, value) else { return false }
             snap = result
         }
         S.appearance = flags & 4 != 0
@@ -420,7 +421,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         let signingIn = snap.page == "signin"
         let deferChrome = !preview && !busy && chrome != nil && previous == "list" && snap.page == "list"
             && (action == "filter" || action == "toggle")
-        guard let next = mounted(false), signingIn || deferChrome || syncChrome() else { return }
+        guard let next = mounted(false), signingIn || deferChrome || syncChrome() else { return false }
         problem?.removeFromSuperview()
         problem = nil
         if previous != snap.page || action.hasPrefix("start") { loadingGeneration &+= 1 }
@@ -440,7 +441,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             roots[page] = next
         }
         setVisible(next, true)
-        guard let parent = signingIn ? frame : routeContainer else { return }
+        guard let parent = signingIn ? frame : routeContainer else { return false }
         if next.superview !== parent {
             if signingIn {
                 attach(next)
@@ -485,7 +486,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         if next !== old || action == "theme" {
             next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
         }
-        if next === old && !preview && !action.isEmpty { return }
+        if next === old && !preview && !action.isEmpty { return true }
         if preview || busy || action.isEmpty || action.hasPrefix("start") {
             if let old, next !== old { setVisible(old, false) }
             layout()
@@ -496,9 +497,9 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                     frame.layer.displayIfNeeded()
                 #endif
             }
-            return
+            return true
         }
-        guard let old, old !== next else { return }
+        guard let old, old !== next else { return true }
         next.componentLayer.removeAllAnimations()
         #if os(iOS)
             parent.bringSubviewToFront(next)
@@ -532,11 +533,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 old.transform = .identity
                 old.alpha = 1
             #endif
-            return
+            return true
         }
         change.run(from: old, to: next, source: action == "open" ? "open:" + value : nil) { [weak self, weak old] in
             if let old, self?.content !== old { self?.setVisible(old, false) }
         }
+        return true
     }
 
     #if os(macOS)

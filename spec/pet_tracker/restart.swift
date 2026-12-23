@@ -17,6 +17,10 @@ import AppKit
         }
     }
     static func launch() throws {
+        let step = CommandLine.arguments[1]
+        if step == "route" || step == "shell", let home = getenv("PET_TEST_HOME") {
+            setenv("PET_CAPTURE", String(cString: home) + "/" + step, 1)
+        }
         if CommandLine.arguments[1] == "loading" { setenv("PET_CHAPTER", "07b", 1) }
         startCrystal(receive)
         let frame = BrandSurface()
@@ -46,7 +50,24 @@ import AppKit
                 RunLoop.main.run(until: Date().addingTimeInterval(0.001))
             }
         }
-        if CommandLine.arguments[1] == "mount" {
+        if step == "route" || step == "shell", let target = host.target {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            let mount = host.mount
+            var chapter = 0
+            host.mount = { compact, width, shell in
+                if !shell { chapter += 1 }
+                if chapter == 2 && shell == (step == "shell") { return nil }
+                return mount(compact, width, shell)
+            }
+            host.start()
+            let files = try FileManager.default.contentsOfDirectory(atPath: target.path)
+            verify(chapter == 2 && files.sorted() == ["03-list-mac.png", "failure.txt"],
+                "Refused \(step) stops after the first image, before the next image or report")
+            let reason = try String(contentsOf: target.appendingPathComponent("failure.txt"), encoding: .utf8)
+            verify(reason == "Could not render 06-full-form", "Capture names the refused chapter")
+            return
+        }
+        if step == "mount" {
             let mount = host.mount
             host.mount = { _, _, _ in nil }
             host.render("start07a")
