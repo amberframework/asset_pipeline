@@ -45,6 +45,25 @@ import AppKit
                 RunLoop.main.run(until: Date().addingTimeInterval(0.001))
             }
         }
+        if CommandLine.arguments[1] == "mount" {
+            let mount = host.mount
+            host.mount = { _, _, _ in nil }
+            host.render("start07a")
+            let message = "Could not display this screen. Try again."
+            verify((frame.findComponent("problem") as? NSTextField)?.stringValue == message, "Rejected first mount reports the exact error")
+            host.mount = mount
+            (frame.findComponent("retry") as? BrandButton)?.fire()
+            let first = host.content
+            verify(first != nil && host.page == "signin" && frame.findComponent("problem") == nil, "Next mount succeeds")
+            host.mount = { compact, width, shell in shell ? nil : mount(compact, width, shell) }
+            host.render("signin")
+            verify(host.content === first && host.page == "signin", "Rejected shell preserves the previous screen")
+            verify((frame.findComponent("problem") as? NSTextField)?.stringValue == message, "Shell refusal is visible")
+            host.mount = mount
+            host.render()
+            verify(host.page == "loading" && frame.findComponent("problem") == nil, "Shell retry displays the pending route")
+            return
+        }
         host.start()
         verify(host.page == "signin", "Local sign-in required on launch")
         host.render("signin")

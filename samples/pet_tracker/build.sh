@@ -88,7 +88,7 @@ if [[ $1 != mac ]];then codesign -s - -f "$bundle";fi
 if [[ $1 == mac && ${3:-} == restart ]]; then
   export PET_TEST_HOME
   PET_TEST_HOME=$(mktemp -d "$TMPDIR/pet-restart.XXXXXX")
-  for step in write edit remove verify; do
+  for step in mount write edit remove verify; do
     CFFIXED_USER_HOME="$PET_TEST_HOME" HOME="$PET_TEST_HOME" "$bin/PetTracker" "$step"
   done
 fi

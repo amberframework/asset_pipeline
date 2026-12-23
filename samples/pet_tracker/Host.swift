@@ -8,7 +8,7 @@ typealias PetEvent = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>)
 @_silgen_name("pet_start") func startCrystal(_ callback: PetEvent)
 @_silgen_name("pet_event") func eventCrystal(_ action: UnsafePointer<CChar>, _ value: UnsafePointer<CChar>)
     -> UnsafePointer<CChar>
-@_silgen_name("pet_mount") func mountCrystal(_ compact: Bool, _ measure: Double, _ chrome: Bool) -> UnsafeMutableRawPointer
+@_silgen_name("pet_mount") func mountCrystal(_ compact: Bool, _ measure: Double, _ chrome: Bool) -> UnsafeMutableRawPointer?
 @_silgen_name("pet_reset") func resetCrystal()
 
 struct Snapshot: Decodable {
@@ -25,6 +25,31 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
 @MainActor final class Host {
     static weak var active: Host?
     typealias S = ComponentStyle
+    var mount: (Bool, Double, Bool) -> UnsafeMutableRawPointer? = { mountCrystal($0, $1, $2) }
+    private var problem: APSKPlatformView?
+
+    private func showProblem(_ message: String, retry: (() -> Void)? = nil) {
+        problem?.removeFromSuperview()
+        let label = BrandTypography.label(message, role: "Destructive")
+        label.componentID = "problem"
+        var body = label
+        if let retry {
+            let button = BrandButton("Try again", activate: retry)
+            button.componentID = "retry"
+            body = BrandLayout.stack([label, button], gap: S.small)
+        }
+        let banner = BrandLayout.wrap(body, fill: "panel", x: S.panel, y: S.small, radius: S.radius, line: "error")
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.componentLayer.zPosition = 10
+        frame.addSubview(banner)
+        NSLayoutConstraint.activate([
+            banner.centerXAnchor.constraint(equalTo: frame.centerXAnchor),
+            banner.widthAnchor.constraint(lessThanOrEqualTo: frame.widthAnchor, constant: -24),
+            banner.topAnchor.constraint(equalTo: frame.topAnchor, constant: top + S.small),
+        ])
+        problem = banner
+    }
+
     var content: APSKPlatformView!
     let frame: APSKPlatformView
     var page = ""
@@ -218,7 +243,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
 
     func submit(_ action: String, completion: @escaping () -> Void) {
         guard !inFlight else { return }
-        guard let button = content.findComponent(action) as? BrandButton else {
+        guard let button = content?.findComponent(action) as? BrandButton else {
             completion()
             return
         }
@@ -312,15 +337,17 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
         mountedScale = S.scale
         let previous = page
-        if previous != snap.page || action.hasPrefix("start") { loadingGeneration &+= 1 }
-        page = snap.page
         let old = content
         let width = size.width / S.scale
-        func mounted(_ shell: Bool) -> APSKPlatformView {
-            Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact, width, shell)).takeUnretainedValue()
+        func mounted(_ shell: Bool) -> APSKPlatformView? {
+            guard let pointer = mount(S.compact, width, shell) else {
+                showProblem("Could not display this screen. Try again.") { [weak self] in self?.render() }
+                return nil
+            }
+            return Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
         }
-        func syncChrome() {
-            let shell = mounted(true)
+        func syncChrome() -> Bool {
+            guard let shell = mounted(true) else { return false }
             if chrome !== shell {
                 chrome?.removeFromSuperview()
                 chrome = shell
@@ -329,22 +356,26 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             }
             #if os(iOS)
                 if let tabs = shell.findComponent("tabs") as? NativeStack {
-                    for child in tabs.arrangedSubviews.dropFirst() { child.isHidden = page == "add" }
+                    for child in tabs.arrangedSubviews.dropFirst() { child.isHidden = snap.page == "add" }
                 }
             #endif
+            return true
         }
-        let signingIn = page == "signin"
-        let deferChrome = !preview && !busy && chrome != nil && previous == "list" && page == "list"
+        let signingIn = snap.page == "signin"
+        let deferChrome = !preview && !busy && chrome != nil && previous == "list" && snap.page == "list"
             && (action == "filter" || action == "toggle")
-        if !signingIn && !deferChrome { syncChrome() }
+        guard let next = mounted(false), signingIn || deferChrome || syncChrome() else { return }
+        problem?.removeFromSuperview()
+        problem = nil
+        if previous != snap.page || action.hasPrefix("start") { loadingGeneration &+= 1 }
+        page = snap.page
         if let chrome { setVisible(chrome, !signingIn) }
-        let next = mounted(false)
         if deferChrome {
             // Let the grid settle before patching the sidebar or tabs.
             let generation = chromeGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
                 guard self.chromeGeneration == generation else { return }
-                syncChrome()
+                _ = syncChrome()
             }
         }
         content = next
