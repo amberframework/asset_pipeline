@@ -36,13 +36,13 @@ module InitiativeDemo
       header.accessibility_label = "Discover heading"
       content << header.as(UI::View)
 
-      # Keep both columns inside the padded tab on narrow phones.
+      # Two columns of up to 160 pt, inside the padded tab on any phone.
       gap = 12.0
       card_width = 160.0
       {% if flag?(:ios) %}
-        width = UI::DesignTokens::DeviceMetrics.current.content_width_pt
-        available = width - content.padding.leading - content.padding.trailing - gap
-        card_width = (available / 2).clamp(0.0, card_width)
+        margins = content.padding.leading + content.padding.trailing
+        row_width = InitiativeDemo.phone_width(2 * card_width + gap, margins)
+        card_width = ((row_width - gap) / 2).clamp(0.0, card_width)
       {% end %}
       [
         [{title: "Nature", body: "Mountain trails"}, {title: "Coffee", body: "Local roasters"}],

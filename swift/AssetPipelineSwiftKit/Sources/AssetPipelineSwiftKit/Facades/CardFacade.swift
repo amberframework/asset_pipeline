@@ -76,25 +76,83 @@ public class CardFacade: NSObject {
 }
 
 #if canImport(UIKit)
-/// A card's child. A `UIStackView` has no intrinsic size, so SwiftUI would
-/// give it no height and close the card over it. This measures the stack at
-/// the width the card offers; any other view keeps SwiftUI's own sizing.
-struct APSKCardChild: UIViewRepresentable {
+/// A card's child. A `UIStackView` has no size of its own to report, so
+/// SwiftUI would give it no height and close the card over it: a stack is
+/// measured here at the width the card offers. Any other view keeps
+/// SwiftUI's own sizing.
+struct APSKCardChild: View {
     let view: APSKPlatformView
-    func makeUIView(context: Context) -> APSKPlatformView { view }
-    func updateUIView(_: APSKPlatformView, context: Context) {}
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: APSKPlatformView, context: Context) -> CGSize? {
-        guard uiView is UIStackView else { return nil }
-        guard let width = proposal.width, width.isFinite, width > 0 else {
-            return uiView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+    var body: some View {
+        if let stack = view as? UIStackView {
+            APSKMeasuredStack(stack: stack)
+        } else {
+            APSKHostedChild(view: view)
         }
-        let fitted = uiView.systemLayoutSizeFitting(
+    }
+}
+
+struct APSKMeasuredStack: UIViewRepresentable {
+    let stack: UIStackView
+
+    func makeUIView(context: Context) -> APSKStackMeasure { APSKStackMeasure(stack) }
+    func updateUIView(_: APSKStackMeasure, context: Context) {}
+
+    /// As wide as the card offers. As tall as the stack's content at that
+    /// width, or taller where the card has a height of its own to fill.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: APSKStackMeasure, context: Context) -> CGSize? {
+        let content = uiView.contentSize(width: proposal.width)
+        return CGSize(width: proposal.width ?? content.width, height: max(content.height, proposal.height ?? 0))
+    }
+}
+
+/// Holds a card's stack and reports when its content needs another height.
+final class APSKStackMeasure: UIView {
+    let stack: UIStackView
+
+    init(_ stack: UIStackView) {
+        self.stack = stack
+        super.init(frame: .zero)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        // The stack fills a taller card, and keeps its content's height in a
+        // shorter one, so `layoutSubviews` sees the difference.
+        let fill = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
+        fill.priority = UILayoutPriority(500)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            fill,
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// The size the stack's content needs at *width*, or its natural size
+    /// when the width is not a finite one above 0.
+    func contentSize(width: CGFloat?) -> CGSize {
+        guard let width, width.isFinite, width > 0 else {
+            return stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        }
+        return stack.systemLayoutSizeFitting(
             CGSize(width: width, height: 0),
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         )
-        return CGSize(width: width, height: fitted.height)
+    }
+
+    private var measured: CGSize = .zero
+
+    /// A label that changes inside the stack changes the stack's own height
+    /// only. This asks SwiftUI to measure the card again.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
+        guard abs(content.height - measured.height) > 0.5 || content.width != measured.width else { return }
+        measured = content
+        invalidateIntrinsicContentSize()
     }
 }
 #else
