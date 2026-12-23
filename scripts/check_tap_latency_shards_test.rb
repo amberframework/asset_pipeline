@@ -367,6 +367,7 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/native/button.cr"] }
     poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
     poster.define_singleton_method(:pool_jobs_waiting?) { false }
+    poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
     poster.define_singleton_method(:toolchain_id) { "f" * 64 }
     poster.define_singleton_method(:machine_class) { "mini" }
     poster.define_singleton_method(:newer_head) { |_candidate| test.instance_variable_get(:@newer) }
@@ -602,6 +603,7 @@ class CheckTapLatencyWithoutClusterPoolTest < CheckTapLatencyAcrossShardsTest
     [@pool, @history].each { |file| FileUtils.mkdir_p(File.dirname(file)) }
     @poster.singleton_class.send(:remove_method, :run_shard)
     @poster.singleton_class.send(:remove_method, :pool_jobs_waiting?)
+    @poster.singleton_class.send(:remove_method, :lane_pool_path)
     @poster.instance_variable_set(:@sandbox_profile, File.join(@work, "lane.sb"))
     @poster.instance_variable_set(:@lane_output, @work)
     @poster.instance_variable_set(:@cache_dir, @work)
