@@ -11,6 +11,9 @@ require "../../src/ui/native/main_thread"
     fun ap_probe_capture(path : UInt8*, width : Float64, height : Float64, accessed : Bool*) : LibC::Int
     fun ap_capture_with_cache(path : UInt8*, width : Float64, height : Float64,
                               cached_width : UInt16, cached_height : UInt16, replaced : Bool*) : LibC::Int
+    fun ap_capture_label(path : UInt8*, opacity : Float64, visible : Bool*) : LibC::Int
+    fun ap_capture_empty_screen(path : UInt8*, dark : Bool, background : Bool) : LibC::Int
+    fun ap_host_screen(fills_window : Bool, centered : Bool, frame : StaticArray(Float64, 4)*) : Void
   end
 
   private MAX_CAPTURE_POINTS = 2048.0
@@ -40,6 +43,13 @@ require "../../src/ui/native/main_thread"
       ENV["HIG_CAPTURE_2X"] = previous_scale
       File.delete?(path)
     end
+  end
+
+  private def with_capture_path(& : String -> Nil) : Nil
+    path = File.tempname("offscreen", ".png")
+    yield path
+  ensure
+    File.delete?(path) if path
   end
 
   describe "objc_capture_view_offscreen" do
@@ -95,6 +105,41 @@ require "../../src/ui/native/main_thread"
         it "replaces a bitmap with only the height wrong (8×#{height})" do
           expect_capture_png("1", 4.0, 3.0, {8_u16, height}, {8_u16, 6_u16})
         end
+      end
+    end
+
+    # Drawn twice, 0.5 would read 192.
+    {0.0 => 0, 0.5 => 128, 1.0 => 255}.each do |opacity, alpha|
+      it "draws a label of opacity #{opacity} once and leaves its views visible" do
+        with_capture_path do |path|
+          LibOffscreenCapture.ap_capture_label(path, opacity, out visible).should be_close(alpha, 1)
+          visible.should be_true
+        end
+      end
+    end
+  end
+
+  describe "objc_paint_window_background" do
+    it "fills every pixel, light and dark" do
+      with_capture_path { |path| LibOffscreenCapture.ap_capture_empty_screen(path, false, true).should be >= 200 }
+      with_capture_path { |path| LibOffscreenCapture.ap_capture_empty_screen(path, true, true).should be_close(40, 20) }
+    end
+
+    it "is what keeps an empty screen from being transparent" do
+      with_capture_path { |path| LibOffscreenCapture.ap_capture_empty_screen(path, false, false).should eq(-2) }
+    end
+  end
+
+  describe "hig_host_screen" do
+    {
+      "leads with a column at its own size"                       => { {false, false}, StaticArray[0.0, 0.0, 100.0, 40.0] },
+      "centers a column at its own size"                          => { {false, true}, StaticArray[100.0, 0.0, 100.0, 40.0] },
+      "lets a tab screen fill the window below its tab bar inset" => { {true, false}, StaticArray[0.0, 12.0, 300.0, 188.0] },
+      "fills the window before it centers"                        => { {true, true}, StaticArray[0.0, 12.0, 300.0, 188.0] },
+    }.each do |behavior, (flags, expected)|
+      it behavior do
+        LibOffscreenCapture.ap_host_screen(flags[0], flags[1], out frame)
+        frame.should eq(expected)
       end
     end
   end
