@@ -582,6 +582,155 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
   end
 end
 
+# Every way a check can end once its commit is claimed, and what follows from
+# the collector's one field, "every planned row has a verdict": the record the
+# next main commit is compared with, the verdict cache and the pardon history.
+class CheckTapLatencyEndingsTest < CheckTapLatencyAcrossShardsTest
+  def self.runnable_methods
+    public_instance_methods(false).map(&:to_s).grep(/\Atest_/)
+  end
+
+  PARDONED_TWICE = Array.new(2) { { "sha" => "e" * 40, "pull" => nil, "at" => "2026-12-20T00:00:00Z", "pardoned" => true } }.freeze
+  UNFINISHED = { exit_ok: false, output: "probe sha256: #{PROBE}\ntap-latency lane: FAIL (probe did not finish)\n" }.freeze
+  NEVER_RAN = Array.new(3) { { lost: "canceled" } }.freeze
+  CROSSED = { crossed: ["press / stall_count"], exit_ok: false }.freeze
+
+  # on: "main" (one run), "pull" (up to three) or both. field: true or false as
+  # recorded, nil when no record is written. rows: runs in the pardon history.
+  ENDINGS = {
+    # The collector's verdicts (TapLatencyShardResults#verdict).
+    "every shard passed" => { on: %w[main pull], state: "success", field: true, rows: 1 },
+    "a gate crossed" => { on: %w[main], shards: { [1, 1] => [CROSSED] }, state: "failure", field: true, rows: 1 },
+    "a shard complete on its last dispatch" => { on: %w[main pull], shards: { [1, 2] => NEVER_RAN.first(2) }, state: "success", field: true, rows: 1 },
+    "a third pardon refused" => { on: %w[main], shards: { [1, 1] => [{ pardoned: ["press"] }] }, history: true, state: "failure", field: true, rows: 3 },
+    "a shard that never ran" => { on: %w[main pull], shards: { [1, 2] => NEVER_RAN }, state: "error", field: false, rows: 0 },
+    "a probe that did not finish" => { on: %w[main], shards: { [1, 2] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
+    "a probe that did not finish in the last shard" => { on: %w[main], shards: { [1, 3] => [UNFINISHED] }, state: "failure", field: false, rows: 0 },
+    # run_lane without a collector.
+    "no shard plan" => { on: %w[main pull], arrange: ->(test) { test.lane_rows([]) }, state: "error", field: false, rows: 0 },
+    "no row list" => { on: %w[main pull], arrange: ->(test) { test.lane_rows(nil) }, state: "error", field: false, rows: 0 },
+    "a newer head during a shard" => { on: %w[pull], shards: { [1, 1] => [->(test) { test.newer_head; {} }] }, state: "success", field: nil, rows: 0 },
+    "a newer head between shards" => { on: %w[pull], shards: { [1, 1] => [{ lost: "canceled" }] }, newer_after: 1, state: "success", field: nil, rows: 0 },
+    # Several runs of one commit (the 2-of-3 rule).
+    "a gate crossed in two runs" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 1] => [CROSSED] }, state: "failure", field: true, rows: 2 },
+    "three complete runs" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, state: "success", field: true, rows: 3 },
+    "a second run that never ran" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => NEVER_RAN }, state: "error", field: false, rows: 1 },
+    "a second run whose probe did not finish" => { on: %w[pull], shards: { [1, 1] => [CROSSED], [2, 2] => [UNFINISHED] }, state: "success", field: false, rows: 2 },
+    "a newer head before the second run" => { on: %w[pull], shards: { [1, 1] => [CROSSED] }, head_moves: true, state: "success", field: false, rows: 1 },
+    # check_and_report without a run.
+    "a probe that did not build" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| ["error", "the probe did not build"] } }, state: "error", field: nil, rows: 0 },
+    "a newer head during the build" => { on: %w[pull], arrange: ->(test) { test.stub_poster(:prepare_probe) { |_sha| @superseded_by = "9" * 40; nil } }, state: "success", field: nil, rows: 0 },
+    "an exception" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:run_shard) { |_sha, _log| raise "disk full" } }, state: "error", field: nil, rows: 0 },
+    "no lane at the commit" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:prepare_checkout) { |_sha, **_options| nil } }, state: "success", field: nil, rows: 0 },
+    "no change to the native UI" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:list_of_changed_paths) { |_candidate| ["README.md"] } }, state: "success", field: nil, rows: 0 },
+    "a cached verdict" => { on: %w[main pull], arrange: ->(test) { test.stub_poster(:post_cached_verdict) { |sha, _note| post_status(sha, "success", "(cached)"); true } }, state: "success", field: nil, rows: 0 },
+  }.freeze
+
+  def stub_poster(name, &body)
+    @poster.define_singleton_method(name, &body)
+  end
+
+  def lane_rows(listing)
+    stub_poster(:prepare_probe) { |_sha| @probe_sha256 = PROBE; @lane_row_listing = listing; nil }
+  end
+
+  def newer_head
+    @newer = "9" * 40
+    @poster.instance_variable_set(:@superseded_by, @newer)
+  end
+
+  def arrange(ending)
+    teardown
+    setup
+    @newer = nil
+    test = self
+    ending.fetch(:shards, {}).each { |key, results| @scripted[key] = results.map { |result| result.respond_to?(:call) ? -> { result.call(test) } : result } }
+    ending[:arrange]&.call(self)
+    if ending[:newer_after]
+      record = @poster.method(:record_shard)
+      stub_poster(:record_shard) { |*arguments| test.instance_variable_set(:@newer, "9" * 40); record.call(*arguments) }
+    end
+    stub_poster(:still_the_head?) { |_candidate| false } if ending[:head_moves]
+    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate("press" => PARDONED_TWICE)) if ending[:history]
+  end
+
+  def verdict_records
+    path = File.join(@work, "state", "lane_verdicts.jsonl")
+    File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line) } : []
+  end
+
+  def comparison_point(*list_of_shas)
+    stub_poster(:github_get) { |_path| list_of_shas.map { |sha| { "sha" => sha } } }
+    @poster.send(:last_measured_main_sha)
+  end
+
+  def test_every_ending_leaves_a_comparison_point_a_cache_and_a_history_only_with_every_row
+    ENDINGS.each do |name, ending|
+      ending.fetch(:on).each do |on|
+        arrange(ending)
+        why = "#{name}, #{on}"
+        assert_equal ending[:state], check(on == "main" ? nil : 56).first, why
+        assert_equal [ending[:field]].compact, verdict_records.map { |record| record["every_row_has_a_verdict"] }, why
+        complete = ending[:field] == true
+        assert_equal complete, File.file?(@poster.send(:verdict_cache_path)), "#{why}: cached"
+        assert_equal ending[:rows], history.fetch("press", []).size, "#{why}: pardon history"
+        if complete
+          assert_equal SHA, comparison_point("f" * 40, SHA), why
+        else
+          assert_nil comparison_point("f" * 40, SHA), why
+        end
+      end
+    end
+  end
+
+  # A record of fewer rows, or of a poster that did not keep the field, is no
+  # comparison point, and the newest commit is never compared with itself.
+  def test_only_a_record_of_every_row_moves_the_comparison_point
+    records = [{ "sha" => "old", "row_set" => "every", "every_row_has_a_verdict" => true }, { "sha" => "narrow", "row_set" => "core+1", "every_row_has_a_verdict" => true },
+               { "sha" => "before", "row_set" => "every", "state" => "success" }, { "sha" => "head", "row_set" => "every", "every_row_has_a_verdict" => true }]
+    now = Time.now.utc.iso8601
+    File.write(File.join(@work, "state", "lane_verdicts.jsonl"), records.map { |record| JSON.generate(record.merge("at" => now)) }.join("\n") + "\n{torn\n")
+    assert_equal "old", comparison_point("head", "before", "narrow", "old")
+    assert_nil comparison_point("old", "narrow")
+  end
+
+  # The review's sequence: a measured commit, a native change whose probe did
+  # not finish, and a head that changes only a document.
+  def test_a_native_change_whose_run_did_not_finish_is_measured_with_the_next_commit
+    measured, unfinished, head = %w[1 2 3].map { |digit| digit * 40 }
+    changes = { unfinished => ["src/ui/native/button.cr"], head => ["README.md"] }
+    main = [measured]
+    @poster.singleton_class.send(:remove_method, :list_of_changed_paths)
+    stub_poster(:github_get) do |path|
+      next main.reverse.map { |sha| { "sha" => sha } } if path.include?("commits?")
+      from, to = path[/compare\/(.*)\z/, 1].split("...")
+      { "files" => main[(main.index(from) + 1)..main.index(to)].flat_map { |sha| changes[sha] }.map { |name| { "filename" => name } } }
+    end
+    run = ->(sha) { @shard_runs.clear; @poster.send(:check_and_report, { sha: sha, pull_number: nil }); [@statuses.last[0], @shard_runs.size] }
+    assert_equal ["success", 3], run.call(measured), "with no commit on record the lane runs"
+    main << unfinished
+    @scripted[[1, 1]] = [UNFINISHED]
+    assert_equal ["failure", 1], run.call(unfinished)
+    main << head
+    assert_equal ["src/ui/native/button.cr", "README.md"], @poster.send(:list_of_changed_paths, { sha: head })
+    assert_equal ["success", 3], run.call(head)
+    main << "4" * 40
+    changes["4" * 40] = ["README.md"]
+    assert_equal ["success", 0], run.call("4" * 40), "past a complete run a document needs no lane"
+  end
+
+  # GitHub cuts the list at 300 files, so 300 may be more.
+  def test_a_comparison_as_long_as_github_lists_is_unknown
+    @poster.singleton_class.send(:remove_method, :list_of_changed_paths)
+    stub_poster(:last_measured_main_sha) { "old" }
+    { 0 => 0, 299 => 299, 300 => nil }.each do |listed, known|
+      stub_poster(:github_get) { |_path| { "files" => Array.new(listed) { |index| { "filename" => "file#{index}" } } } }
+      paths = @poster.send(:list_of_changed_paths, { sha: SHA })
+      known ? assert_equal(known, paths.size) : assert_nil(paths)
+    end
+  end
+end
+
 # The whole path of a commit (check_and_report to run_shard and its records)
 # with the pool's program missing, silent, or as it should be. Only GitHub, the
 # checkout and what would touch this Mac are stand-ins.

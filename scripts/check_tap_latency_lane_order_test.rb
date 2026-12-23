@@ -325,7 +325,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     poster.define_singleton_method(:resolve_baseline) { |_list_of_paths| [nil, "baseline.json"] }
     poster.define_singleton_method(:claim) { |_sha| claim_won }
     poster.define_singleton_method(:post_status) { |*_arguments| nil }
-    poster.define_singleton_method(:run_lane) { |_sha| ["success", "PASS", "", ""] }
+    poster.define_singleton_method(:run_lane) { |_sha| ["success", "PASS", "", "", true] }
     poster.define_singleton_method(:apply_pardon_history) { |_sha, _pull, state, verdict, _output, **_options| [state, verdict] }
     poster.define_singleton_method(:comment_tables) { |*_arguments| nil }
     poster.send(:check_and_report, { sha: "a" * 40, pull_number: 89 })

@@ -75,7 +75,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
       return ["error", "the lane did not finish", "", output] if verdict.empty?
       state = verdict.start_with?("tap-latency lane: PASS") ? "success" : "failure"
       tables = output.lines.select { |line| line.start_with?("|", "gate crossed:", "pardoned:") }.join
-      [state, verdict, tables, output]
+      [state, verdict, tables, output, output.include?("rows run:")]
     end
     poster.define_singleton_method(:comment_tables) do |*arguments|
       test.instance_variable_get(:@table_comments) << arguments

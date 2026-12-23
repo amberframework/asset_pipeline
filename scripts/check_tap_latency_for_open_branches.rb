@@ -1007,6 +1007,14 @@ class TapLatencyShardResults
     @complete.values.any? { |result| verdict_of(result) == PROBE_UNFINISHED }
   end
 
+  # True when every planned row has a verdict: each shard is complete, and no
+  # probe stopped before its rows were judged. Main's comparison point, the
+  # verdict cache and the pardon history go by this alone, never by the words
+  # of a verdict.
+  def every_row_has_a_verdict?
+    @plan.list_of_shards.all? { |shard| complete?(shard) } && !probe_unfinished?
+  end
+
   # [state, verdict, output]. The output reads like that of one job: each
   # kind of table once with every shard's rows, one `rows run:` line, one
   # verdict line with the counts added up.
@@ -1099,6 +1107,8 @@ class CheckTapLatencyForOpenBranches
                                     shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
                                     swift/AssetPipelineSwiftKit/Package.resolved].freeze
   GITHUB_FILES_LIST_LIMIT = 3000
+  # GitHub lists at most this many files of a comparison of two commits.
+  GITHUB_COMPARE_FILES_LIMIT = 300
   # Superseded heads (the lane owner, 2026-12-06): while a pull request's
   # build or lane runs, the poster reads its head this often, and stops the
   # lane once the pull request has a newer one.
@@ -2030,16 +2040,17 @@ class CheckTapLatencyForOpenBranches
   end
 
   # A pull request's whole diff; for main, everything since the last commit
-  # on main that already carries this status (or the head commit alone).
+  # on main whose every row has a verdict, or nil when that is unknown.
   def list_of_changed_paths(candidate)
     if candidate[:pull_number]
       github_get_all("repos/#{@repo}/pulls/#{candidate[:pull_number]}/files?per_page=100").flat_map { |file| paths_of(file) }
     else
-      base = candidate[:release_branch] ? "main" : last_reported_main_sha
-      # With no reported commit to compare against, the commits in between
-      # are unknown, so the lane runs.
+      base = candidate[:release_branch] ? "main" : last_measured_main_sha
+      # With no measured commit to compare against, or more files than GitHub
+      # lists, the changes are unknown, so the lane runs.
       return nil unless base
-      github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", []).flat_map { |file| paths_of(file) }
+      files = github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", [])
+      files.size >= GITHUB_COMPARE_FILES_LIMIT ? nil : files.flat_map { |file| paths_of(file) }
     end
   end
 
@@ -2058,17 +2069,13 @@ class CheckTapLatencyForOpenBranches
     [file["filename"], file["previous_filename"]].compact.uniq
   end
 
-  # Only a commit with a verdict counts: past one that ended in an error (or
-  # whose rows were not all measured) its changes are still to be measured.
-  def last_reported_main_sha
-    commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
-    commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
-      combined = github_get("repos/#{@repo}/commits/#{sha}/status")
-      combined.fetch("statuses", []).any? do |status|
-        [@context, LEGACY_CONTEXT].include?(status["context"]) && %w[success failure].include?(status["state"]) &&
-          !superseded_status?(status) && !narrowed_status?(status)
-      end
-    end
+  # The last commit of main whose every row has a verdict, from this host's
+  # own record (record_lane_verdict). Past any other commit, the changes are
+  # still to be measured. With none on record the lane runs.
+  def last_measured_main_sha
+    measured = read_records("lane_verdicts.jsonl", Time.at(0)).select { |record| record["row_set"] == "every" && record["every_row_has_a_verdict"] == true }
+    commits = github_get("repos/#{@repo}/commits?sha=main&per_page=100")
+    commits.drop(1).map { |commit| commit["sha"] }.find { |sha| measured.any? { |record| record["sha"] == sha } }
   end
 
   # README.md and the *_test.rb files of the latency folder change no row
@@ -2240,16 +2247,20 @@ class CheckTapLatencyForOpenBranches
         break unless prepare_another_run(sha, candidate, list_of_runs)
       end
       @count_of_lane_runs += 1
-      state, verdict, tables, output = run_lane(sha)
+      state, verdict, tables, output, every_row_has_a_verdict = run_lane(sha)
       record_lane_run(sha, candidate, state)
       return post_superseded(sha) if @superseded_by
       tables = "baseline: #{baseline_source}\n#{rows_line}#{tables}"
-      state, verdict, list_of_tracked, list_of_refused = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
-                                                                             edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_changed_against_main,
-                                                                             lane_rules: lane_rules, run_number: @run_number,
-                                                                             release_branch: candidate[:release_branch])
+      list_of_tracked = list_of_refused = nil
+      if every_row_has_a_verdict
+        state, verdict, list_of_tracked, list_of_refused = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
+                                                                               edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_changed_against_main,
+                                                                               lane_rules: lane_rules, run_number: @run_number,
+                                                                               release_branch: candidate[:release_branch])
+      end
       list_of_tracked ||= []
       list_of_runs << { number: @run_number, state: state, verdict: verdict, tables: tables, tracked: list_of_tracked,
+                        every_row_has_a_verdict: every_row_has_a_verdict == true,
                         failing: list_of_failing_gates(state, output.to_s, list_of_tracked, list_of_refused || []) }
       break unless candidate[:pull_number] && another_run_needed?(list_of_runs)
     end
@@ -2258,14 +2269,14 @@ class CheckTapLatencyForOpenBranches
       run = list_of_runs.first
       state = run[:state]
       post_status(sha, run[:state], run[:verdict], note)
-      cache_verdict(sha, run[:state], run[:verdict])
+      cache_verdict(sha, run[:state], run[:verdict]) if every_row_has_a_verdict?(list_of_runs)
       verdict = "#{run[:verdict]}#{note}"
       comment_tables(candidate[:pull_number], sha, verdict, run[:tables], gate_files, run[:tracked]) if candidate[:pull_number]
     else
       state, verdict = two_of_three_verdict(list_of_runs)
       note = "" if @head_moved
       post_status(sha, state, verdict, note)
-      cache_verdict(sha, state, verdict) unless @head_moved
+      cache_verdict(sha, state, verdict) if every_row_has_a_verdict?(list_of_runs)
       verdict = "#{verdict}#{note}"
       comment_runs(candidate[:pull_number], sha, verdict, list_of_runs, gate_files)
     end
@@ -2295,6 +2306,12 @@ class CheckTapLatencyForOpenBranches
     @probe_sha256 = nil
     @every_row_needed = nil
     @candidate = nil
+  end
+
+  # Every run of the series measured every planned row, and no newer head cut
+  # the series short.
+  def every_row_has_a_verdict?(list_of_runs)
+    !@head_moved && list_of_runs.all? { |run| run[:every_row_has_a_verdict] }
   end
 
   # The gates a run failed the commit on, as "ROW / GATE" (a refused pardon
@@ -2588,7 +2605,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def cache_verdict(sha, state, verdict)
-    return unless @probe_sha256 && %w[success failure].include?(state)
+    return unless @probe_sha256
     cache = read_verdict_cache.reject { |_key, entry| Time.now - Time.parse(entry["recorded_at"].to_s) > RETENTION_SECONDS rescue true }
     cache[verdict_cache_key(sha)] = { "state" => state, "verdict" => verdict, "recorded_at" => Time.now.utc.iso8601 }
     File.write("#{verdict_cache_path}.tmp", JSON.pretty_generate(cache))
@@ -2628,6 +2645,7 @@ class CheckTapLatencyForOpenBranches
   def record_lane_verdict(sha, candidate, state, list_of_runs)
     append_record("lane_verdicts.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number],
                                          "row_set" => row_set_name, "state" => @head_moved ? "superseded" : state, "runs" => list_of_runs.size,
+                                         "every_row_has_a_verdict" => every_row_has_a_verdict?(list_of_runs),
                                          "host" => @host_label)
   end
 
@@ -2920,7 +2938,8 @@ class CheckTapLatencyForOpenBranches
   # up to TapLatencyShardResults::DISPATCH_LIMIT times in all; then the run
   # ends as an error naming the shard and the reason. Returns the merged
   # [state, verdict, tables, output], which read like those of one job, so
-  # the pardon history, main's record and the 2-of-3 rule see one run.
+  # the pardon history, main's record and the 2-of-3 rule see one run, and
+  # then the collector's every_row_has_a_verdict? (nil when it judged nothing).
   #
   # Every dispatch starts after a sweep, in its own folders (start_run), so
   # nothing an earlier branch left behind can change this commit's result.
@@ -2962,7 +2981,7 @@ class CheckTapLatencyForOpenBranches
     File.write(File.join(@log_dir, lane_log_name(sha, @run_number)), "#{output}poster: merged from #{list_of_logs.join(", ")}\n")
     verdict = "#{verdict}; see logs/#{list_of_logs.last}" if state == "error"
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
-    [state, verdict, tables, output]
+    [state, verdict, tables, output, results.every_row_has_a_verdict?]
   end
 
   # The run's plan, or nil for a commit whose lane does not list its rows.

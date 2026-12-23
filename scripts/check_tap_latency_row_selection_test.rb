@@ -416,24 +416,6 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert poster.send(:post_cached_verdict, SHA, "")
   end
 
-  # Main is compared with the last commit that has a verdict on every row:
-  # one that ended in an error left its changes unmeasured.
-  def test_a_main_commit_without_a_verdict_does_not_hide_its_changes
-    context = CheckTapLatencyForOpenBranches::CONTEXT
-    superseded = CheckTapLatencyForOpenBranches::SUPERSEDED_TEXT
-    { ["error", "m4-mini-02: shard 2 of 3 did not run: canceled"] => "measured", ["pending", "m4-mini-02: Run 1, shard 1 of 3"] => "measured",
-      ["success", "m4-mini-02: #{superseded} (abc)"] => "measured", ["success", "m4-mini-02: tap-latency lane: PASS (core rows + 1 effect row)"] => "measured",
-      ["success", "m4-mini-02: tap-latency lane: PASS"] => "newer", ["failure", "m4-mini-02: tap-latency lane: FAIL"] => "newer" }.each do |(state, description), expected|
-      poster = new_poster
-      poster.define_singleton_method(:github_get) do |path|
-        next %w[head newer measured].map { |sha| { "sha" => sha } } if path.include?("commits?")
-        newer = path.include?("/newer/")
-        { "statuses" => [{ "context" => context, "state" => newer ? state : "success", "description" => newer ? description : "m4-mini-02: tap-latency lane: PASS" }] }
-      end
-      assert_equal expected, poster.send(:last_reported_main_sha), description
-    end
-  end
-
   def test_only_the_measured_section_holds_the_whole_mac
     poster = new_poster
     dir = Dir.mktmpdir
