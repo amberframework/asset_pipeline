@@ -20,19 +20,24 @@ final class CascadeFitTests: XCTestCase {
         for (slug, controls) in [
             ("demo-detail", ["demo-detail-start", "demo-detail-save", "demo-detail-share"]),
             ("demo-settings", ["demo-settings-notifications", "demo-settings-appearance",
-                               "demo-settings-locale", "demo-settings-volume"]),
+                               "demo-settings-locale", "demo-settings-volume", "demo-settings-accent-color"]),
             ("demo-tier-three", []),
         ] {
             let app = launch(slug)
             let window = app.windows.firstMatch.frame
+            // The column's 24 pt of padding, less 3: SwiftUI draws a switch 2 pt past it.
+            let left = window.minX + 21, right = window.maxX - 21
             for id in controls {
-                XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, "\(slug) \(id)")
+                let control = app.descendants(matching: .any)[id].firstMatch
+                XCTAssertTrue(control.exists, "\(slug) \(id)")
+                XCTAssertGreaterThanOrEqual(control.frame.minX, left, "\(slug) \(id) \(control.frame)")
+                XCTAssertLessThanOrEqual(control.frame.maxX, right, "\(slug) \(id) \(control.frame)")
             }
             for kind in [XCUIElement.ElementType.staticText, .button, .slider, .switch, .segmentedControl] {
                 for element in app.descendants(matching: kind).allElementsBoundByIndex where !element.frame.isEmpty {
                     let frame = element.frame
-                    XCTAssertGreaterThanOrEqual(frame.minX, window.minX + 16, "\(slug) \(element.label) \(frame)")
-                    XCTAssertLessThanOrEqual(frame.maxX, window.maxX - 16, "\(slug) \(element.label) \(frame)")
+                    XCTAssertGreaterThanOrEqual(frame.minX, left, "\(slug) \(element.label) \(frame)")
+                    XCTAssertLessThanOrEqual(frame.maxX, right, "\(slug) \(element.label) \(frame)")
                 }
             }
             app.terminate()
