@@ -97,9 +97,9 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert select(nil).every_row?
   end
 
-  def test_readme_and_test_files_change_no_row_and_need_no_lane
+  def test_readme_test_files_and_row_seconds_change_no_row_and_need_no_lane
     paths = ["spec/native_macos/latency/README.md", "spec/native_macos/latency/tap_latency_analysis_test.rb",
-             "spec/native_macos/latency/effect_rows_test.rb"]
+             "spec/native_macos/latency/effect_rows_test.rb", "spec/native_macos/latency/row_seconds.json"]
     selection = select(paths)
     refute selection.every_row?
     assert_equal [], selection.list_of_selected_rows
@@ -375,7 +375,7 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.define_singleton_method(:machine_class) { @fake_machine || "Mac16,10 / Apple M4 / 10 / 17179869184" }
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
     full = poster.send(:verdict_cache_key, SHA)
-    assert_equal [SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
+    assert_equal ["sharded", SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
     poster.instance_variable_set(:@row_selection, select(["src/ui/views/marquee.cr"]))
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
     narrowed = poster.send(:verdict_cache_key, SHA)
@@ -400,6 +400,22 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute poster.send(:post_cached_verdict, SHA, "")
   end
 
+  # A poster from before the shards kept the verdict of a lane that may have
+  # lost the Mac, under a key without "sharded".
+  def test_a_verdict_cached_before_the_shards_is_not_found
+    poster = new_poster
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    poster.instance_variable_set(:@probe_sha256, "p" * 64)
+    old_key = [SHA, "p" * 64, "every-row", "t" * 64, "mini"].join("|")
+    verdict = { "state" => "success", "verdict" => "tap-latency lane: PASS", "at" => Time.now.utc.iso8601 }
+    File.write(poster.send(:verdict_cache_path), JSON.generate(old_key => verdict))
+    poster.define_singleton_method(:post_status) { |*_arguments| nil }
+    refute poster.send(:post_cached_verdict, SHA, "")
+    File.write(poster.send(:verdict_cache_path), JSON.generate("sharded|#{old_key}" => verdict))
+    assert poster.send(:post_cached_verdict, SHA, "")
+  end
+
   def test_only_the_measured_section_holds_the_whole_mac
     poster = new_poster
     dir = Dir.mktmpdir
@@ -409,13 +425,15 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@cache_dir, dir)
     poster.instance_variable_set(:@sandbox_profile, File.join(dir, "lane.sb"))
     poster.instance_variable_set(:@run_id, "aaaaaaaaaaaa-1")
-    poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
+    poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press rerender effect_05_marquee], 87.7))
+    poster.instance_variable_set(:@shard_count, 2)
+    poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
     build = poster.send(:build_command, SHA)
     measure = poster.send(:lane_command, SHA)
-    if build.first.end_with?("cluster-pool")
-      refute_includes build, "--whole-mac"
-      assert_includes measure, "--whole-mac"
-    end
+    assert_equal ["/stand-in/cluster-pool", "run"], build.first(2)
+    assert_equal ["/stand-in/cluster-pool", "run"], measure.first(2)
+    refute_includes build, "--whole-mac"
+    assert_includes measure, "--whole-mac"
     assert_includes build.last, "make -C #{dir} #{CheckTapLatencyForOpenBranches::PROBE_TARGET}"
     assert_includes build.last, "PROBE_LIST_EFFECT_ROWS=1"
     # A failed build or unit test fails the job: only the listing step may fail.
@@ -424,7 +442,7 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute status.success?, "a failed build must fail the build job"
     assert_includes measure, "-o"
     assert_equal CheckTapLatencyForOpenBranches::PROBE_TARGET, measure[measure.index("-o") + 1]
-    assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee"
+    assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee --shard 1/2"
   ensure
     FileUtils.rm_rf(dir) if dir
   end
@@ -438,6 +456,8 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     File.write(File.join(kept, "tap_latency_probe"), "probe bytes")
     File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe bytes") + "\n")
     File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing))
+    refute poster.send(:restore_kept_probe, kept, File.join(@work, "checkout", CheckTapLatencyForOpenBranches::PROBE_TARGET)), "a probe kept without the row list is built again"
+    File.write(File.join(kept, "lane_rows.json"), JSON.generate([{ "name" => "press" }]))
     target = File.join(@work, "checkout", CheckTapLatencyForOpenBranches::PROBE_TARGET)
     assert poster.send(:restore_kept_probe, kept, target)
     assert_equal "probe bytes", File.read(target)

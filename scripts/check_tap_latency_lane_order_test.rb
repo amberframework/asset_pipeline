@@ -52,9 +52,10 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     File.chmod(0o755, pool)
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     %i[@cache_dir @lane_tmp @checkout_dir].each { |name| poster.instance_variable_set(name, @work) }
+    poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press], 33.4))
     # Drafts are filtered from the queue. Check their command directly too.
     candidates = candidates_for(list_of_pulls)
-    list_of_pulls.select { |pull| pull["draft"] }.each do |draft|
+    list_of_pulls.reject { |pull| pull["draft"] == false }.each do |draft|
       candidates << poster.send(:pull_candidate, draft) unless candidates.any? { |head| head[:pull_number] == draft["number"] }
     end
     candidates.map do |candidate|
@@ -68,25 +69,23 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     end.to_h
   end
 
-  def test_pool_priority_for_named_release_blockers_and_their_neighbors
+  # A merge waits for this status on main's releases and on every ready pull
+  # request, with or without a release label.
+  def test_pool_priority_is_merge_gate_for_every_head_a_merge_waits_for
     numbers = [215, 216, 217, 223, 224, 225, 226, 227]
     priorities = priorities_for(numbers.map { |number| pull(number) })
-    [nil, 216, 224, 225, 226].each { |number| assert_equal %w[merge-gate merge-gate], priorities[number] }
-    [215, 217, 223, 227].each { |number| assert_equal %w[normal normal], priorities[number] }
+    [nil, *numbers].each { |number| assert_equal %w[merge-gate merge-gate], priorities[number] }
   end
 
-  def test_pool_priority_for_release_refs_and_labels_only
+  def test_pool_priority_does_not_depend_on_release_refs_or_labels
     priorities = priorities_for([pull(1, ref: "release/1"), pull(2, labels: %w[release]),
                                  pull(3, ref: "releases/1"), pull(4, labels: %w[lane-priority pre-release])])
-    assert_equal %w[merge-gate merge-gate], priorities[1]
-    assert_equal %w[merge-gate merge-gate], priorities[2]
-    assert_equal %w[normal normal], priorities[3]
-    assert_equal %w[normal normal], priorities[4]
+    (1..4).each { |number| assert_equal %w[merge-gate merge-gate], priorities[number] }
   end
 
   def test_pool_priority_never_elevates_a_draft_even_on_a_release_branch
-    priorities = priorities_for([pull(224, ref: "release/1", draft: true, labels: %w[release]), pull(238, draft: true)])
-    [224, 238].each { |number| assert_equal %w[normal normal], priorities[number] }
+    priorities = priorities_for([pull(224, ref: "release/1", draft: true, labels: %w[release]), pull(238, draft: true), pull(239, draft: nil)])
+    [224, 238, 239].each { |number| assert_equal %w[normal normal], priorities[number] }
   end
 
   def test_release_heads_precede_lane_priority_then_other_ready_pulls
@@ -94,7 +93,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
              pull(90, labels: %w[release]), pull(95, ref: "release/2"), pull(226, draft: true)]
     candidates = candidates_for(pulls, releases: { "release/2" => "sha95", "release/1" => "stable" })
     assert_equal %w[main-sha stable sha225 sha216 sha95 sha90 sha240 sha241], candidates.map { |c| c[:sha] }
-    assert candidates.take(6).all? { |c| c[:release_gate] }
+    assert_equal [true] * 6 + [false] * 2, candidates.map { |c| c[:release_gate] }, "a ready pull request that is no release keeps its place"
     assert_equal "release/1", candidates[1][:release_branch]
   end
 
@@ -314,7 +313,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     poster.define_singleton_method(:resolve_baseline) { |_list_of_paths| [nil, "baseline.json"] }
     poster.define_singleton_method(:claim) { |_sha| claim_won }
     poster.define_singleton_method(:post_status) { |*_arguments| nil }
-    poster.define_singleton_method(:run_lane) { |_sha| ["success", "PASS", "", ""] }
+    poster.define_singleton_method(:run_lane) { |_sha| ["success", "PASS", "", "", true] }
     poster.define_singleton_method(:apply_pardon_history) { |_sha, _pull, state, verdict, _output, **_options| [state, verdict] }
     poster.define_singleton_method(:comment_tables) { |*_arguments| nil }
     poster.send(:check_and_report, { sha: "a" * 40, pull_number: 89 })

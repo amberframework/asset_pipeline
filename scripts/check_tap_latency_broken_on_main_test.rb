@@ -399,7 +399,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     poster.define_singleton_method(:resolve_baseline) { |_paths| [nil, "baseline.json"] }
     poster.define_singleton_method(:claim) { |_sha| true }
     poster.define_singleton_method(:post_status) { |_sha, state, description, _note = ""| seen[:status] = [state, description] }
-    poster.define_singleton_method(:run_lane) { |_sha| ["success", "tap-latency lane: PASS", "", "rows run: press\n"] }
+    poster.define_singleton_method(:run_lane) { |_sha| ["success", "tap-latency lane: PASS", "", "rows run: press\n", true] }
     poster.define_singleton_method(:apply_pardon_history) do |_sha, _pull, state, verdict, _output, **options|
       seen[:options] = options
       [state, verdict, [{ row: "press", crossings: [], worst: {} }]]

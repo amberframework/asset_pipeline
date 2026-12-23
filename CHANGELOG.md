@@ -21,6 +21,9 @@
 - #163 clarifies how the macOS app host handles Objective-C exceptions.
   Exit code 4 applies to setup exceptions. Window width and height must be
   positive and finite on every platform.
+- #260 splits the `tap-latency (our runner)` check into isolated jobs of at
+  most 12 minutes, so other work on the test Mac no longer spoils its timings.
+  A branch without this change gets an error status; merge main into it.
 
 ## 0.44.2 (2026-12-20)
 
