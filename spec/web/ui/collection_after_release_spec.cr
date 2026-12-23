@@ -24,7 +24,38 @@ describe UI::CollectionAfterRelease do
     end
   end
 
+  describe ".estimated_trigger" do
+    it "is a third of the libraries' data and the live heap together" do
+      UI::CollectionAfterRelease.estimated_trigger(54_000_000_u64, 0_u64).should eq(18_000_000_u64)
+      UI::CollectionAfterRelease.estimated_trigger(54_000_000_u64, 6_000_000_u64).should eq(20_000_000_u64)
+    end
+
+    it "is 0 below three bytes, so nothing is due" do
+      UI::CollectionAfterRelease.estimated_trigger(0_u64, 0_u64).should eq(0_u64)
+      UI::CollectionAfterRelease.estimated_trigger(2_u64, 0_u64).should eq(0_u64)
+      UI::CollectionAfterRelease.estimated_trigger(2_u64, 1_u64).should eq(1_u64)
+    end
+  end
+
   describe UI::CollectionAfterRelease::TriggerTracker do
+    it "gives the estimate until it has learned the trigger, then the learned one" do
+      tracker = UI::CollectionAfterRelease::TriggerTracker.new
+      tracker.trigger_bytes_or(0_u64).should eq(0_u64)
+      tracker.trigger_bytes_or(40_u64).should eq(40_u64)
+      tracker.observe(1_u64, 70_u64, 0_u64)
+      tracker.trigger_bytes_or(40_u64).should eq(40_u64)
+      tracker.observe(2_u64, 3_u64, 0_u64) # the allocating thread's collection
+      tracker.trigger_bytes_or(40_u64).should eq(70_u64)
+      tracker.trigger_bytes_or(90_u64).should eq(70_u64)
+    end
+
+    it "keeps the estimate through a collection this module started" do
+      tracker = UI::CollectionAfterRelease::TriggerTracker.new
+      tracker.observe(1_u64, 30_u64, 0_u64)
+      tracker.observe(2_u64, 1_u64, 2_u64)
+      tracker.trigger_bytes_or(40_u64).should eq(40_u64)
+    end
+
     it "learns the trigger from the bytes seen just before a collection it did not start" do
       tracker = UI::CollectionAfterRelease::TriggerTracker.new
       tracker.observe(1_u64, 10_u64, 0_u64)

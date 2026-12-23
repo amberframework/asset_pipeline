@@ -21,26 +21,48 @@
 # waits on the collector here, and asks the collector thread to collect when
 # a control was activated in the last `ACTIVATION_WINDOW`, no mouse button
 # is held (a slider drag keeps activating), and the bytes allocated since
-# the last collection reach `TRIGGER_PERCENT` of what the last collection
-# this module did not start began at.
+# the last collection reach `TRIGGER_PERCENT` of the trigger: what the last
+# collection this module did not start began at, or, until there was one, an
+# estimate (`estimated_trigger`). The estimate protects an app's taps from its
+# first collection on.
+#
+# Before each collection the collector thread reads the data pages of the
+# program and its macOS libraries (`UI::Native::LoadedDataPages`), while the
+# app runs. The collector scans them with every thread stopped. When they were
+# not in memory, that stop took up to 48 ms on an M4 mini, for a heap that
+# otherwise takes 3 to 13 ms (issue #268).
 #
 # An app turns it off with `UI::CollectionAfterRelease.enabled = false`
 # before `UI::App.run`.
+require "./native/loaded_data_pages"
+
 module UI
   module CollectionAfterRelease
     Log = ::Log.for(self)
 
-    # Share of the learned trigger, in percent, at which a collection starts early.
+    # Share of the trigger, in percent, at which a collection starts early.
     TRIGGER_PERCENT = 60_u64
     # How recent an activation must be for this turn to count as just after one.
     ACTIVATION_WINDOW = 100.milliseconds
     # Wait before collecting, so the activation's own pass commits first.
     COMMIT_GRACE = 4.milliseconds
+    # The collector starts a collection once the allocation reaches about one
+    # part in this many of what it has to scan (`GC_free_space_divisor`).
+    FREE_SPACE_DIVISOR = 3_u64
 
     class_property? enabled : Bool = true
 
-    # Whether a collection should start now. *trigger_bytes* is 0 until a
-    # collection this module did not start has been seen.
+    # The allocation at which the collector is expected to start a collection
+    # by itself, before it has been seen to: *data_bytes* is the data of the
+    # program and its libraries, *live_bytes* what the last collection kept. The
+    # collector counts pointer-free objects for less and other objects for
+    # more, so this is an estimate.
+    def self.estimated_trigger(data_bytes : UInt64, live_bytes : UInt64) : UInt64
+      (data_bytes + live_bytes) // FREE_SPACE_DIVISOR
+    end
+
+    # Whether a collection should start now. *trigger_bytes* is 0 until the
+    # trigger has been estimated or seen.
     def self.collection_due?(bytes_since_collection : UInt64, trigger_bytes : UInt64,
                              time_since_activation : Time::Span, button_held : Bool) : Bool
       return false if trigger_bytes == 0 || button_held
@@ -53,9 +75,15 @@ module UI
     # module started, the bytes allocated just before it are the trigger the
     # allocating thread crossed.
     class TriggerTracker
+      # The learned trigger; 0 until a collection this module did not start.
       getter trigger_bytes : UInt64 = 0_u64
       @last_collection_number : UInt64? = nil
       @last_bytes_since_collection : UInt64 = 0_u64
+
+      # The learned trigger, or *estimate* until there is one.
+      def trigger_bytes_or(estimate : UInt64) : UInt64
+        trigger_bytes == 0 ? estimate : trigger_bytes
+      end
 
       # Records one observation. *last_collection_started_here* is the
       # collection number this module's last collection produced (0 if none).
@@ -87,11 +115,27 @@ module UI
         fun CGEventSourceButtonState(state : Int32, button : UInt32) : UInt8
       end
 
+      # What the main thread asks of the collector thread.
+      enum Request : UInt8
+        # Read the program's and libraries' data and estimate the trigger.
+        EstimateTrigger
+        # Collect, then estimate the trigger again.
+        Collect
+      end
+
       @@last_activation : Time::Instant? = nil
       @@tracker = TriggerTracker.new
-      @@requests = Channel(Nil).new(1)
+      @@requests = Channel(Request).new(1)
       @@last_collection_started_here = Atomic(UInt64).new(0_u64)
+      @@estimated_trigger_bytes = Atomic(UInt64).new(0_u64)
       @@has_collector = false
+      @@has_asked_for_an_estimate = false
+
+      # :nodoc:
+      # The current estimate; 0 until the collector thread has made one.
+      def self.estimated_trigger_bytes : UInt64
+        @@estimated_trigger_bytes.get
+      end
 
       # Main thread: a control's action is about to run.
       def self.note_control_activated : Nil
@@ -104,37 +148,60 @@ module UI
         return if @@has_collector || !enabled?
         @@has_collector = true
         Fiber::ExecutionContext::Isolated.new("ui-collection-after-release") do
-          loop do
-            @@requests.receive
-            sleep COMMIT_GRACE
-            # A press that began during the grace keeps its turn.
-            next if button_held?
-            GC.collect
-            @@last_collection_started_here.set(GC.prof_stats.gc_no.to_u64)
-          end
+          loop { serve(@@requests.receive) }
         end
+      end
+
+      # Collector thread: carries out one request.
+      private def self.serve(request : Request) : Nil
+        if request.estimate_trigger?
+          data_bytes = UI::Native::LoadedDataPages.read_all
+          @@estimated_trigger_bytes.set(estimated_trigger(data_bytes, 0_u64))
+          return
+        end
+        sleep COMMIT_GRACE
+        data_bytes = UI::Native::LoadedDataPages.read_all
+        # A press that began meanwhile keeps its turn.
+        return if button_held?
+        GC.collect
+        stats = GC.prof_stats
+        @@last_collection_started_here.set(stats.gc_no.to_u64)
+        live_bytes = stats.heap_size.to_u64 - stats.free_bytes.to_u64
+        @@estimated_trigger_bytes.set(estimated_trigger(data_bytes, live_bytes))
+      rescue error
+        Log.error(exception: error) { "Could not serve #{request} after a release" }
       end
 
       # Main thread, once per run-loop turn. Never takes the collector's lock
       # and never blocks; an error is logged, not raised into CoreFoundation.
       def self.consider_collecting : Nil
         return unless @@has_collector
+        # The first turn's end: the app has mounted its screen and its
+        # libraries are loaded.
+        unless @@has_asked_for_an_estimate
+          @@has_asked_for_an_estimate = true
+          ask_collector_thread(Request::EstimateTrigger)
+        end
         stats = uninitialized LibGC::ProfStats
         LibCollectorCounters.GC_get_prof_stats_unsafe(pointerof(stats), sizeof(LibGC::ProfStats))
         bytes_since_collection = stats.bytes_since_gc.to_u64
         @@tracker.observe(stats.gc_no.to_u64, bytes_since_collection, @@last_collection_started_here.get)
         last_activation = @@last_activation
         return unless last_activation
-        return unless collection_due?(bytes_since_collection, @@tracker.trigger_bytes,
+        return unless collection_due?(bytes_since_collection, @@tracker.trigger_bytes_or(estimated_trigger_bytes),
                         Time.instant - last_activation, button_held?)
         @@last_activation = nil
-        select
-        when @@requests.send(nil)
-        else
-          # A collection is already requested.
-        end
+        ask_collector_thread(Request::Collect)
       rescue error
         Log.error(exception: error) { "Could not start a collection after a release" }
+      end
+
+      # Never waits: a request made while another is waiting is dropped.
+      private def self.ask_collector_thread(request : Request) : Nil
+        select
+        when @@requests.send(request)
+        else
+        end
       end
 
       private def self.button_held? : Bool
