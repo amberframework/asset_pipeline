@@ -17,7 +17,7 @@ final class BrandEditor: APSKPlatformView {
     init(_ options: ComponentOptions, _ token: UInt64) {
         self.token = token
         let search = options.kind == "SearchField"
-        let secure = options.kind == "SecureField"
+        let secure = options.kind == "SecureField" || options.secure == true
         multiline = options.kind == "TextArea"
         limit = options.limit
         let text = options.text ?? ""
@@ -76,6 +76,7 @@ final class BrandEditor: APSKPlatformView {
             editor.tintColor = S.adaptiveColor("link")
         #endif
         super.init(frame: .zero)
+        applyPermissions(options)
         pin(border)
         border.focusActive = error
         editor.componentID = "input"
@@ -90,7 +91,7 @@ final class BrandEditor: APSKPlatformView {
                 field.addTarget(self, action: #selector(edited(_:)), for: .editingChanged)
             }
         #endif
-        let icon = BrandImage("search", CGSize(width: 15, height: 15), glyph: true, tone: "muted")
+        func searchIcon() -> BrandImage { BrandImage("search", CGSize(width: 15, height: 15), glyph: true, tone: "muted") }
         let content: APSKPlatformView
         if error {
             let warning = BrandImage("warning", CGSize(width: 16, height: 16), glyph: true, tone: "error")
@@ -100,9 +101,9 @@ final class BrandEditor: APSKPlatformView {
             let shortcut = BrandLayout.wrap(key, fill: "amber", x: 3, y: 3, radius: 6, line: "strong")
             key.sizeToContent()
             shortcut.widthAnchor.constraint(equalToConstant: ceil(S.font(11).pointSize * 3.0)).isActive = true
-            content = BrandLayout.stack([icon, editor, shortcut], gap: S.small)
+            content = BrandLayout.stack([searchIcon(), editor, shortcut], gap: S.small)
         } else if search {
-            content = BrandLayout.stack([icon, editor], gap: S.small)
+            content = BrandLayout.stack([searchIcon(), editor], gap: S.small)
         } else if multiline, let context = options.message, let limit {
             let count = BrandTypography.label("\(value.count) / \(limit)", role: "Identifier")
             countLabel = count as? NativeLabel
@@ -144,6 +145,18 @@ final class BrandEditor: APSKPlatformView {
             if let window { BackgroundClick.install(on: window) }
         }
     #endif
+    func applyPermissions(_ options: ComponentOptions) {
+        let enabled = options.disabled != true
+        #if os(macOS)
+            (editor as? NSTextField)?.isEnabled = enabled
+            (editor as? NSTextView)?.isEditable = options.editable != false
+            alphaValue = enabled ? 1 : 0.5
+        #else
+            (editor as? UITextField)?.isEnabled = enabled
+            (editor as? UITextView)?.isEditable = options.editable != false
+            alpha = enabled ? 1 : 0.5
+        #endif
+    }
     func focus(_ active: Bool) {
         let fade = CATransition()
         fade.duration = S.time("fast")

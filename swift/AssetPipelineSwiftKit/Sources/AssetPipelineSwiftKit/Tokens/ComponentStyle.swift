@@ -54,7 +54,7 @@ struct ComponentOptions: Decodable, Equatable {
     @UnsignedOption var index: UInt16?
     @UnsignedOption var limit: UInt16?
     var flexible, fill: Bool
-    var folded, checked, equal, visible, bar, vertical, sidebar, disabled, destructive: Bool?
+    var folded, checked, equal, visible, bar, vertical, sidebar, disabled, secure, editable, destructive: Bool?
     var minimum, maximum, step, value, spacing, rowSpacing: CGFloat?
 }
 

@@ -155,6 +155,7 @@ struct UI::Native::AppleControlInputs
     @[JSON::Field(key: "rowSpacing")]
     @row_spacing : Float64?
 
+    # Encodes only the options understood by this control.
     def initialize(view : UI::View, *,
                    @text : String? = nil, @icon : String? = nil, @image : String? = nil,
                    @badge : String? = nil, @emphasis : String? = nil, @style : String? = nil,
@@ -163,6 +164,7 @@ struct UI::Native::AppleControlInputs
                    @columns : UInt8? = nil, @index : UInt16? = nil, @limit : UInt16? = nil,
                    @folded : Bool? = nil, @checked : Bool? = nil, @equal : Bool? = nil,
                    @visible : Bool? = nil, @bar : Bool? = nil, @vertical : Bool? = nil,
+                   @secure : Bool? = nil, @editable : Bool? = nil,
                    @sidebar : Bool? = nil, @disabled : Bool? = nil, @destructive : Bool? = nil,
                    @minimum : Float64? = nil, @maximum : Float64? = nil, @step : Float64? = nil,
                    @value : Float64? = nil, @spacing : Float64? = nil, @row_spacing : Float64? = nil)
@@ -196,9 +198,13 @@ struct UI::Native::AppleControlInputs
     if view.is_a?(UI::TextArea)
       limit = view.character_limit
       helper = view.helper_text
+      editable = view.is_editable
+    elsif view.is_a?(UI::TextField)
+      error = view.error_message
+      secure = view.secure_entry
+      disabled = view.disabled?
     end
-    error = view.error_message if view.is_a?(UI::TextField)
-    describe_control(ComponentOptions.new(view, text: view.text, placeholder: view.placeholder, limit: limit, message: helper, error: error))
+    describe_control(ComponentOptions.new(view, text: view.text, placeholder: view.placeholder, limit: limit, message: helper, error: error, secure: secure, disabled: disabled, editable: editable))
   end
 
   private def self.describe_range(view : UI::Stepper | UI::Slider) : self

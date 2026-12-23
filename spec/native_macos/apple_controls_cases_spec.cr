@@ -11,6 +11,20 @@ end
 
 describe "UI::Native::AppleControlInputs" do
   describe ".describe" do
+    it "projects secure entry and permissions in both directions" do
+      field = UI::TextField.new
+      area = UI::TextArea.new
+      [true, false, true].each do |locked|
+        field.secure_entry = locked
+        field.disabled = locked
+        area.is_editable = !locked
+        json = UI::Native::AppleControlInputs.describe(field).properties
+        json.should contain(%("secure":#{locked}))
+        json.should contain(%("disabled":#{locked}))
+        UI::Native::AppleControlInputs.describe(area).properties.should contain(%("editable":#{!locked}))
+      end
+    end
+
     it "omits absent options and preserves empty and populated badges" do
       button = UI::Button.new("Pets")
       properties = UI::Native::AppleControlInputs.describe(button).properties

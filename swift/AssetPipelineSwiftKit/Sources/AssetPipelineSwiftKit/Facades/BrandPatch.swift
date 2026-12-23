@@ -29,6 +29,9 @@ extension ComponentOptions {
                 updated.text = next.text
             }
         case "TextField", "SecureField", "SearchField", "TextArea":
+            // Changing secure entry requires a different AppKit field class.
+            updated.disabled = next.disabled
+            updated.editable = next.editable
             updated.text = next.text
         case "Stepper", "Slider": updated.value = next.value
         case "Toggle": updated.checked = next.checked
@@ -132,6 +135,7 @@ extension ComponentOptions {
             label.invalidateIntrinsicContentSize()
         case "TextField", "SecureField", "SearchField", "TextArea":
             guard let field = firstControl(BrandEditor.self) else { return false }
+            field.applyPermissions(options)
             _ = field.setText(text)
         case "Slider":
             guard let slider = firstControl(BrandSlider.self), let value = options.value else { return false }

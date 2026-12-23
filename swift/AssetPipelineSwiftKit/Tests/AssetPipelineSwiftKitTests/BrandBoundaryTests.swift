@@ -31,6 +31,38 @@ import UIKit
         XCTAssertEqual(actual, NSAttributedString(string: value, attributes: style))
     }
 
+    func testEditorPermissionsAndSecureEntry() throws {
+        let locked = try options("TextField", #","secure":true,"disabled":true,"text":"secret""#)
+        let field = BrandEditor(locked, 0)
+        let area = BrandEditor(try options("TextArea", #","editable":false"#), 0)
+        #if os(macOS)
+        let input = try XCTUnwrap(field.editor as? NSSecureTextField)
+        let notes = try XCTUnwrap(area.editor as? NSTextView)
+        #else
+        let input = try XCTUnwrap(field.editor as? UITextField)
+        XCTAssertTrue(input.isSecureTextEntry)
+        let notes = try XCTUnwrap(area.editor as? UITextView)
+        #endif
+        XCTAssertFalse(input.isEnabled)
+        XCTAssertFalse(notes.isEditable)
+        for enabled in [true, false] {
+            let next = try options("TextField", ",\"secure\":true,\"disabled\":\(!enabled)")
+            XCTAssertTrue(locked.accepts(next))
+            XCTAssertTrue(field.applyBrandUpdate(next))
+            XCTAssertTrue(area.applyBrandUpdate(try options("TextArea", ",\"editable\":\(enabled)")))
+            XCTAssertEqual(input.isEnabled, enabled)
+            XCTAssertEqual(notes.isEditable, enabled)
+        }
+        let plain = try options("TextField", #","secure":false,"disabled":true"#)
+        XCTAssertFalse(locked.accepts(plain))
+        XCTAssertFalse(plain.accepts(locked))
+        #if os(macOS)
+        XCTAssertFalse(BrandEditor(plain, 0).editor is NSSecureTextField)
+        #else
+        XCTAssertFalse(try XCTUnwrap(BrandEditor(plain, 0).editor as? UITextField).isSecureTextEntry)
+        #endif
+    }
+
     func testImageRasterizationAtBothDimensionLimitsAndCacheReuse() throws {
         XCTAssertNil(ComponentStyle.load("missing-pet-image"))
         #if os(macOS)
