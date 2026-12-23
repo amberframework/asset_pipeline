@@ -111,9 +111,9 @@ struct APSKMeasuredStack: UIViewRepresentable {
 final class APSKStackMeasure: UIView {
     let stack: UIStackView
     private var measured: CGSize = .zero
-    /// Stretches the stack over a card that is taller than its content. While
-    /// it is off, content that changes moves the stack's own bottom edge, and
-    /// UIKit calls `layoutSubviews`.
+    /// Stretches the stack over a card that is taller than its content. It
+    /// yields to content that outgrows the card: that content moves the
+    /// stack's own bottom edge, and UIKit calls `layoutSubviews`.
     private lazy var fill = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
 
     init(_ stack: UIStackView) {

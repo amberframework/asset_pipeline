@@ -243,6 +243,15 @@ final class CascadeCardTests: XCTestCase {
         settle()
         XCTAssertEqual(stretched, first - padding, accuracy: 1)
         XCTAssertEqual(row.frame.height, 62.3, accuracy: 1)
+
+        tall.arrangedSubviews[1].isHidden = false
+        settle()
+        XCTAssertEqual(row.frame.height, first, accuracy: 1)
+        low.addArrangedSubview(label(long))
+        low.addArrangedSubview(label(long))
+        settle()
+        XCTAssertGreaterThan(row.frame.height, first + 30, "a stretched stack outgrows its card")
+        XCTAssertEqual(low.frame.height, row.frame.height - padding, accuracy: 1)
     }
 
     /// The sizes these cards had before a card measured its stack.
