@@ -60,13 +60,12 @@ module UI
     # The allocation at which the collector is expected to start a collection
     # by itself, before it has been seen to: *data_bytes* is the data of the
     # program and its libraries, *live_bytes* what the last collection kept.
-    # The collector counts live objects with pointers twice and those without
-    # for a quarter. For a large heap of linked objects the estimate is
-    # therefore up to half the real trigger, and collections come up to twice
-    # as often as needed, between taps. For a large heap of strings it is too
-    # high: the collector starts one by itself, and its trigger is learned.
+    # The collector counts live objects with pointers twice, as here, and those
+    # without for a quarter. For a large heap of strings the estimate is
+    # therefore too high: the collector starts one collection by itself, which
+    # can be inside a tap, and its trigger is learned from then on.
     def self.estimated_trigger(data_bytes : UInt64, live_bytes : UInt64) : UInt64
-      (data_bytes + live_bytes) // FREE_SPACE_DIVISOR
+      (data_bytes + live_bytes * 2) // FREE_SPACE_DIVISOR
     end
 
     # Whether a collection should start now. *trigger_bytes* is 0 until the

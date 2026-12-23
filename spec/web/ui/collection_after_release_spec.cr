@@ -25,15 +25,15 @@ describe UI::CollectionAfterRelease do
   end
 
   describe ".estimated_trigger" do
-    it "is a third of the libraries' data and the live heap together" do
+    it "is a third of the loaded data and twice the live heap together" do
       UI::CollectionAfterRelease.estimated_trigger(54_000_000_u64, 0_u64).should eq(18_000_000_u64)
-      UI::CollectionAfterRelease.estimated_trigger(54_000_000_u64, 6_000_000_u64).should eq(20_000_000_u64)
+      UI::CollectionAfterRelease.estimated_trigger(54_000_000_u64, 6_000_000_u64).should eq(22_000_000_u64)
     end
 
     it "is 0 below three bytes, so nothing is due" do
       UI::CollectionAfterRelease.estimated_trigger(0_u64, 0_u64).should eq(0_u64)
       UI::CollectionAfterRelease.estimated_trigger(2_u64, 0_u64).should eq(0_u64)
-      UI::CollectionAfterRelease.estimated_trigger(2_u64, 1_u64).should eq(1_u64)
+      UI::CollectionAfterRelease.estimated_trigger(1_u64, 1_u64).should eq(1_u64)
     end
   end
 
