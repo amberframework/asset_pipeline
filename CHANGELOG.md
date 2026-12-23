@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.44.3 (2026-12-22)
+## 0.44.3 (2026-12-23)
 
 An app that depends on asset_pipeline downloads much less. The package tree
 drops from 708 MB in 6,527 files (0.44.2) to 29 MB in 1,997 files. The API
