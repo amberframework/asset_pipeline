@@ -24,7 +24,7 @@ public class CardFacade: NSObject {
                     Text(title).font(.headline)
                 }
                 ForEach(0..<childViews.count, id: \.self) { idx in
-                    APSKHostedChild(view: childViews[idx])
+                    APSKCardChild(view: childViews[idx])
                 }
             }
             .padding(21)
@@ -74,3 +74,30 @@ public class CardFacade: NSObject {
         }
     }
 }
+
+#if canImport(UIKit)
+/// A card's child. A `UIStackView` has no intrinsic size, so SwiftUI would
+/// give it no height and close the card over it. This measures the stack at
+/// the width the card offers; any other view keeps SwiftUI's own sizing.
+struct APSKCardChild: UIViewRepresentable {
+    let view: APSKPlatformView
+    func makeUIView(context: Context) -> APSKPlatformView { view }
+    func updateUIView(_: APSKPlatformView, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: APSKPlatformView, context: Context) -> CGSize? {
+        guard uiView is UIStackView else { return nil }
+        guard let width = proposal.width, width.isFinite, width > 0 else {
+            return uiView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        }
+        let fitted = uiView.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        return CGSize(width: width, height: fitted.height)
+    }
+}
+#else
+/// An `NSStackView` reports its own size.
+typealias APSKCardChild = APSKHostedChild
+#endif

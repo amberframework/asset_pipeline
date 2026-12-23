@@ -64,24 +64,19 @@ module InitiativeDemo
       body_label.font = UI::Font.new(size: 13.0, weight: :regular)
       body_label.text_color_role = UI::LabelRole::Secondary
 
-      card = UI::Card.new
+      vs = UI::VStack.new(spacing: 8.0)
+      vs.alignment = UI::Alignment::Leading
+      title_label = UI::Label.new(title)
+      title_label.font = UI::Font.new(size: 17.0, weight: :semibold)
+      vs << title_label.as(UI::View)
+      vs << body_label.as(UI::View)
+
+      card = UI::Card.new(vs.as(UI::View))
       cell : UI::View = card
       {% if flag?(:ios) %}
-        # A nested UIStackView has no intrinsic height in the SwiftUI card.
-        # Its native headline and a single hosted label both measure themselves.
-        card.title = title
-        card.content = body_label
-        # Keep the group name on one UIKit container. SwiftUI otherwise
-        # assigns it to both the headline and the subtitle host.
+        # Keep the group name on one UIKit container. SwiftUI would pass a
+        # card's name on to the labels inside it.
         cell = UI::VStack.new(spacing: 0.0, alignment: UI::Alignment::Fill) << card
-      {% else %}
-        vs = UI::VStack.new(spacing: 8.0)
-        vs.alignment = UI::Alignment::Leading
-        title_label = UI::Label.new(title)
-        title_label.font = UI::Font.new(size: 17.0, weight: :semibold)
-        vs << title_label.as(UI::View)
-        vs << body_label.as(UI::View)
-        card.content = vs
       {% end %}
       card.minimum_width = width
       card.maximum_width = 240.0

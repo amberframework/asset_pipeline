@@ -46,6 +46,9 @@ final class CascadeDashboardTests: XCTestCase {
                 XCTAssertTrue(box.contains(text), "\(label.label) \(text) outside \(box)")
             }
             XCTAssertLessThan(name.frame.maxY, detail.frame.minY, title)
+            XCTAssertEqual(name.frame.minX, detail.frame.minX, accuracy: 2, "\(subtitle) leads under \(title)")
+            XCTAssertEqual(box.maxY - detail.frame.maxY, name.frame.minY - box.minY, accuracy: 4,
+                           "\(title) has the same padding above and below")
             frames.append(box)
         }
         XCTAssertLessThan(frames[0].maxX, frames[1].minX)
