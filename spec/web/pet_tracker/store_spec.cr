@@ -1,5 +1,5 @@
 require "spec"
-require "../../samples/pet_tracker/store"
+require "../../../samples/pet_tracker/store"
 
 describe PetTracker::Store do
   it "persists 400 graphemes and refuses the next one in drafts and archives" do
@@ -18,7 +18,7 @@ describe PetTracker::Store do
   end
 
   it "round-trips a pre-rename file with the original name key" do
-    original = File.read("spec/fixtures/pet_tracker_legacy.json")
+    original = File.read(File.join(__DIR__, "../../fixtures/pet_tracker_legacy.json"))
     store = PetTracker::Store.new("07a", original)
     store.pets.first.pet_name.should eq("Mochi")
     store.archive.should eq(original)
@@ -369,7 +369,7 @@ describe PetTracker::Store do
 end
 
 {% if flag?(:macos) %}
-  require "../../samples/pet_tracker/bridge"
+  require "../../../samples/pet_tracker/bridge"
 
   describe PetTracker::Bridge do
     it "prepares the first card through the mounted C bridge and releases it on reset" do

@@ -44,7 +44,7 @@ open "$TMPDIR/pet-mac/PetTracker.app"
 bash samples/pet_tracker/build.sh mac "$TMPDIR/pet-restart" restart
 ruby scripts/check_pet_tracker_views.rb
 ruby spec/pet_tracker/public_views_test.rb
-crystal-alpha spec spec/pet_tracker spec/web/ui/renderers/component_roles_spec.cr
+crystal-alpha spec spec/web/pet_tracker spec/web/ui/renderers/component_roles_spec.cr
 ```
 
 The app uses separate mounts for the shared shell and the current route. The host retains visited pages and patches the active tree after each action. Record IDs follow cards through filtering. A submission prepares its keyed card while the button is busy. The success indicator starts after the records reach disk. The next list update consumes that candidate or releases it. The scale of the text is part of the layout, so a scale change starts a fresh set of mounts.

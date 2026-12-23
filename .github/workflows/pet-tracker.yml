@@ -67,7 +67,7 @@ jobs:
         run: |
           make build/native/macos/link_flags SWIFT_BUILD_FLAGS=--disable-sandbox
           env -u CRYSTAL_WORKERS crystal-alpha spec spec/native_macos/{apple_controls,card_navigation,native_theme,reveal}_spec.cr \
-            spec/pet_tracker/store_spec.cr -Dmacos --link-flags="$(cat build/native/macos/link_flags)"
+            spec/web/pet_tracker/store_spec.cr -Dmacos --link-flags="$(cat build/native/macos/link_flags)"
       - name: Check Pet Tracker persistence across restarts
         if: inputs.swiftkit
         run: bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/restart" restart

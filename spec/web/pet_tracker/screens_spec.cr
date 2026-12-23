@@ -1,5 +1,5 @@
 require "spec"
-require "../../samples/pet_tracker/screens"
+require "../../../samples/pet_tracker/screens"
 
 describe PetTracker::Screens do
   describe "#pet_list" do

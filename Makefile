@@ -94,7 +94,7 @@ SWIFT_BUILD_FLAGS ?=
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
 test-web: $(LOCKED_SHARDS_STAMP)
-	$(CRYSTAL) spec spec/web/ spec/pet_tracker/
+	$(CRYSTAL) spec spec/web/
 
 # The spec runner resizes the default execution context to CRYSTAL_WORKERS
 # when that is set (cluster-pool sets it to the job's cores). AppKit needs the
