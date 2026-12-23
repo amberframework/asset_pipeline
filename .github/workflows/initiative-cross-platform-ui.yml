@@ -1,4 +1,4 @@
-# Temporary branch: the floating label field and glass tests of #278, three versions in turn on one Mac.
+# Temporary branch: the floating label field and glass tests of #278 on one Mac, first run, busy and quiet.
 name: Cross-platform UI initiative CI
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   field:
-    name: Field and glass tests, three versions in turn
+    name: Field and glass tests, old and new waits, busy and quiet
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -19,22 +19,26 @@ jobs:
           x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           export DEVELOPER_DIR="$x/Contents/Developer"
           xcodebuild -version
-          git rev-parse HEAD
           mkdir ../versions
-          cp -R . ../versions/repair
-          cp -R . ../versions/longwait
-          sed -i '' 's/addingTimeInterval(0\.1)/addingTimeInterval(2.0)/' ../versions/longwait/swift/AssetPipelineSwiftKit/Tests/AssetPipelineSwiftKitTests/FloatingLabelFieldTests.swift
-          git fetch -q --depth 1 origin 00c4fbe2f5c5caf86a89c39e62ddb16bb9fe1e3c
-          git checkout -q 00c4fbe2f5c5caf86a89c39e62ddb16bb9fe1e3c -- swift/AssetPipelineSwiftKit/Sources swift/AssetPipelineSwiftKit/Tests
-          cp -R . ../versions/before
+          cp -R . ../versions/waits
+          for pair in repair=bb2b1180dabac391234b31fe41382279480877ad before=00c4fbe2f5c5caf86a89c39e62ddb16bb9fe1e3c; do
+            git fetch -q --depth 1 origin ${pair#*=}
+            git checkout -q ${pair#*=} -- swift/AssetPipelineSwiftKit/Sources swift/AssetPipelineSwiftKit/Tests
+            cp -R . ../versions/${pair%%=*}
+          done
           cd ../versions
-          for v in repair before longwait; do
+          for v in before repair waits; do
             (cd $v/swift/AssetPipelineSwiftKit && swift build --build-tests --force-resolved-versions > ../../../$v.build 2>&1) || { tail -40 $v.build; echo "BUILD FAILED $v"; exit 1; }
           done
-          for round in 1 2 3 4 5 6 7 8; do
-            for v in repair before longwait; do
+          round() {
+            for v in before repair waits; do
               code=0; (cd $v/swift/AssetPipelineSwiftKit && swift test --skip-build --force-resolved-versions --filter "FloatingLabelFieldTests|GlassPlacementTests" > ../../../out.log 2>&1) || code=$?
-              echo "ROUND $round $v exit $code load $(sysctl -n vm.loadavg) $(grep -E 'Executed' out.log | tail -1)"
+              echo "ROUND $1 $v exit $code load $(sysctl -n vm.loadavg) $(grep -E 'Executed' out.log | tail -1)"
               grep -E "error:|Fatal" out.log | sort -u || true
             done
-          done
+          }
+          round first
+          for n in $(seq 1 $((8 * $(sysctl -n hw.ncpu)))); do yes > /dev/null & done
+          for n in 1 2 3 4 5; do round busy-$n; done
+          pkill yes; sleep 20
+          for n in 1 2; do round quiet-$n; done
