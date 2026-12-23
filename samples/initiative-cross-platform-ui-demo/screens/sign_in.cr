@@ -25,8 +25,8 @@ module InitiativeDemo
       content_width = 340.0
       inset = 32.0
       {% if flag?(:ios) %}
-        # The compatibility window can be narrower than the 340 pt form.
-        # Fill the safe area and reserve a gutter before sizing the controls.
+        # A phone can be narrower than the 340 pt form. Fill the safe area and
+        # reserve a gutter before sizing the controls.
         root.root_fill = true
         inset = 16.0
         content_width = InitiativeDemo.phone_width(content_width, margins: 2 * inset)
