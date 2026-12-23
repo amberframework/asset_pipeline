@@ -14,6 +14,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     @saved_home = ENV["HOME"]
     ENV["HOME"] = @work
     FileUtils.mkdir_p(%w[logs state investigations].map { |name| File.join(@work, name) })
+    install_pool(capacity_for("m4-mini-01", []))
   end
 
   def teardown
@@ -241,7 +242,6 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
 
   def test_pool_queue_is_checked_before_lane_command
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work, "--host", "m4-mini-01"])
-    refute poster.send(:pool_jobs_waiting?)
     install_pool(capacity_for("m4-mini-01", [{"id" => "job"}]))
     assert poster.send(:pool_jobs_waiting?)
     assert_equal ["read\n"], File.readlines(File.join(@work, "reads"))
@@ -250,6 +250,18 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
   def test_pool_queue_unreadable_or_missing_does_not_look_empty
     assert_equal [%w[a], 1], check_pool_after_lane('{}')
     assert_equal [%w[a], 2], check_pool_after_lane('bad json')
+  end
+
+  # No program, or a file that cannot run: nothing says that no job waits.
+  def test_pool_queue_with_no_cluster_pool_does_not_look_empty
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work, "--host", "m4-mini-01"])
+    refute poster.send(:pool_jobs_waiting?)
+    File.chmod(0o644, File.join(@work, ".local", "bin", "cluster-pool"))
+    assert poster.send(:pool_jobs_waiting?)
+    FileUtils.rm_rf(File.join(@work, ".local"))
+    assert poster.send(:pool_jobs_waiting?)
+    checked, = checked_shas_for([[candidate("a", 89), candidate("b", 88)]], %w[a b])
+    assert_equal %w[a], checked
   end
 
   def test_pool_queue_without_a_mac_name_cannot_rule_out_local_work

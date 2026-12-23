@@ -375,7 +375,7 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.define_singleton_method(:machine_class) { @fake_machine || "Mac16,10 / Apple M4 / 10 / 17179869184" }
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
     full = poster.send(:verdict_cache_key, SHA)
-    assert_equal [SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
+    assert_equal ["sharded", SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
     poster.instance_variable_set(:@row_selection, select(["src/ui/views/marquee.cr"]))
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
     narrowed = poster.send(:verdict_cache_key, SHA)
@@ -400,6 +400,40 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute poster.send(:post_cached_verdict, SHA, "")
   end
 
+  # A poster from before the shards kept the verdict of a lane that may have
+  # lost the Mac, under a key without "sharded".
+  def test_a_verdict_cached_before_the_shards_is_not_found
+    poster = new_poster
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    poster.instance_variable_set(:@probe_sha256, "p" * 64)
+    old_key = [SHA, "p" * 64, "every-row", "t" * 64, "mini"].join("|")
+    verdict = { "state" => "success", "verdict" => "tap-latency lane: PASS", "at" => Time.now.utc.iso8601 }
+    File.write(poster.send(:verdict_cache_path), JSON.generate(old_key => verdict))
+    poster.define_singleton_method(:post_status) { |*_arguments| nil }
+    refute poster.send(:post_cached_verdict, SHA, "")
+    File.write(poster.send(:verdict_cache_path), JSON.generate("sharded|#{old_key}" => verdict))
+    assert poster.send(:post_cached_verdict, SHA, "")
+  end
+
+  # Main is compared with the last commit that has a verdict on every row:
+  # one that ended in an error left its changes unmeasured.
+  def test_a_main_commit_without_a_verdict_does_not_hide_its_changes
+    context = CheckTapLatencyForOpenBranches::CONTEXT
+    superseded = CheckTapLatencyForOpenBranches::SUPERSEDED_TEXT
+    { ["error", "m4-mini-02: shard 2 of 3 did not run: canceled"] => "measured", ["pending", "m4-mini-02: Run 1, shard 1 of 3"] => "measured",
+      ["success", "m4-mini-02: #{superseded} (abc)"] => "measured", ["success", "m4-mini-02: tap-latency lane: PASS (core rows + 1 effect row)"] => "measured",
+      ["success", "m4-mini-02: tap-latency lane: PASS"] => "newer", ["failure", "m4-mini-02: tap-latency lane: FAIL"] => "newer" }.each do |(state, description), expected|
+      poster = new_poster
+      poster.define_singleton_method(:github_get) do |path|
+        next %w[head newer measured].map { |sha| { "sha" => sha } } if path.include?("commits?")
+        newer = path.include?("/newer/")
+        { "statuses" => [{ "context" => context, "state" => newer ? state : "success", "description" => newer ? description : "m4-mini-02: tap-latency lane: PASS" }] }
+      end
+      assert_equal expected, poster.send(:last_reported_main_sha), description
+    end
+  end
+
   def test_only_the_measured_section_holds_the_whole_mac
     poster = new_poster
     dir = Dir.mktmpdir
@@ -411,12 +445,13 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@run_id, "aaaaaaaaaaaa-1")
     poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press rerender effect_05_marquee], 87.7))
     poster.instance_variable_set(:@shard_count, 2)
+    poster.define_singleton_method(:lane_pool_path) { "/stand-in/cluster-pool" }
     build = poster.send(:build_command, SHA)
     measure = poster.send(:lane_command, SHA)
-    if build.first.end_with?("cluster-pool")
-      refute_includes build, "--whole-mac"
-      assert_includes measure, "--whole-mac"
-    end
+    assert_equal ["/stand-in/cluster-pool", "run"], build.first(2)
+    assert_equal ["/stand-in/cluster-pool", "run"], measure.first(2)
+    refute_includes build, "--whole-mac"
+    assert_includes measure, "--whole-mac"
     assert_includes build.last, "make -C #{dir} #{CheckTapLatencyForOpenBranches::PROBE_TARGET}"
     assert_includes build.last, "PROBE_LIST_EFFECT_ROWS=1"
     # A failed build or unit test fails the job: only the listing step may fail.

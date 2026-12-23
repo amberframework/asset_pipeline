@@ -5,6 +5,7 @@
 #
 #   /usr/bin/ruby scripts/check_tap_latency_shards_test.rb
 require "minitest/autorun"
+require "rbconfig"
 require "tmpdir"
 require_relative "check_tap_latency_for_open_branches"
 
@@ -31,7 +32,8 @@ module TapLatencyShardFixtures
   end
 
   def result(shard, output: nil, exit_ok: true, lost: nil, identity: {}, **lines)
-    { shard: shard.number, identity: IDENTITY.merge(identity), lost_the_mac: lost, exit_ok: exit_ok, output: output || shard_output(shard.list_of_rows, **lines) }
+    { shard: shard.number, identity: IDENTITY.merge(identity), held_the_mac: lost.nil?, lost_the_mac: lost, exit_ok: exit_ok,
+      output: output || shard_output(shard.list_of_rows, **lines) }
   end
 
   # cluster-pool's own record, as history.jsonl on m4-mini-02 has it.
@@ -77,6 +79,24 @@ class TapLatencyShardPlanTest < Minitest::Test
     assert_equal "row soak needs 660.002 s with its re-run; a shard has room for 660 s", error.message
   end
 
+  # The limit holds for the seconds as given: the next number above 330 is
+  # refused, although it would round to 330.000 s.
+  def test_a_row_s_seconds_are_checked_before_they_are_rounded
+    assert_equal [["soak"]], rows_of(plan("soak" => 330))
+    assert_equal [["soak"]], rows_of(plan("soak" => 330.0.prev_float))
+    error = assert_raises(TapLatencyShardPlan::Refused) { plan("soak" => 330.0.next_float) }
+    assert_equal "row soak needs 660.0000000000001 s with its re-run; a shard has room for 660 s", error.message
+    error = assert_raises(TapLatencyShardPlan::Refused) { plan("soak" => 1e300) }
+    assert_equal "row soak needs 2.0e+300 s with its re-run; a shard has room for 660 s", error.message
+  end
+
+  # Nearest whole millisecond, a half up, 1 at least.
+  def test_a_row_is_rounded_to_the_nearest_millisecond
+    { 1.0004 => 1.0, 1.0005 => 1.001, 1.0006 => 1.001, 0.0004 => 0.001, 0.0015 => 0.002 }.each do |given, planned|
+      assert_equal planned, plan("a" => given).list_of_shards.first.expected_seconds, given.to_s
+    end
+  end
+
   def test_the_rows_others_are_compared_with_lead_the_plan_and_must_fit_one_shard
     rows = { "slow" => 300.0, "press" => FULL - 30, "press_120" => 30.0, "effect" => 300.0 }
     references = { "effect" => "press", "slow" => "press_120" }
@@ -102,8 +122,15 @@ class TapLatencyShardPlanTest < Minitest::Test
   end
 
   def test_only_a_positive_finite_number_is_a_duration
-    { "0.0004" => 0.0004, "0.001" => 0.001, "0" => nil, "-0.001" => nil, "-1" => nil, "1e400" => nil }.each do |text, seconds|
+    { "0.0004" => 0.0004, "0.001" => 0.001, "330" => 330, "1e300" => 1e300 }.each do |text, seconds|
       assert_equal seconds, TapLatencyShardPlan.row_seconds(%({"rows":{"a":#{text}}}))["a"], text
+    end
+    # 1e306 s is finite, and its milliseconds are not.
+    ["0", "-0.001", "-1", "1e306", "1e400", '"330"'].each do |text|
+      seconds = TapLatencyShardPlan.row_seconds(%({"rows":{"a":#{text}}}))
+      assert_nil seconds["a"], text
+      listed = TapLatencyShardPlan.new([row("a")], seconds)
+      assert_equal TapLatencyShardPlan::UNKNOWN_ROW_SECONDS, listed.list_of_shards.first.expected_seconds, text
     end
     ["[]", '{"rows":[]}', '{"rows":null}', "{}", "1"].each { |text| assert_equal({}, TapLatencyShardPlan.row_seconds(text), text) }
   end
@@ -223,6 +250,26 @@ class TapLatencyShardResultsTest < Minitest::Test
       setup
       assert_not_run "it ran with another #{name.tr("_", " ")} (#{other.inspect[0, 20]})", result(@shards[1], identity: { name => other })
     end
+  end
+
+  # Two missing values are equal, and prove nothing.
+  def test_a_shard_that_does_not_say_what_it_ran_with_is_not_run
+    IDENTITY.each_key do |name|
+      setup
+      assert_not_run "nothing says which #{name.tr("_", " ")} it ran with", result(@shards[1], identity: { name => nil })
+      setup
+      @results = TapLatencyShardResults.new(@plan, IDENTITY.merge(name => nil))
+      assert_equal "nothing says which #{name.tr("_", " ")} it ran with", @results.add(result(@shards[0], identity: { name => nil }))
+    end
+  end
+
+  def test_a_shard_with_no_word_on_the_mac_is_not_run
+    [nil, false, "held"].each do |word|
+      setup
+      assert_not_run "no record says that it held the Mac", result(@shards[1]).merge(held_the_mac: word)
+    end
+    setup
+    assert_not_run "no record says that it held the Mac", result(@shards[1]).reject { |name, _| name == :held_the_mac }
   end
 
   def test_a_duplicate_result_never_replaces_the_first
@@ -502,9 +549,8 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     line = JSON.generate(pool_record(label: label)) + "\n"
     FileUtils.mkdir_p(File.join(@work, ".local/state/cluster-pool"))
     File.write(File.join(@work, ".local/state/cluster-pool/history.jsonl"), "{}\n" + line)
-    { line.bytesize => label, line.bytesize - 1 => nil }.each do |limit, found|
-      with_history_limit(limit) { assert_equal found, (@poster.send(:pool_record, label) || {})["label"], "#{limit} bytes" }
-    end
+    with_history_limit(line.bytesize) { assert_equal label, @poster.send(:pool_record, label)["label"] }
+    with_history_limit(line.bytesize - 1) { assert_nil @poster.send(:pool_record, label) }
     assert_equal 4 * 1024 * 1024, CheckTapLatencyForOpenBranches::POOL_HISTORY_TAIL_BYTES
   ensure
     ENV["HOME"] = saved
@@ -532,5 +578,255 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     refute_equal before, with_baseline
     File.write(File.join(@poster.instance_variable_get(:@checkout_dir), "spec/native_macos/latency/thresholds.yml"), "rows: { press: {} }\n")
     refute_equal with_baseline, @poster.send(:gate_files_digest)
+  end
+end
+
+# The whole path of a commit (check_and_report to run_shard and its records)
+# with the pool's program missing, silent, or as it should be. Only GitHub, the
+# checkout and what would touch this Mac are stand-ins.
+class CheckTapLatencyWithoutClusterPoolTest < CheckTapLatencyAcrossShardsTest
+  # Only this class's own tests, not the ones it would inherit.
+  def self.runnable_methods
+    public_instance_methods(false).map(&:to_s).grep(/\Atest_/)
+  end
+
+  NO_POOL = ["error", "no lane without cluster-pool: ~/.local/bin/cluster-pool is missing or not executable"].freeze
+
+  def setup
+    super
+    @saved_home = ENV["HOME"]
+    ENV["HOME"] = @work
+    @pool = File.join(@work, ".local", "bin", "cluster-pool")
+    @history = File.join(@work, ".local", "state", "cluster-pool", "history.jsonl")
+    @measured = File.join(@work, "measured")
+    [@pool, @history].each { |file| FileUtils.mkdir_p(File.dirname(file)) }
+    @poster.singleton_class.send(:remove_method, :run_shard)
+    @poster.singleton_class.send(:remove_method, :pool_jobs_waiting?)
+    @poster.instance_variable_set(:@sandbox_profile, File.join(@work, "lane.sb"))
+    @poster.instance_variable_set(:@lane_output, @work)
+    @poster.instance_variable_set(:@cache_dir, @work)
+    @poster.define_singleton_method(:sweep_lane_processes) { nil }
+    @poster.define_singleton_method(:keep_the_mac_quiet) { |_rows| nil }
+  end
+
+  def teardown
+    ENV["HOME"] = @saved_home
+    super
+  end
+
+  # `run` measures what --only names and, unless it is silent, records the job.
+  def install_pool(records: true)
+    File.write(@pool, <<~SCRIPT)
+      #!#{RbConfig.ruby}
+      require "json"
+      if ARGV.first == "capacity"
+        puts JSON.generate("mac_name" => "m4-mini-02", "list_of_waiting_tickets" => [])
+        exit
+      end
+      rows = ARGV.join(" ")[/--only (\\S+)/, 1].split(",")
+      File.open(#{@measured.inspect}, "a") { |file| file.puts(rows.join(",")) }
+      puts "probe sha256: #{PROBE}", "| Row | Status |", "|---|---|", rows.map { |name| "| \#{name} | ok |" }, "rows run: \#{rows.join(",")}"
+      puts "tap-latency lane: PASS (10 gates; 1 known failures held at baseline)"
+      record = { "label" => ARGV[ARGV.index("--label") + 1], "outcome" => "succeeded", "whole_mac" => true, "isolation_released" => false }
+      File.open(#{@history.inspect}, "a") { |file| file.puts(JSON.generate(record)) } if #{records}
+    SCRIPT
+    File.chmod(0o755, @pool)
+  end
+
+  def isolation_records
+    path = File.join(@work, "state", "lane_shards.jsonl")
+    File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line)["isolation"] } : []
+  end
+
+  def logs_that_say_held
+    Dir.glob(File.join(@work, "logs", "*")).select { |path| File.read(path).match?(/isolation: held|"isolation":"held"/) }
+  end
+
+  def without_a_usable_pool
+    [-> {}, -> { install_pool; File.chmod(0o644, @pool) }, -> { FileUtils.mkdir_p(@pool) }].each do |arrange|
+      teardown
+      setup
+      arrange.call
+      yield
+      refute File.exist?(@measured), "nothing was measured"
+      assert_empty isolation_records
+      assert_empty logs_that_say_held
+      assert_empty history
+    end
+  end
+
+  def test_a_missing_or_unusable_pool_program_ends_the_check_before_the_build
+    without_a_usable_pool do
+      @poster.singleton_class.send(:remove_method, :prepare_probe)
+      assert_equal NO_POOL, check.first(2)
+    end
+  end
+
+  def test_a_missing_or_unusable_pool_program_ends_the_check_of_a_kept_probe
+    without_a_usable_pool { assert_equal NO_POOL, check.first(2) }
+  end
+
+  def test_a_pool_program_that_goes_away_between_two_shards_ends_the_check
+    install_pool
+    pool = @pool
+    @poster.define_singleton_method(:record_shard) { |*arguments| super(*arguments); FileUtils.rm_f(pool) }
+    assert_equal NO_POOL, check.first(2)
+    assert_equal ["held"], isolation_records
+    assert_equal ["press\n"], File.readlines(@measured)
+  end
+
+  def test_a_pool_program_that_goes_away_between_two_runs_ends_the_check
+    install_pool
+    pool = @pool
+    @poster.define_singleton_method(:another_run_needed?) { |runs| FileUtils.rm_f(pool); runs.size < CheckTapLatencyForOpenBranches::MAXIMUM_SAME_TREE_RUNS }
+    assert_equal NO_POOL, check.first(2)
+    assert_equal %w[held held held], isolation_records
+  end
+
+  def test_held_is_written_from_the_pool_s_record
+    install_pool
+    assert_equal ["success", "tap-latency lane: PASS (30 gates; 3 known failures held at baseline)"], check.first(2)
+    assert_equal %w[held held held], isolation_records
+    assert_equal 3, logs_that_say_held.size
+  end
+
+  def test_a_shard_the_pool_has_no_record_of_is_never_held
+    install_pool(records: false)
+    state, verdict, = check
+    assert_equal "error", state
+    assert_equal "shard 1 of 3 did not run: cluster-pool has no record of it; dispatched 3 of 3 times; see logs/#{SHA}.shard1.dispatch3.lane.log", verdict
+    assert_equal ["cluster-pool has no record of it"] * 3, isolation_records
+    assert_empty logs_that_say_held
+  end
+end
+
+# The claim over a whole check on a simulated clock, with every stretch at its
+# longest: the queue and the measurement (POOLED_LANE_DEADLINE_SECONDS), the
+# wait for a job that is never paused (POOL_YIELD_LIMIT_SECONDS) and a build
+# (BUILD_DEADLINE_SECONDS). A second host reads the statuses as GitHub has them.
+class CheckTapLatencyClaimClockTest < CheckTapLatencyAcrossShardsTest
+  def self.runnable_methods
+    public_instance_methods(false).map(&:to_s).grep(/\Atest_/)
+  end
+
+  POSTER = CheckTapLatencyForOpenBranches
+  STARTED = Time.utc(2026, 12, 23)
+
+  def setup
+    super
+    @clock = 0.0
+    @posts = []
+    @job_ends_at = nil
+    @poster.instance_variable_set(:@cache_dir, @work)
+    @wait_seconds = POSTER::POOL_YIELD_LIMIT_SECONDS
+    test = self
+    @poster.singleton_class.send(:remove_method, :post_status)
+    @poster.singleton_class.send(:remove_method, :prepare_probe)
+    @poster.define_singleton_method(:github_post) { |path, body| test.record_post(path, body) }
+    @poster.define_singleton_method(:sleep) { |seconds| test.pass(seconds) }
+    @poster.define_singleton_method(:lane_waits_for_unpausable_job) { test.job_runs? }
+    measure = @poster.method(:run_shard)
+    @poster.define_singleton_method(:run_shard) do |sha, log_name|
+      test.pass(POSTER::POOLED_LANE_DEADLINE_SECONDS + POSTER::CANCEL_GRACE_SECONDS + POSTER::SWEEP_LIMIT_SECONDS)
+      test.job_starts
+      measure.call(sha, log_name)
+    end
+    @poster.define_singleton_method(:build_command) { |_sha| [] }
+    @poster.define_singleton_method(:capture_lane) do |_environment, _command, deadline_seconds, **_options|
+      test.pass(deadline_seconds + POSTER::CANCEL_GRACE_SECONDS + POSTER::SWEEP_LIMIT_SECONDS)
+      target = File.join(@checkout_dir, POSTER::PROBE_TARGET)
+      FileUtils.mkdir_p(File.dirname(target))
+      File.write(target, "probe")
+      File.write(lane_rows_path, JSON.generate(ROWS.map { |name| test.row(name, name == "press" ? nil : "press") }))
+      ["", Struct.new(:success?).new(true)]
+    end
+    @second_host = POSTER.new(["--work", @work, "--host", "m4-mini-01"])
+    @second_host.define_singleton_method(:github_get) { |_path| { "statuses" => [test.instance_variable_get(:@posts).last] } }
+  end
+
+  def record_post(path, body)
+    return unless path.include?("/statuses/")
+    assert @second_host.send(:already_reported?, SHA), "at #{(@clock / 60).round} min the second host would take the commit" if @posts.any?
+    @posts << body.merge("created_at" => (STARTED + @clock).iso8601, "at" => @clock)
+  end
+
+  def pass(seconds)
+    @clock += seconds
+  end
+
+  def job_starts
+    @job_ends_at = @clock + @wait_seconds
+  end
+
+  def job_runs?
+    !@job_ends_at.nil? && @clock < @job_ends_at
+  end
+
+  def on_the_simulated_clock
+    test = self
+    clock = Process.method(:clock_gettime)
+    now = Time.method(:now)
+    Process.define_singleton_method(:clock_gettime) { |*_arguments| test.instance_variable_get(:@clock) }
+    Time.define_singleton_method(:now) { STARTED + test.instance_variable_get(:@clock) }
+    yield
+  ensure
+    Process.define_singleton_method(:clock_gettime, clock)
+    Time.define_singleton_method(:now, now)
+  end
+
+  def longest_gap
+    @posts.each_cons(2).map { |earlier, later| later["at"] - earlier["at"] }.max
+  end
+
+  # Three runs, a shard dispatched twice, a wait after every shard, and a
+  # build before every one, because the kept probe is gone each time.
+  def test_the_claim_stays_fresh_through_a_check_of_the_longest_stretches
+    @scripted[[1, 1]] = [crossed("press / stall_count")]
+    @scripted[[1, 2]] = [{ lost: "canceled" }]
+    @scripted[[2, 3]] = [crossed("gc / stall_count")]
+    kept = File.join(@work, "probes.noindex")
+    copy = @poster.method(:restore_kept_probe)
+    @poster.define_singleton_method(:restore_kept_probe) { |*arguments| FileUtils.rm_rf(kept); copy.call(*arguments) }
+    on_the_simulated_clock { @poster.send(:check_and_report, { sha: SHA, pull_number: 56, base_ref: "main" }) }
+    assert_equal 10, @shard_runs.size
+    assert_equal "success", @posts.last["state"]
+    assert_operator @posts.last["at"], :>, 10 * (POSTER::POOLED_LANE_DEADLINE_SECONDS + POSTER::BUILD_DEADLINE_SECONDS) + 9 * POSTER::POOL_YIELD_LIMIT_SECONDS
+    assert_equal POSTER::POOLED_LANE_DEADLINE_SECONDS + 60, longest_gap
+    assert_operator longest_gap, :<, POSTER::STALE_PENDING_SECONDS
+    descriptions = @posts.map { |post| post["description"].sub("m4-mini-02: ", "") }
+    assert_equal ["Run 1, shard 1 of 3", "Yielding to another job before shard 2 of 3", "Building the probe", "Run 1, shard 2 of 3",
+                  "Yielding to another job before shard 2 of 3", "Building the probe", "Run 1, shard 2 of 3, dispatch 2 of 3"], descriptions[3, 7]
+    assert_includes descriptions, "Yielding to other jobs before run 2"
+  end
+
+  # The queue and the measurement together with the wait outlast a claim, so
+  # it is the pending status between them that keeps it.
+  def test_each_stretch_without_a_refresh_is_shorter_than_a_claim_and_two_are_not
+    ending = POSTER::CANCEL_GRACE_SECONDS + POSTER::SWEEP_LIMIT_SECONDS
+    stretches = { "a shard" => POSTER::POOLED_LANE_DEADLINE_SECONDS + ending, "a build" => POSTER::BUILD_DEADLINE_SECONDS + ending,
+                  "a wait" => POSTER::POOL_YIELD_LIMIT_SECONDS + POSTER::HEAD_POLL_SECONDS }
+    assert_equal 190 * 60, POSTER::STALE_PENDING_SECONDS
+    stretches.each { |name, seconds| assert_operator seconds, :<, POSTER::STALE_PENDING_SECONDS, name }
+    stretches.values.combination(2) { |pair| assert_operator pair.sum, :>, POSTER::STALE_PENDING_SECONDS }
+  end
+
+  def test_a_wait_past_its_limit_ends_the_check_with_an_error
+    @wait_seconds = POSTER::POOL_YIELD_LIMIT_SECONDS + 1
+    on_the_simulated_clock { @poster.send(:check_and_report, { sha: SHA, pull_number: 56, base_ref: "main" }) }
+    assert_equal 1, @shard_runs.size
+    assert_equal ["error", "m4-mini-02: The check itself failed (CheckTapLatencyForOpenBranches::CheckRefused); see status_check.log there"], @posts.last.values_at("state", "description")
+    assert_includes File.read(File.join(@work, "logs", "status_check.log")), "Mac still busy after yielding for 2 hours"
+    assert_equal POSTER::POOL_YIELD_LIMIT_SECONDS, @posts[-1]["at"] - @posts[-2]["at"]
+  end
+
+  # A claim of exactly 190 minutes is free, and one second less is taken.
+  def test_the_second_host_takes_a_commit_only_when_its_claim_is_stale
+    @posts << { "context" => POSTER::CONTEXT, "state" => "pending", "description" => "m4-mini-02: Run 1, shard 1 of 3", "created_at" => STARTED.iso8601 }
+    on_the_simulated_clock do
+      pass(POSTER::STALE_PENDING_SECONDS - 1)
+      assert @second_host.send(:already_reported?, SHA)
+      pass(1)
+      refute @second_host.send(:already_reported?, SHA)
+    end
   end
 end
