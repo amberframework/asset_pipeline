@@ -50,11 +50,13 @@ public class TextFieldFacade: NSObject {
         // overlay only shows while the bound text is empty, so it
         // behaves like the system placeholder for usability.
         let secure = (overrides.secureEntry?.boolValue ?? false)
+        let plain = overrides.plainStyle?.boolValue ?? false
         let base: AnyView = AnyView(
             PromptOverlayField(
                 storage: storage,
                 placeholder: placeholder,
                 isSecure: secure,
+                plain: plain,
                 placeholderColor: overrides.placeholderColor.map { Color($0) }
             )
             .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
@@ -68,7 +70,7 @@ public class TextFieldFacade: NSObject {
         // border — fine inside a Form, but not on a stand-alone sign-in
         // surface where the user expects a recognisable field. Macros
         // and per-widget style overrides will land in a follow-up.
-        if overrides.plainStyle?.boolValue ?? false {
+        if plain {
             // UI::TextFieldStyle::Plain: the app draws the field's surface.
             content = AnyView(content.textFieldStyle(.plain))
         } else {
@@ -146,6 +148,7 @@ struct PromptOverlayField: View {
     @ObservedObject var storage: TextStorage
     let placeholder: String
     let isSecure: Bool
+    var plain = false
     /// The placeholder's color; nil = primary at half opacity.
     var placeholderColor: Color? = nil
 
@@ -160,6 +163,12 @@ struct PromptOverlayField: View {
         .overlay(alignment: .leading) {
             if storage.text.isEmpty {
                 Text(placeholder)
+                    // The overlay sits outside the rounded field's text inset.
+                    #if os(macOS)
+                    .padding(.horizontal, plain ? 0 : 6)
+                    #elseif os(iOS)
+                    .padding(.horizontal, plain ? 0 : 7)
+                    #endif
                     .foregroundStyle(placeholderColor ?? Color.primary.opacity(0.5))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
