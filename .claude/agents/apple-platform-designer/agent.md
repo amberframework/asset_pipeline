@@ -490,19 +490,19 @@ verdict_per_appearance:
 # <Title> — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/<hig_ref_image path>)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/<slug>), picture `<hig_ref_image file name>`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/<slug>-macos-light.png)
+macOS light capture: `../screenshots/<slug>-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/<slug>-macos-dark.png)
+macOS dark capture: `../screenshots/<slug>-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/<slug>-ios-light.png)
+iOS light capture: `../screenshots/<slug>-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/<slug>-ios-dark.png)
+iOS dark capture: `../screenshots/<slug>-ios-dark.png`
 
 ## Verdict: <PASS|PASS_WITH_NOTES|NEEDS_WORK|INSUFFICIENT_EVIDENCE>
 

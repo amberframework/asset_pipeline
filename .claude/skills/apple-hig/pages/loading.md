@@ -12,7 +12,7 @@ related: []
 
 The best content-loading experience finishes before people become aware of it.
 
-![A sketch of a spinning indeterminate activity indicator, suggesting data loading. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](../images/patterns-loading-intro.png)
+[Picture: A sketch of a spinning indeterminate activity indicator, suggesting data loading. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/loading) `patterns-loading-intro.png`
 
 If your app or game loads assets, levels, or other content, design the behavior so it doesn’t disrupt or negatively impact the user experience.
 

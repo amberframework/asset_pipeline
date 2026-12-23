@@ -144,19 +144,23 @@ module AssetPipeline
       reader.pos
     end
 
-    # Returns the byte at byte index *position*, or `nil` past the end.
+    # Returns the byte at byte index *position*, or `nil` past either end.
+    # A negative *position* counts back from the end, as `Slice#[]?` does.
     def byte_at(text : String, position : Int32) : UInt8?
       text.to_slice[position]?
     end
 
     # Returns the byte index of the first occurrence of *literal* (not empty)
     # in *text* at or after byte index *offset*, or `nil` when there is none.
-    # Answers as `String#byte_index(String, Int32)` does.
+    # Answers as `String#byte_index(String, Int32)` does, so a negative
+    # *offset* counts back from the end of *text*.
     #
     # Jumps with `memchr` to each occurrence of the literal's least common
     # byte and compares the whole literal only there.
     def literal_index(text : String, literal : String, offset : Int32) : Int32?
       bytes = text.to_slice
+      offset += bytes.size if offset < 0
+      return nil if offset < 0
       literal_size = literal.bytesize
       last_start = bytes.size - literal_size
       return nil if offset > last_start

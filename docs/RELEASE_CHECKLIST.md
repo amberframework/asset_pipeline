@@ -19,3 +19,22 @@ VMs take over, so macOS runs on the exact commit that gets tagged.
 3. Tag only the commit whose macOS runs passed, as `v<version>`, push the tag,
    and publish the GitHub release `asset_pipeline <version>` with the commit
    hash, the tarball and its sha256.
+
+## Cross-platform UI results
+
+Hosted macOS 26 jobs run on manual dispatches, release branch pushes and tags.
+Check the run's full SHA and each job before tagging. The macOS gate aggregates
+the hosted jobs. Check Linux lint and Linux web separately.
+
+- Expect convention lint to report zero diagnostics. Check the Linux and macOS
+  web suites and the native macOS suite for positive example counts, zero
+  failures and zero errors. Record pending counts separately.
+- Android and iOS native spec jobs are placeholders with zero examples.
+  The iOS simulator build and visual audit are separate, required jobs.
+- Confirm that the web pages, macOS executable and iOS simulator app built
+  and that each audit used its matching artifact. Check all five light screens
+  on desktop web, macOS and iPhone 17 against their committed visual baselines.
+  The web audit also runs axe-core on each screen. Inspect the audit artifacts
+  for captures and diffs when a comparison fails.
+- A skipped build or audit is incomplete. Resolve failures before tagging and
+  repeat all three workflows on any replacement SHA.

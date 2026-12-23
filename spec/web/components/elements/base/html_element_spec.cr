@@ -43,7 +43,7 @@ describe Components::Elements::HTMLElement do
         element.set_attribute("id", "")
       end
 
-      expect_raises(ArgumentError, "ID cannot contain spaces") do
+      expect_raises(ArgumentError, "ID cannot contain ASCII whitespace") do
         element.set_attribute("id", "test id")
       end
     end
@@ -302,24 +302,35 @@ describe Components::Elements::HTMLElement do
     end
   end
 
-  # A tab inside an id is kept today, although the HTML Living Standard (3.2.6,
-  # the id attribute) forbids all ASCII whitespace; issue #200 tracks the change.
+  # HTML Living Standard §3.2.6 (id) and Infra §4.6 (ASCII whitespace).
   describe "#id" do
     it "keeps an id" do
-      TestContainerElement.new.set_attribute("id", "main")["id"].should eq("main")
+      TestContainerElement.new(id: "main")["id"].should eq("main")
     end
 
-    context "at the boundary: one character, and a tab inside" do
-      it "accepts a one-character id and an id holding a tab" do
-        TestContainerElement.new.set_attribute("id", "a")["id"].should eq("a")
-        TestContainerElement.new.set_attribute("id", "a\tb")["id"].should eq("a\tb")
+    context "at the boundary of an id" do
+      it "keeps a single character, vertical tab and nonbreaking space" do
+        element = TestContainerElement.new
+        element.set_attribute("id", nil)["id"].should be_nil
+        {"main", "a", "\u{B}", "a\u{A0}b"}.each do |value|
+          element.set_attribute("id", value)["id"].should eq(value)
+        end
       end
     end
 
-    context "just past the boundary: empty, and a space inside" do
-      it "refuses an empty id and an id holding a space" do
+    context "just past the boundary of an id" do
+      it "refuses an empty id" do
         expect_raises(ArgumentError, /\AID cannot be empty\z/) { TestContainerElement.new.set_attribute("id", "") }
-        expect_raises(ArgumentError, /\AID cannot contain spaces\z/) { TestContainerElement.new.set_attribute("id", "a b") }
+      end
+
+      {"\t", "\n", "\f", "\r", " "}.each do |space|
+        it "refuses #{space.inspect} alone and inside an id before changing the element" do
+          element = TestContainerElement.new(id: "a")
+          {space, "a#{space}b"}.each do |value|
+            expect_raises(ArgumentError, /\AID cannot contain ASCII whitespace\z/) { element.set_attribute("id", value) }
+            element["id"].should eq("a")
+          end
+        end
       end
     end
   end

@@ -20,9 +20,9 @@
 # the only caller post-8D.2. See
 # `docs/initiative-cross-platform-ui/architecture/web-target-position.md`
 # for the architectural rationale (Voyager web is deliberately
-# static-site, not a full-server dispatcher path; the Amber spike in
-# `samples/phase-08-amber-spike/` proves the dispatcher web target on
-# a different sample). The shim constructs a minimal
+# static-site, not a full-server dispatcher path; the retired Phase 8
+# Amber spike (last held in commit `1ad6aed6481243df8599cbfea0f64c4e2a421d56`)
+# proved the full-server web target separately). The shim constructs a minimal
 # ScreenContext::Native (no dispatcher attached) so user-intent
 # callbacks become no-ops on the static-site path — static HTML + JS
 # handles navigation client-side.

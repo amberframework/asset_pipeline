@@ -12,7 +12,7 @@ related: []
 
 Augmented reality (or AR) lets you deliver immersive, engaging experiences that seamlessly blend virtual objects with the real world.
 
-![A sketch of an AR icon, suggesting augmented reality. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-augmented-reality-intro.png)
+[Picture: A sketch of an AR icon, suggesting augmented reality. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `technologies-augmented-reality-intro.png`
 
 Using the device’s camera to present the physical world onscreen live, your app can superimpose three-dimensional virtual objects, creating the illusion that these objects actually exist. Depending on the platform and the experiences your app offers, people can reorient the device to explore the objects from different angles, interact with objects using gestures and movement, and even join other people in multiuser AR experiences. For developer guidance, see [ARKit](https://developer.apple.com/documentation/ARKit).
 
@@ -37,7 +37,7 @@ Using the device’s camera to present the physical world onscreen live, your ap
 
 **Consider using indirect controls when you need to provide persistent controls.** *Indirect controls* are not part of the virtual environment — instead, they are 2D controls displayed in screen space. If people need access to persistent controls in your app, consider placing the controls so that people don’t have to adjust how they’re holding the device to reach them. Also, consider using translucency in an indirect control to help avoid blocking the underlying scene. For example, the Measure app uses screen space to display a mix of translucent and opaque controls that people use to measure objects in the real world.
 
-![A screenshot of the Measure app on iPhone showing a bunch of carrots. A line segment extends from one end of a carrot to the other end. The measurement is four and a half inches.](../images/augmented-reality-measure-carrots.png)
+[Picture: A screenshot of the Measure app on iPhone showing a bunch of carrots. A line segment extends from one end of a carrot to the other end. The measurement is four and a half inches.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-measure-carrots.png`
 
 **Anticipate that people will use your app in a wide variety of real-world environments.** People may open your app in a place where there isn’t much room to move around or there aren’t any large, flat surfaces. Clearly communicate your app’s requirements and expectations to people up front to help them understand how their physical environment can affect their AR experience. You might also consider offering different sets of features for use in different environments.
 
@@ -51,7 +51,7 @@ Using the device’s camera to present the physical world onscreen live, your ap
 
 Before people can enjoy an AR experience in your app, they need to move their device in ways that lets ARKit evaluate the surroundings and detect surfaces. Consider using the built-in coaching view to show people what to do and provide feedback during the initialization process. You can also use the coaching view to help people reinitialize AR — a process known as *relocalization* — after an AR experience is interrupted by, for example, people switching briefly to a different app. For guidance on relocalization, see [Handling interruptions](./augmented-reality.md); for developer guidance, see [ARCoachingOverlayView](https://developer.apple.com/documentation/ARKit/ARCoachingOverlayView).
 
-![An illustration of an iPhone screen showing the corner of a room viewed through the camera. On the screen is a translucent overlay containing the surface-detection indicator. The indicator is a white square with rounded corners projected into the 3D space. A small iPhone is shown scanning back and forth along the base of the square. A circle of dots trailing the iPhone emphasizes the movement.](../images/augmented-reality-coaching-overlay.png)
+[Picture: An illustration of an iPhone screen showing the corner of a room viewed through the camera. On the screen is a translucent overlay containing the surface-detection indicator. The indicator is a white square with rounded corners projected into the 3D space. A small iPhone is shown scanning back and forth along the base of the square. A circle of dots trailing the iPhone emphasizes the movement.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-coaching-overlay.png`
 
 **Hide unnecessary app UI while people are using a coaching view.** By default, the coaching view appears automatically when initialization or relocalization starts, so be prepared to hide unrelated UI to help people concentrate on the coaching view’s instructions.
 
@@ -61,7 +61,7 @@ Before people can enjoy an AR experience in your app, they need to move their de
 
 **Show people when to locate a surface and place an object.** You can use the system-provided coaching view to help people find a horizontal or vertical flat surface on which to place an object. After ARKit detects a surface, your app can display a custom visual indicator to show when object placement is possible. You can help people understand how the placed object will look in the environment by aligning your indicator with the plane of the detected surface.
 
-![An illustration of a complex visual placement indicator consisting of a circular shape with markers indicating a center and diameter, inside right-angle shapes framing a square. The indicator is shown in 3D perspective with the longest edge on the bottom.](../images/augmented-reality-app-specific-indicator.png)
+[Picture: An illustration of a complex visual placement indicator consisting of a circular shape with markers indicating a center and diameter, inside right-angle shapes framing a square. The indicator is shown in 3D perspective with the longest edge on the bottom.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-app-specific-indicator.png`
 
 **When people place an object, immediately integrate that object into the AR environment.** Although surface detection quickly and progressively refines accuracy, it’s best to avoid waiting for more accurate data before placing an object. Use the information available to respond instantly when people place an object; then, when surface detection completes, subtly refine the object’s position if necessary. For example, if people place an object beyond the bounds of the detected surface, gently nudge the object back onto the surface. For developer guidance on refining an object’s position, see [ARTrackedRaycast](https://developer.apple.com/documentation/ARKit/ARTrackedRaycast).
 
@@ -75,17 +75,17 @@ Before people can enjoy an AR experience in your app, they need to move their de
 
 **Let people use direct manipulation to interact with objects when possible.** It’s more immersive and intuitive when people can interact with onscreen 3D objects by touching them directly, than by using indirect controls in screen space. However, in situations where people are moving around as they use your app, indirect controls can work better.
 
-![An illustration showing a cube and a hand with the index finger touching the cube. There's a curved line intersecting the finger and cube to indicate the movement of the finger to the right as it directly manipulates the object.](../images/augmented-reality-user-interaction-direct.png)
+[Picture: An illustration showing a cube and a hand with the index finger touching the cube. There's a curved line intersecting the finger and cube to indicate the movement of the finger to the right as it directly manipulates the object.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-user-interaction-direct.png`
 
-![An illustration showing a cube. Below the cube are two buttons, each with a circular arrow pointing in the opposite direction, offering indirect ways to rotate the cube.](../images/augmented-reality-user-interaction-indirect.png)
+[Picture: An illustration showing a cube. Below the cube are two buttons, each with a circular arrow pointing in the opposite direction, offering indirect ways to rotate the cube.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-user-interaction-indirect.png`
 
 **Let people directly interact with virtual objects using standard, familiar gestures.** For example, consider supporting a single-finger drag gesture for moving objects, and a two-finger rotation gesture for spinning objects. For guidance, see [Gestures](./gestures.md).
 
 **In general, keep interactions simple.** Touch gestures are inherently two-dimensional, but an AR experience involves the three dimensions of the real world. Consider the following approaches to simplifying people’s interactions with virtual objects.
 
-![An illustration showing a sphere. The base of the sphere is on a grid. Two lines that are parallel to the grid and perpendicular to each other pass through the center of the sphere. There's an arrow at the tip of each line, indicating movement direction across the two-dimensional surface of the grid.](../images/augmented-reality-plane-movement.png)
+[Picture: An illustration showing a sphere. The base of the sphere is on a grid. Two lines that are parallel to the grid and perpendicular to each other pass through the center of the sphere. There's an arrow at the tip of each line, indicating movement direction across the two-dimensional surface of the grid.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-plane-movement.png`
 
-![An illustration showing a sphere. A dotted line runs vertically through the center of the sphere. An arrow wraps around the outside of the sphere and the vertical line, from left to right, indicating the ability to rotate the sphere around the line.](../images/augmented-reality-axis-rotation.png)
+[Picture: An illustration showing a sphere. A dotted line runs vertically through the center of the sphere. An arrow wraps around the outside of the sphere and the vertical line, from left to right, indicating the ability to rotate the sphere around the line.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-axis-rotation.png`
 
 **Respond to gestures within reasonable proximity of interactive virtual objects.** It can be difficult for people to be precise when aiming to touch specific points on objects that are small, thin, or placed at a distance. When your app detects a gesture near an interactive object, it’s usually best to assume that people want to affect that object.
 
@@ -131,17 +131,17 @@ You can enhance an AR experience by using known images and objects in the real-w
 
 **In a three-dimensional context, prefer 3D hints.** For example, placing a 3D rotation indicator around an object is more intuitive than displaying text-based instructions in a 2D overlay. Avoid displaying textual overlay hints in a 3D context unless people aren’t responding to contextual hints.
 
-![An illustration of a cube. The base of the cube is indicated with a grid, and the active side of the cube is outlined in blue. Arrows follow a continuous circle around the cube to the right, hinting that the cube can be rotated within the 3D context.](../images/augmented-reality-3d-hint.png)
+[Picture: An illustration of a cube. The base of the cube is indicated with a grid, and the active side of the cube is outlined in blue. Arrows follow a continuous circle around the cube to the right, hinting that the cube can be rotated within the 3D context.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-3d-hint.png`
 
-![An illustration of a cube. The base of the cube is indicated with a grid, and underneath the cube is the word Rotate, hinting that the cube can be rotated within the 3D space.](../images/augmented-reality-2d-hint.png)
+[Picture: An illustration of a cube. The base of the cube is indicated with a grid, and underneath the cube is the word Rotate, hinting that the cube can be rotated within the 3D space.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-2d-hint.png`
 
 **Make important text readable.** Use screen space to display text used for critical labels, annotations, and instructions. If you need to display text in 3D space, make sure the text faces people and that you use the same type size regardless of the distance between the text and the labeled object.
 
 **If necessary, provide a way to get more information.** Design a visual indicator that fits with your app experience to show people that they can tap for more information.
 
-![An illustration of an iPhone screen in landscape orientation showing the corner of a room viewed through the camera. In the room are two AR objects: a desk and a chair. Each object has a label attached to the object by a vertical line. The label in each object ends with a greater-than sign to indicate the label can be tapped for more information.](../images/augmented-reality-labels.png)
+[Picture: An illustration of an iPhone screen in landscape orientation showing the corner of a room viewed through the camera. In the room are two AR objects: a desk and a chair. Each object has a label attached to the object by a vertical line. The label in each object ends with a greater-than sign to indicate the label can be tapped for more information.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-labels.png`
 
-![An illustration of an iPhone screen in landscape orientation showing a full-screen view with the detailed information for a chair. On the left side of the screen is an image of the chair, in the middle is a vertical separator line, and on the right is the model number, price, and size of the chair.](../images/augmented-reality-popover.png)
+[Picture: An illustration of an iPhone screen in landscape orientation showing a full-screen view with the detailed information for a chair. On the left side of the screen is an image of the chair, in the middle is a vertical separator line, and on the right is the model number, price, and size of the chair.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-popover.png`
 
 ## Handling interruptions
 
@@ -149,7 +149,7 @@ ARKit can’t track device position and orientation during an interruption, such
 
 **Consider using the system-provided coaching view to help people relocalize.** During relocalization, ARKit attempts to reconcile its previous state with new observations of the current environment. To make these observations more useful, you can use the coaching view to help people return the device to its previous position and orientation.
 
-![An illustration of an iPhone screen showing the corner of a room viewed through the camera. On the screen is a translucent overlay containing the surface-detection indicator. The indicator is a white square with rounded corners projected into the 3D space. A small iPhone is shown scanning back and forth along the base of the square. A circle of dots trailing the iPhone emphasizes the movement.](../images/augmented-reality-vertical-orientation.png)
+[Picture: An illustration of an iPhone screen showing the corner of a room viewed through the camera. On the screen is a translucent overlay containing the surface-detection indicator. The indicator is a white square with rounded corners projected into the 3D space. A small iPhone is shown scanning back and forth along the base of the square. A circle of dots trailing the iPhone emphasizes the movement.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-vertical-orientation.png`
 
 **Consider hiding previously placed virtual objects during relocalization.** To avoid flickering or other unpleasant visual effects during relocalization, it can be best to hide virtual objects and redisplay them in their new positions.
 
@@ -163,9 +163,9 @@ ARKit can’t track device position and orientation during an interruption, such
 
 **Let people reset the experience if it doesn’t meet their expectations.** Don’t force people to wait for conditions to improve or struggle with object placement. Give them a way to start over again and see if they have better results.
 
-![An illustration showing a corner of a brightly lit office that contains a desk and chair.](../images/augmented-reality-sufficient-lighting.png)
+[Picture: An illustration showing a corner of a brightly lit office that contains a desk and chair.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-sufficient-lighting.png`
 
-![An illustration showing a corner of a dark office that contains a desk and chair.](../images/augmented-reality-insufficient-lighting.png)
+[Picture: An illustration showing a corner of a dark office that contains a desk and chair.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-insufficient-lighting.png`
 
 **Suggest possible fixes if problems occur.** Analysis of the real-world environment and surface detection can fail or take too long for a variety of reasons — insufficient light, an overly reflective surface, a surface without enough detail, or too much camera motion. If your app is notified of these problems, use straightforward, friendly language to offer suggestions for resolving them.
 
@@ -179,25 +179,25 @@ ARKit can’t track device position and orientation during an interruption, such
 
 Apps can display an AR icon in controls that launch ARKit-based experiences. You can download this icon in [Resources](https://developer.apple.com/design/resources/#ios-apps).
 
-![The AR glyph.](../images/augmented-reality-glyph.png)
+[Picture: The AR glyph.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-glyph.png`
 
-![A button containing the AR glyph and the text View in AR.](../images/augmented-reality-glyph-button.png)
+[Picture: A button containing the AR glyph and the text View in AR.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-glyph-button.png`
 
 **Use the AR glyph as intended.** The glyph is strictly for initiating an ARKit-based experience. Never alter the glyph (other than adjusting its size and color), use it for other purposes, or use it in conjunction with AR experiences not created using ARKit.
 
 **Maintain minimum clear space.** The minimum amount of clear space required around an AR glyph is 10% of the glyph’s height. Don’t let other elements infringe on this space or occlude the glyph in any way.
 
-![An illustration that shows the AR glyph centered within a frame that represents the minimum clear space to leave around the glyph.](../images/augmented-reality-glyph-minimum-clear-space.png)
+[Picture: An illustration that shows the AR glyph centered within a frame that represents the minimum clear space to leave around the glyph.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-glyph-minimum-clear-space.png`
 
 Apps that include collections of products or other objects can use badging to identify specific items that can be viewed in AR using ARKit. For example, an app that sells vintage collectibles might use a badge to mark items that people can preview in their home before making a purchase.
 
-![An illustration of a partial iPhone screen. On the screen is an app with four gray squares in a grid layout, each containing a picture of a vintage toy: one robot, and three rocket ships. In the upper left corner of each square is the AR badge with the glyph and the text AR.](../images/augmented-reality-badging.png)
+[Picture: An illustration of a partial iPhone screen. On the screen is an app with four gray squares in a grid layout, each containing a picture of a vintage toy: one robot, and three rocket ships. In the upper left corner of each square is the AR badge with the glyph and the text AR.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-badging.png`
 
 **Use the AR badges as intended and don’t alter them.** You can download AR badges, available in collapsed and expanded form, in [Resources](https://developer.apple.com/design/resources/#ios-apps). Use these images exclusively to identify products or other objects that can be viewed in AR using ARKit. Never alter the badges, change their color, use them for other purposes, or use them in conjunction with AR experiences not created with ARKit.
 
-![The AR badge with both the glyph and the text AR.](../images/augmented-reality-badge-iconandtext.png)
+[Picture: The AR badge with both the glyph and the text AR.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-badge-iconandtext.png`
 
-![The glyph-only AR badge.](../images/augmented-reality-badge-icon.png)
+[Picture: The glyph-only AR badge.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-badge-icon.png`
 
 **Prefer the AR badge to the glyph-only badge.** In general, use the glyph-only badge for constrained spaces that can’t accommodate the AR badge. Both badges work well at their default size.
 
@@ -207,9 +207,9 @@ Apps that include collections of products or other objects can use badging to id
 
 **Maintain minimum clear space.** The minimum amount of clear space required around an AR badge is 10% of the badge’s height. Don’t allow other elements to infringe on this space and occlude the badge in any way.
 
-![An illustration of the AR badge with the AR glyph and text AR. A frame surrounds the badge to indicate leaving clear space around the badge.](../images/augmented-reality-badge-iconandtext-clear.png)
+[Picture: An illustration of the AR badge with the AR glyph and text AR. A frame surrounds the badge to indicate leaving clear space around the badge.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-badge-iconandtext-clear.png`
 
-![An illustration of the glyph-only AR badge. A frame surrounds the badge to indicate leaving clear space around the badge.](../images/augmented-reality-badge-icon-clear@2x.png)
+[Picture: An illustration of the glyph-only AR badge. A frame surrounds the badge to indicate leaving clear space around the badge.](https://developer.apple.com/design/human-interface-guidelines/augmented-reality) `augmented-reality-badge-icon-clear@2x.png`
 
 ## Platform considerations
 

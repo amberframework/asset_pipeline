@@ -12,7 +12,7 @@ related: []
 
 Your typographic choices can help you display legible text, convey an information hierarchy, communicate important content, and express your brand or style.
 
-![A sketch of a small letter A to the left of a large letter A, suggesting the use of typography to convey hierarchical information. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](../images/foundations-typography-intro.png)
+[Picture: A sketch of a small letter A to the left of a large letter A, suggesting the use of typography to convey hierarchical information. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/typography) `foundations-typography-intro.png`
 
 ## Ensuring legibility
 
@@ -28,9 +28,9 @@ Your typographic choices can help you display legible text, convey an informatio
 
 **Test legibility in different contexts.** For example, you need to test game text for legibility on each platform on which your game runs. If testing shows that some of your text is difficult to read, consider using a larger type size, increasing contrast by modifying the text or background colors, or using typefaces designed for optimized legibility, like the system fonts.
 
-![A screenshot that shows a game running on iPhone in landscape. A name appears above each of 3 plants and a status message appears in a rounded rectangle in the top-right corner. All text uses a size that's too small, and the 3 plant names don't have visible backgrounds.](../images/game-typography-incorrect@2x.png)
+[Picture: A screenshot that shows a game running on iPhone in landscape. A name appears above each of 3 plants and a status message appears in a rounded rectangle in the top-right corner. All text uses a size that's too small, and the 3 plant names don't have visible backgrounds.](https://developer.apple.com/design/human-interface-guidelines/typography) `game-typography-incorrect@2x.png`
 
-![A screenshot that shows a game running on iPhone in landscape. A name appears within a shaded lozenge shape above each of 3 plants and a status message appears in a rounded rectangle in the top-right corner. All text uses a size that's at least the recommended minimum.](../images/game-typography-correct@2x.png)
+[Picture: A screenshot that shows a game running on iPhone in landscape. A name appears within a shaded lozenge shape above each of 3 plants and a status message appears in a rounded rectangle in the top-right corner. All text uses a size that's at least the recommended minimum.](https://developer.apple.com/design/human-interface-guidelines/typography) `game-typography-correct@2x.png`
 
 **In general, avoid light font weights.** For example, if you’re using system-provided fonts, prefer Regular, Medium, Semibold, or Bold font weights, and avoid Ultralight, Thin, and Light font weights, which can be difficult to see, especially when text is small.
 
@@ -48,13 +48,13 @@ Apple provides two typeface families that support an extensive range of weights,
 
 **San Francisco (SF)** is a sans serif typeface family that includes the SF Pro, SF Compact, SF Arabic, SF Armenian, SF Georgian, SF Hebrew, and SF Mono variants.
 
-![The phrase 'The quick brown fox jumps over the lazy dog.' shown in the San Francisco Pro font.](../images/typography-sanfrancisco.png)
+[Picture: The phrase 'The quick brown fox jumps over the lazy dog.' shown in the San Francisco Pro font.](https://developer.apple.com/design/human-interface-guidelines/typography) `typography-sanfrancisco.png`
 
 The system also offers SF Pro, SF Compact, SF Arabic, SF Armenian, SF Georgian, and SF Hebrew in rounded variants you can use to coordinate text with the appearance of soft or rounded UI elements, or to provide an alternative typographic voice.
 
 **New York (NY)** is a serif typeface family designed to work well by itself and alongside the SF fonts.
 
-![The phrase 'The quick brown fox jumps over the lazy dog.' shown in the New York font.](../images/typography-new-york.png)
+[Picture: The phrase 'The quick brown fox jumps over the lazy dog.' shown in the New York font.](https://developer.apple.com/design/human-interface-guidelines/typography) `typography-new-york.png`
 
 You can download the San Francisco and New York fonts [here](https://developer.apple.com/fonts/).
 
@@ -65,14 +65,14 @@ The system provides the SF and NY fonts in the *variable* font format, which com
 
 To help you define visual hierarchies and create clear and legible designs in many different sizes and contexts, the system fonts are available in a variety of weights, ranging from Ultralight to Black, and — in the case of SF — several widths, including Condensed and Expanded. Because SF Symbols use equivalent weights, you can achieve precise weight matching between symbols and adjacent text, regardless of the size or style you choose.
 
-![The word 'text' shown in the SF Pro font, repeated in two rows of nine columns each. The rows show upright and italic styles, and the columns show font weights ranging from ultralight to black.](../images/font-weight-sf-pro.png)
+[Picture: The word 'text' shown in the SF Pro font, repeated in two rows of nine columns each. The rows show upright and italic styles, and the columns show font weights ranging from ultralight to black.](https://developer.apple.com/design/human-interface-guidelines/typography) `font-weight-sf-pro.png`
 
 > **Note:**
 > [SF Symbols](./sf-symbols.md) provides a comprehensive library of symbols that integrate seamlessly with the San Francisco system font, automatically aligning with text in all weights and sizes. Consider using symbols when you need to convey a concept or depict an object, especially within text.
 
 The system defines a set of typographic attributes — called text styles — that work with both typeface families. A *text style* specifies a combination of font weight, point size, and leading values for each text size. For example, the *body* text style uses values that support a comfortable reading experience over multiple lines of text, while the *headline* style assigns a font size and weight that help distinguish a heading from surrounding content. Taken together, the text styles form a typographic hierarchy you can use to express the different levels of importance in your content. Text styles also allow text to scale proportionately when people change the system’s text size or make accessibility adjustments, like turning on Larger Text in Accessibility settings.
 
-![A partial iPhone screenshot of a Mail inbox, showing how text styles convey hierarchy. At the top of the screen, the word Inbox is in the large title text style. Below that, the email sender's name is in the title text style, the email subject is in the subtitle text style, and the preview of the email's content is in the body text style.](../images/typography-text-hierarchy-levels.png)
+[Picture: A partial iPhone screenshot of a Mail inbox, showing how text styles convey hierarchy. At the top of the screen, the word Inbox is in the large title text style. Below that, the email sender's name is in the title text style, the email subject is in the subtitle text style, and the preview of the email's content is in the body text style.](https://developer.apple.com/design/human-interface-guidelines/typography) `typography-text-hierarchy-levels.png`
 
 **Consider using the built-in text styles.** The system-defined text styles give you a convenient and consistent way to convey your information hierarchy through font size and weight. Using text styles with the system fonts also ensures support for Dynamic Type and larger accessibility type sizes (where available), which let people choose the text size that works for them. For guidance, see [Supporting Dynamic Type](./typography.md).
 
@@ -93,9 +93,9 @@ The system defines a set of typographic attributes — called text styles — th
 
 Dynamic Type is a system-level feature in iOS, iPadOS, tvOS, visionOS, and watchOS that lets people adjust the size of visible text on their device to ensure readability and comfort. For related guidance, see [Accessibility](./accessibility.md).
 
-![A screenshot of a Mail message on iPhone, using the default font size. From the left, the message header displays the sender's contact photo or initials, followed by a two-line layout with the sender name and date on top and the recipient name and attachment glyph on the bottom. The message body contains four lines of text and the address of Muir Woods National Monument.](../images/typography-default-type.png)
+[Picture: A screenshot of a Mail message on iPhone, using the default font size. From the left, the message header displays the sender's contact photo or initials, followed by a two-line layout with the sender name and date on top and the recipient name and attachment glyph on the bottom. The message body contains four lines of text and the address of Muir Woods National Monument.](https://developer.apple.com/design/human-interface-guidelines/typography) `typography-default-type.png`
 
-![A screenshot of a Mail message on iPhone, using the largest accessibility font size. From the top, the message header displays the sender name on one line, followed by the truncated recipient name on the next line, and the date and attachment glyph on the third line. Below the header and message title, the first line and part of the second line of body text are visible on the screen.](../images/typography-dynamic-type.png)
+[Picture: A screenshot of a Mail message on iPhone, using the largest accessibility font size. From the top, the message header displays the sender name on one line, followed by the truncated recipient name on the next line, and the date and attachment glyph on the third line. Below the header and message title, the first line and part of the second line of body text are visible on the screen.](https://developer.apple.com/design/human-interface-guidelines/typography) `typography-dynamic-type.png`
 
 For a list of available Dynamic Type sizes, see [Specifications](./typography.md). You can also download Dynamic Type size tables in the [Apple Design Resources](https://developer.apple.com/design/resources/) for each platform.
 

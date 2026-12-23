@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Progress indicators -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-progress-indicators-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/progress-indicators), picture `components-progress-indicators-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/progress-indicators-macos-light.png)
+macOS light capture: `../screenshots/progress-indicators-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/progress-indicators-macos-dark.png)
+macOS dark capture: `../screenshots/progress-indicators-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/progress-indicators-ios-light.png)
+iOS light capture: `../screenshots/progress-indicators-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/progress-indicators-ios-dark.png)
+iOS dark capture: `../screenshots/progress-indicators-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

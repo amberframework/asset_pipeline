@@ -24,7 +24,7 @@ Add the shard to your `shard.yml`:
 dependencies:
   asset_pipeline:
     github: amberframework/asset_pipeline
-    version: 0.44.1
+    version: 0.44.2
 ```
 
 Install with [Minecart](https://github.com/crimson-knight/shards) and commit the resulting `shard.lock` with its checksums.
@@ -259,6 +259,7 @@ probe that uses `Regex` must show it.
 - iOS host showcase: [`samples/cross_platform/ios_host/hig_bridge.cr`](samples/cross_platform/ios_host/hig_bridge.cr)
 - Web design system: [`docs/web-design-system/README.md`](docs/web-design-system/README.md)
 - Web and FrontLoader docs: [`docs/FRAMEWORK_INTEGRATION.md`](docs/FRAMEWORK_INTEGRATION.md), [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md), [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md)
+- Pictures: the ones the README and docs show are in [`docs/brand`](docs/brand) and [`docs/web-design-system/images`](docs/web-design-system/images). The Apple Human Interface Guidelines pictures and the validation captures are in the private repository `amberframework/asset_pipeline-media`; the `apple-hig` skill works without them and links each picture to Apple's own page. This keeps the shard's package under 30 MB.
 
 <details>
 <summary>For agents: read these first, in order</summary>

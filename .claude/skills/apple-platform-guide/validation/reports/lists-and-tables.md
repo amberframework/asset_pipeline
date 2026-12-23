@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Lists and tables -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-lists-and-tables-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables), picture `components-lists-and-tables-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/lists-and-tables-macos-light.png)
+macOS light capture: `../screenshots/lists-and-tables-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/lists-and-tables-macos-dark.png)
+macOS dark capture: `../screenshots/lists-and-tables-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/lists-and-tables-ios-light.png)
+iOS light capture: `../screenshots/lists-and-tables-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/lists-and-tables-ios-dark.png)
+iOS dark capture: `../screenshots/lists-and-tables-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

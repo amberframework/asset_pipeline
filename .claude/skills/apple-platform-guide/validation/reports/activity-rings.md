@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Activity Rings -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-activity-ring-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/activity-rings), picture `components-activity-ring-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/activity-rings-macos-light.png)
+macOS light capture: `../screenshots/activity-rings-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/activity-rings-macos-dark.png)
+macOS dark capture: `../screenshots/activity-rings-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/activity-rings-ios-light.png)
+iOS light capture: `../screenshots/activity-rings-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/activity-rings-ios-dark.png)
+iOS dark capture: `../screenshots/activity-rings-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

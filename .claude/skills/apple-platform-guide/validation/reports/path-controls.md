@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Path controls -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-path-control-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/path-controls), picture `components-path-control-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/path-controls-macos-light.png)
+macOS light capture: `../screenshots/path-controls-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/path-controls-macos-dark.png)
+macOS dark capture: `../screenshots/path-controls-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/path-controls-ios-light.png)
+iOS light capture: `../screenshots/path-controls-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/path-controls-ios-dark.png)
+iOS dark capture: `../screenshots/path-controls-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

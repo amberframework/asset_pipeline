@@ -196,6 +196,34 @@ module Components
         end
       end
 
+      # MIME Sniffing §4.3 requires author syntax (RFC 9110 §8.3.1).
+      # Keep whitespace between empty parameter slots unambiguous.
+      private MIME_TYPE = /\A
+        [A-Za-z0-9!#$%&'*+.^_`|~-]+\/[A-Za-z0-9!#$%&'*+.^_`|~-]+
+        (?:
+          [\x20\t]*;
+          (?:
+            [\x20\t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+=
+            (?:
+              [A-Za-z0-9!#$%&'*+.^_`|~-]+
+              |"(?:[\t\x20\x21\x23-\x5B\x5D-\x7E\x{80}-\x{FF}]|\\[\t\x20-\x7E\x{80}-\x{FF}])*"
+            )
+          )?
+        )*
+        (?:[\x20\t]*;[\x20\t]+)?
+      \z/x
+
+      protected def validate_mime_type!(value : String) : Nil
+        unless value.matches?(MIME_TYPE)
+          raise ArgumentError.new("Invalid MIME type format: #{value}")
+        end
+      end
+
+      # HTML §2.3.3 uses ASCII case folding. Keep the original text for rendering.
+      protected def keyword?(value : String, list_of_keywords : Array(String)) : Bool
+        list_of_keywords.includes?(value.downcase(:ascii))
+      end
+
       # Validate attributes (to be overridden by specific elements)
       protected def validate_attribute(name : String, value : String?)
         # SafeHTML v1 hard ban (docs/SAFE_HTML_V1.md): inline event-handler
@@ -219,7 +247,9 @@ module Components
         case name
         when "id"
           raise ArgumentError.new("ID cannot be empty") if value.to_s.empty?
-          raise ArgumentError.new("ID cannot contain spaces") if value.to_s.includes?(" ")
+          if value.to_s.matches?(/[\t\n\f\r ]/)
+            raise ArgumentError.new("ID cannot contain ASCII whitespace")
+          end
         when "tabindex"
           unless value.to_s.match(/\A-?\d+\z/)
             raise ArgumentError.new("tabindex must be an integer")

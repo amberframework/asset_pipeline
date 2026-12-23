@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Charts — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-charts-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/charts), picture `components-charts-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/charts-macos-light.png)
+macOS light capture: `../screenshots/charts-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/charts-macos-dark.png)
+macOS dark capture: `../screenshots/charts-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/charts-ios-light.png)
+iOS light capture: `../screenshots/charts-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/charts-ios-dark.png)
+iOS dark capture: `../screenshots/charts-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

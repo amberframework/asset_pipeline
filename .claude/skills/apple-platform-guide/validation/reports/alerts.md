@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Alerts — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-alerts-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/alerts), picture `components-alerts-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/alerts-macos-light.png)
+macOS light capture: `../screenshots/alerts-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/alerts-macos-dark.png)
+macOS dark capture: `../screenshots/alerts-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/alerts-ios-light.png)
+iOS light capture: `../screenshots/alerts-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/alerts-ios-dark.png)
+iOS dark capture: `../screenshots/alerts-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

@@ -12,7 +12,7 @@ related: []
 
 Wallet helps people securely store their credit and debit cards, driver’s license or state ID, transit cards, event tickets, keys, and more on iPhone and Apple Watch.
 
-![A sketch of the Wallet icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-Wallet-intro.png)
+[Picture: A sketch of the Wallet icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/wallet) `technologies-Wallet-intro.png`
 
 People use their cards and passes in Wallet to make Apple Pay purchases, track their orders, confirm their identity, and streamline activities like boarding a plane, attending a concert, or receiving a discount.
 
@@ -36,9 +36,9 @@ When you integrate Apple Wallet into your app, you can create custom passes and 
 
 **Help the system suggest a pass when it’s contextually relevant.** Ideally, passes automatically appear when they’re needed so people don’t have to manually locate them. When you supply information about when and where your pass is relevant, the system can display a link to it on the Lock Screen when people are most likely to want it. For example, a gym membership card could appear on the Lock Screen as people enter the gym. For developer guidance, see [Showing a Pass on the Lock Screen](https://developer.apple.com/documentation/WalletPasses/showing-a-pass-on-the-lock-screen). Starting in iOS 18 and watchOS 11, the system starts a Live Activity for poster event ticket style passes when they’re relevant.
 
-![A screenshot of the Lock Screen on iPhone, showing a notification about an upcoming flight.](../images/screen-notification.png)
+[Picture: A screenshot of the Lock Screen on iPhone, showing a notification about an upcoming flight.](https://developer.apple.com/design/human-interface-guidelines/wallet) `screen-notification.png`
 
-![A screenshot of the Lock Screen on iPhone, showing a Live Activity of an upcoming event.](../images/poster-event-live-activity.png)
+[Picture: A screenshot of the Lock Screen on iPhone, showing a Live Activity of an upcoming event.](https://developer.apple.com/design/human-interface-guidelines/wallet) `poster-event-live-activity.png`
 
 **Update passes as needed.** Physical passes don’t typically change, but a digital pass can reflect updates to events. An airline boarding pass, for example, can automatically update to display flight delays and gate changes.
 
@@ -48,7 +48,7 @@ When you integrate Apple Wallet into your app, you can create custom passes and 
 
 Wallet uses a consistent design aesthetic to strengthen familiarity and build trust. Instead of merely replicating the appearance of a physical item, design a clean, simple pass that looks at home in Wallet.
 
-![An illustration that represents an iPhone next to an Apple Watch. Each device displays a Wallet pass for a flight.](../images/pass-intro.png)
+[Picture: An illustration that represents an iPhone next to an Apple Watch. Each device displays a Wallet pass for a flight.](https://developer.apple.com/design/human-interface-guidelines/wallet) `pass-intro.png`
 
 **Design a pass that looks great and works well on all devices.** Passes can look different on different devices. For example, when a pass appears on Apple Watch, it doesn’t display all the images it displays when it appears on iPhone (for guidance, see [Passes for Apple Watch](./wallet.md)). Don’t put essential information in elements that might be unavailable on certain devices. Also, don’t add padding to images; for example, watchOS crops white space from some images.
 
@@ -70,7 +70,7 @@ The system defines several pass *styles* for categories like boarding pass, coup
 
 Although each pass style is different, all styles display information using the basic layout areas shown below:
 
-![A diagram that shows a four-row arrangement of layout areas in a pass. The top row contains a logo, logo text, and an essential area. The second row contains a primary area. The third row contains an area for secondary and auxiliary fields, and the bottom row contains an area for codes and an optional footer.](../images/pass-layout-diagram.png)
+[Picture: A diagram that shows a four-row arrangement of layout areas in a pass. The top row contains a logo, logo text, and an essential area. The second row contains a primary area. The third row contains an area for secondary and auxiliary fields, and the bottom row contains an area for codes and an optional footer.](https://developer.apple.com/design/human-interface-guidelines/wallet) `pass-layout-diagram.png`
 
 All passes display a logo image, and some can display additional images in other areas depending on the pass style. To display information in the layout areas, use the following [PassFields](https://developer.apple.com/documentation/WalletPasses/PassFields).
 
@@ -116,9 +116,9 @@ A poster event ticket displays an event logo and background image, and can optio
 
 The system uses the metadata that you provide to generate a Maps shortcut to the venue directions and an event guide below the ticket when in the Wallet app. The event guide provides convenient access to information like the weather forecast and venue map, and to quick actions like checking the baggage policy and ordering food. You can display a minimum of one and up to four quick action buttons in the event guide; if you include more than four, the system collapses them into a menu. You can optionally include additional ticket information, such as pre-paid parking details, which the system also displays below the ticket.
 
-![An illustration of a poster event ticket in the Wallet app with additional ticket information, Maps shortcut, and event guide tiles displayed below the ticket.](../images/poster-event-in-wallet-app.png)
+[Picture: An illustration of a poster event ticket in the Wallet app with additional ticket information, Maps shortcut, and event guide tiles displayed below the ticket.](https://developer.apple.com/design/human-interface-guidelines/wallet) `poster-event-in-wallet-app.png`
 
-![An illustration of the event guide with three quick actions, a weather forecast, and a venue map.](../images/poster-event-event-guide.png)
+[Picture: An illustration of the event guide with three quick actions, a weather forecast, and a venue map.](https://developer.apple.com/design/human-interface-guidelines/wallet) `poster-event-event-guide.png`
 
 **Create a vibrant and engaging background.** As the centerpiece of a poster event ticket, your background image serves as a visual representation of the event. Limit text in your artwork, and create an image that’s easily identifiable to help people quickly find their ticket among other passes in their Wallet app. If your background image is a solid color or includes a solid color in the footer, consider setting a footer background color to better blend the background image with the footer.
 
@@ -126,13 +126,13 @@ The system uses the metadata that you provide to generate a Maps shortcut to the
 
 **Ensure sufficient contrast so that ticket information is easy to read.** By default, the system applies a gradient in the header and a blur effect in the footer of your poster event ticket to provide sufficient contrast between the background image and ticket information. Consider adjusting the gradient and blur effect if you need more contrast. The system can also automatically determine the best text color for ticket information and labels based on your background image. If you choose to customize text colors, make sure to select a color that provides sufficient contrast, especially if you set a footer background color or a seat section color to support wayfinding. For developer guidance, see `useAutomaticColors` in [Pass](https://developer.apple.com/documentation/WalletPasses/Pass) and `seatSectionColor` in [SemanticTagType.Seat](https://developer.apple.com/documentation/WalletPasses/SemanticTagType/Seat-data.dictionary).
 
-![An illustration of a poster event ticket with good contrast between the background image and ticket information.](../images/poster-event-ticket-good-contrast.png)
+[Picture: An illustration of a poster event ticket with good contrast between the background image and ticket information.](https://developer.apple.com/design/human-interface-guidelines/wallet) `poster-event-ticket-good-contrast.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/wallet) `checkmark.png`
 
-![An illustration of a poster event ticket with poor contrast between the background image and ticket information.](../images/poster-event-ticket-poor-contrast.png)
+[Picture: An illustration of a poster event ticket with poor contrast between the background image and ticket information.](https://developer.apple.com/design/human-interface-guidelines/wallet) `poster-event-ticket-poor-contrast.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/wallet) `crossout.png`
 
 **Consider using the additional information tile for extra event details.** When you have more information about the event that people may find helpful, the additional information tile below the ticket is a great place to put it. If you have additional information that’s essential to display on the front of the ticket, keep the text short to avoid cluttering the footer. For developer guidance, see `additionalTicketAttributes` in [SemanticTags](https://developer.apple.com/documentation/WalletPasses/SemanticTags) and [PassFields.AdditionalInfoFields](https://developer.apple.com/documentation/WalletPasses/PassFields/AdditionalInfoFields-data.dictionary).
 
@@ -146,15 +146,15 @@ Use the generic style for a type of pass that doesn’t fit into the other categ
 
 On Apple Watch, Wallet displays passes in a scrolling carousel of cards. People can add your pass to their Apple Watch even if you don’t create a watch-specific app, so it’s important to understand how your pass can look on the device.
 
-![A screenshot of a selected flight pass in a list of passes on Apple Watch. The pass includes information about a flight from SFO to LGA. The next pass in the list is a gym membership card with a barcode.](../images/watch-card-and-details.png)
+[Picture: A screenshot of a selected flight pass in a list of passes on Apple Watch. The pass includes information about a flight from SFO to LGA. The next pass in the list is a gym membership card with a barcode.](https://developer.apple.com/design/human-interface-guidelines/wallet) `watch-card-and-details.png`
 
 People can tap a pass on their Apple Watch to reveal a details screen that displays additional information in a scroll view. In some cases, people can also tap a specific transaction to get more information.
 
-![A screenshot of a flight pass on Apple Watch. The pass includes information about a flight from SFO to LGA, and appears above a QR code.](../images/watch-pass-design-intro.png)
+[Picture: A screenshot of a flight pass on Apple Watch. The pass includes information about a flight from SFO to LGA, and appears above a QR code.](https://developer.apple.com/design/human-interface-guidelines/wallet) `watch-pass-design-intro.png`
 
 Each pass style specifies the fields and images that can appear in the basic layout areas shown below:
 
-![A diagram that shows the basic layout of a pass on Apple Watch. A top row contains a logo image and an essential field area. A second row contains a primary field area. A third row contains a secondary and auxiliary fields area.](../images/watch-layout-diagram.png)
+[Picture: A diagram that shows the basic layout of a pass on Apple Watch. A top row contains a logo image and an essential field area. A second row contains a primary field area. A third row contains a secondary and auxiliary fields area.](https://developer.apple.com/design/human-interface-guidelines/wallet) `watch-layout-diagram.png`
 
 If some information doesn’t fit within the layout areas, the system displays it in the scrolling details screen.
 
@@ -165,17 +165,17 @@ If some information doesn’t fit within the layout areas, the system displays i
 
 When you support order tracking, Wallet can display information about an order a customer placed through your app or website, updating the information whenever the status of the order changes. In iOS 17 and later, you can help people start tracking their order right from your app or website and offer additional ways to add their order to Wallet.
 
-![A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and includes a status bar, shipping address, list of items ordered, and additional order details.](../images/wallet-ot-status-order-placed.png)
+[Picture: A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and includes a status bar, shipping address, list of items ordered, and additional order details.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-status-order-placed.png`
 
-![A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and denotes that the order was delivered today. The screen includes the shipping address, a link to track the shipment, a list of items ordered, and additional order details.](../images/wallet-ot-status-delivered.png)
+[Picture: A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and denotes that the order was delivered today. The screen includes the shipping address, a link to track the shipment, a list of items ordered, and additional order details.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-status-delivered.png`
 
 Wallet presents a dashboard that displays a customer’s active and completed orders. People can choose an order to view details about it, like the items they ordered and fulfillment information for shipping and pickup.
 
-![A screenshot of a dashboard that displays an order history screen for a food truck app on iPhone. The screen displays a search field, a list of active orders, and a list of orders placed this month.](../images/wallet-ot-dashboard.png)
+[Picture: A screenshot of a dashboard that displays an order history screen for a food truck app on iPhone. The screen displays a search field, a list of active orders, and a list of orders placed this month.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-dashboard.png`
 
 The [Wallet Orders](https://developer.apple.com/documentation/WalletOrders) schema defines the properties you use to provide order data like product descriptions, order status, contact information, and shipping and pickup details, including estimated arrival dates, addresses, tracking numbers, and pickup instructions. Wallet displays the information you supply within consistent, system-defined interfaces. To help people get the information they need quickly and conveniently, supply as much information as you can, using the properties that match your order processes.
 
-![A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and includes a status bar, shipping address, list of items ordered, and additional order details. Callouts identify different fields on the screen, including the merchant logo and display name, the order status and description, the tracking link, and various line items.](../images/wallet-ot-status-on-the-way-fields.png)
+[Picture: A screenshot of an order fulfillment screen for a food truck app on iPhone. The screen displays information about an order placed, and includes a status bar, shipping address, list of items ordered, and additional order details. Callouts identify different fields on the screen, including the merchant logo and display name, the order status and description, the tracking link, and various line items.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-status-on-the-way-fields.png`
 
 **Make it easy for people to add an order to Wallet.** For example, when a customer completes an Apple Pay transaction in your app or website, use [PKPaymentOrderDetails](https://developer.apple.com/documentation/PassKit/PKPaymentOrderDetails) (app) or [ApplePayPaymentOrderDetails](https://developer.apple.com/documentation/ApplePayontheWeb/ApplePayPaymentOrderDetails) (web) to automatically add the order to Wallet. In iOS 17 and later, you can use [AddOrderToWalletButton](https://developer.apple.com/documentation/FinanceKitUI/AddOrderToWalletButton) to display the system-provided Track with Apple Wallet button in relevant areas of your app or website — such as in pages for order confirmation, status, or tracking — or in emails to customers. If a person already added an order to Wallet, trying to add it again opens Wallet and displays the order.
 
@@ -187,7 +187,7 @@ The [Wallet Orders](https://developer.apple.com/documentation/WalletOrders) sche
 
 **Supply distinct, high-resolution product images that use nontransparent backgrounds.** The system displays a product’s image — along with descriptive information you supply — in the detail views, order dashboard, and notifications for an order or a fulfillment. When creating a product image, use a straightforward depiction and a solid, nontransparent background. Showing a product in a “lifestyle” context or against a busy background can make the item hard to distinguish at small sizes. For each product, use the PNG or JPEG format to create an image that measures 300x300 pixels.
 
-![An illustration of donut, representing a product image. Horizontal and vertical lines extend along the bottom and right side of the image, and include labels that denote the illustration is 300 pixels wide by 300 pixels high.](../images/wallet-ot-product-images.png)
+[Picture: An illustration of donut, representing a product image. Horizontal and vertical lines extend along the bottom and right side of the image, and include labels that denote the illustration is 300 pixels wide by 300 pixels high.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-product-images.png`
 
 **In general, keep text brief.** People appreciate being able to read text at a glance, and the system can truncate text that’s too long.
 
@@ -207,7 +207,7 @@ An order gives people ways to contact the merchant and displays details about th
 
 **Make it easy for customers to contact the merchant.** Provide multiple contact methods, so people can choose the one that works best for them. At minimum, you need to provide a link to the merchant’s website or landing page, but you can also provide a Messages for Business link, a phone number, an email address, and a link to a support page. When people choose the Contact button in an order, the system displays a menu of the contact methods you supply. For developer guidance, see [Merchant](https://developer.apple.com/documentation/WalletOrders/Merchant).
 
-![A screenshot of an order detail screen for a food truck app on iPhone. The screen displays a list of donuts ordered. Above the list is an overlay containing buttons to message or email the merchant, get online support, or call customer service.](../images/wallet-ot-contacts.png)
+[Picture: A screenshot of an order detail screen for a food truck app on iPhone. The screen displays a list of donuts ordered. Above the list is an overlay containing buttons to message or email the merchant, get online support, or call customer service.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-contacts.png`
 
 **Help people track their order.** A multi-item order can have multiple fulfillments, where each fulfillment is either shipping or pickup. For example, if a customer orders a pair of shoes and a T-shirt, the customer might want to have one item shipped, while picking up the other. Regardless of fulfillment type, you need to supply enough information for people to know where their items are and when to expect them at the destination they specified. In addition to an estimated time of arrival, here’s some information that people particularly appreciate:
 
@@ -215,7 +215,7 @@ An order gives people ways to contact the merchant and displays details about th
 - A scannable barcode when one is required to pick up the order in a pickup fulfillment. It’s convenient when people can offer the barcode from within Wallet instead of finding it in an email or webpage.
 - Clear, detailed instructions that can help people receive or pick up their order.
 
-![A screenshot of an order fulfillment screen for a food truck app on iPhone. The top of the screen displays information about an order placed, and denotes that the order arrives tomorrow. The screen includes the shipping address, a link to track the shipment, a list of items ordered, and additional order details. The bottom of the screen displays another order placed, which is ready for pickup. In place of the shipping address is a Barcode button and a pickup address.](../images/wallet-ot-status-pickup-details.png)
+[Picture: A screenshot of an order fulfillment screen for a food truck app on iPhone. The top of the screen displays information about an order placed, and denotes that the order arrives tomorrow. The screen includes the shipping address, a link to track the shipment, a list of items ordered, and additional order details. The bottom of the screen displays another order placed, which is ready for pickup. In place of the shipping address is a Barcode button and a pickup address.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-ot-status-pickup-details.png`
 
 **Keep the fulfillment screen centered on order tracking.** For example, if you recommend your app or other services to customers, be sure to prioritize order-tracking information over other content in the screen.
 
@@ -255,10 +255,10 @@ For each purpose string, aim for a brief, complete sentence that’s direct, spe
 
 | Button type | Consider using when… |
 | --- | --- |
-| ![An illustration of a Verify Age with Apple Wallet button.](../images/wallet-button-verify-age.png) | Your app can complete the current transaction after you verify a person’s age. An example transaction is making a car available to lease. |
-| ![An illustration of a Verify Identity with Apple Wallet button.](../images/wallet-button-verify-identity.png) | Your app can complete the current transaction after you verify a person’s identity. An example transaction is a car rental. |
-| ![An illustration of a Continue with Apple Wallet button.](../images/wallet-button-continue-with.png) | Verify with Wallet forms one part of a verification process that also requires people to supply additional information not provided by Verify with Wallet, such as a Social Security number or phone number. Examples include opening a financial account or performing a background check. |
-| ![An illustration of a Verify with Apple Wallet button.](../images/wallet-button-verify-with.png) | Your app can complete the current verification flow without additional steps, but the “Verify Age,” “Verify Identity,” and “Continue” button labels aren’t appropriate for your use case. An example is an app that helps people sign up for a government service. |
+| [Picture: An illustration of a Verify Age with Apple Wallet button.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-button-verify-age.png` | Your app can complete the current transaction after you verify a person’s age. An example transaction is making a car available to lease. |
+| [Picture: An illustration of a Verify Identity with Apple Wallet button.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-button-verify-identity.png` | Your app can complete the current transaction after you verify a person’s identity. An example transaction is a car rental. |
+| [Picture: An illustration of a Continue with Apple Wallet button.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-button-continue-with.png` | Verify with Wallet forms one part of a verification process that also requires people to supply additional information not provided by Verify with Wallet, such as a Social Security number or phone number. Examples include opening a financial account or performing a background check. |
+| [Picture: An illustration of a Verify with Apple Wallet button.](https://developer.apple.com/design/human-interface-guidelines/wallet) `wallet-button-verify-with.png` | Your app can complete the current verification flow without additional steps, but the “Verify Age,” “Verify Identity,” and “Continue” button labels aren’t appropriate for your use case. An example is an app that helps people sign up for a government service. |
 
 All button labels are also available in a multiline variant that the system automatically uses when horizontal space is constrained. For developer guidance, see [PKIdentityButton.Label](https://developer.apple.com/documentation/PassKit/PKIdentityButton/Label).
 

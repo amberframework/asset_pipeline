@@ -89,6 +89,10 @@ require "../../src/ui"
   end
 
   describe UI::AppKit::Renderer, "interaction looks" do
+    # The motion assertions need full motion even on a reduced-motion host.
+    before_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(0) }
+    after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
+
     it "attaches no look to a view at the defaults" do
       button = UI::Button.new("Save") { }
       button.background_fill_color = InteractionStatesSpec.color(0.2)
@@ -378,6 +382,10 @@ require "../../src/ui"
   end
 
   describe UI::MountedScreen, "interaction looks" do
+    # The motion assertions need full motion even on a reduced-motion host.
+    before_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(0) }
+    after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
+
     it "sets a new preview state on the mounted button, mounting nothing" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, InteractionStatesSpec.faced_button)
       before = mounted.native_view

@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Search fields — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-search-field-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/search-fields), picture `components-search-field-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/search-fields-macos-light.png)
+macOS light capture: `../screenshots/search-fields-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/search-fields-macos-dark.png)
+macOS dark capture: `../screenshots/search-fields-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/search-fields-ios-light.png)
+iOS light capture: `../screenshots/search-fields-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/search-fields-ios-dark.png)
+iOS dark capture: `../screenshots/search-fields-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

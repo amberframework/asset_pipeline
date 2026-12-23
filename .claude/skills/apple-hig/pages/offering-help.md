@@ -12,7 +12,7 @@ related: []
 
 Although the most effective experiences are approachable and intuitive, you can provide contextual help when necessary.
 
-![A sketch of a question mark, suggesting help is available. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](../images/patterns-offering-help-intro.png)
+[Picture: A sketch of a question mark, suggesting help is available. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `patterns-offering-help-intro.png`
 
 ## Best practices
 
@@ -30,11 +30,11 @@ A tip is a small, transient view that briefly describes how to use a feature in 
 
 **Use the most appropriate tip type for your app’s user interface.** Display a popover tip when you want to preserve the content flow, or an inline tip when you want to ensure that surrounding information is visible. You can use an annotation-style inline tip when pointing to a specific UI element, or a hint-style tip when it’s not related to a specific piece of UI.
 
-![An illustration of a popover-style tip on iPhone. The tip appears atop nearby content, and points to a feature depicted by a blue star icon. The content beneath the tip is obscured.](../images/offering-help-tip-popover.png)
+[Picture: An illustration of a popover-style tip on iPhone. The tip appears atop nearby content, and points to a feature depicted by a blue star icon. The content beneath the tip is obscured.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-popover.png`
 
-![An illustration of an annotation-style tip on iPhone. The tip is embedded among the surrounding content, and points to a feature depicted by a blue star icon. Displaced text appears above and below the tip.](../images/offering-help-tip-annotation.png)
+[Picture: An illustration of an annotation-style tip on iPhone. The tip is embedded among the surrounding content, and points to a feature depicted by a blue star icon. Displaced text appears above and below the tip.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-annotation.png`
 
-![An illustration of an hint-style tip on iPhone. The tip is embedded among the surrounding content. Displaced text appears above and below the tip.](../images/offering-help-tip-hint.png)
+[Picture: An illustration of an hint-style tip on iPhone. The tip is embedded among the surrounding content. Displaced text appears above and below the tip.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-hint.png`
 
 **Use tips for simple features.** Tips work best on features that are easy to describe and that people can complete with a few simple steps. If a feature requires more than three actions, it’s probably too complicated for a tip.
 
@@ -44,23 +44,23 @@ A tip is a small, transient view that briefly describes how to use a feature in 
 
 **If there’s an image or symbol that people associate with the feature, consider including it in the tip, and prefer the filled variant.** For example, a tip with a star can help people understand that the tip is related to favorites.
 
-![An illustration of a hint-style tip with an unfilled blue star symbol on the leading side.](../images/offering-help-tip-symbol-usage-unfilled-incorrect.png)
+[Picture: An illustration of a hint-style tip with an unfilled blue star symbol on the leading side.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-symbol-usage-unfilled-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `crossout.png`
 
-![An illustration of a hint-style tip with a filled blue star symbol on the leading side.](../images/offering-help-tip-symbol-usage-filled-correct.png)
+[Picture: An illustration of a hint-style tip with a filled blue star symbol on the leading side.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-symbol-usage-filled-correct.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `checkmark.png`
 
 If the feature is represented by an image that the tip connects to directly, avoid repeating the same image in both the tip and the UI.
 
-![An illustration of an annotation-style tip pointing to a feature depicted by a blue star icon. The tip includes a similar blue star symbol on its leading side.](../images/offering-help-tip-symbol-usage-incorrect.png)
+[Picture: An illustration of an annotation-style tip pointing to a feature depicted by a blue star icon. The tip includes a similar blue star symbol on its leading side.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-symbol-usage-incorrect.png`
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `crossout.png`
 
-![An illustration of an annotation-style tip pointing to a feature depicted by a blue star icon. The tip is text-only and omits an accompanying symbol.](../images/offering-help-tip-symbol-usage-correct.png)
+[Picture: An illustration of an annotation-style tip pointing to a feature depicted by a blue star icon. The tip is text-only and omits an accompanying symbol.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-tip-symbol-usage-correct.png`
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `checkmark.png`
 
 **Use buttons to direct people to information or options.** If your feature has settings people can customize, or you want to redirect people to an area where they can learn more about a feature, consider adding a button. Buttons can take people directly to the settings where they make adjustments. Or if there’s more information people might find useful, add a button to take them to additional resources, such as a setup flow.
 
@@ -72,7 +72,7 @@ If the feature is represented by an image that the tip connects to directly, avo
 
 A *tooltip* (called a *help tag* in user documentation) displays a small, transient view that briefly describes how to use a component in the interface. In apps that run on a Mac — including iPhone and iPad apps — tooltips can appear when a person holds the pointer over an element; in visionOS apps, a tooltip can appear when a person looks at an element or holds the pointer over it. For developer guidance, see [help(_:)](https://developer.apple.com/documentation/SwiftUI/View/help(_:)-6oiyb).
 
-![An illustration of a toolbar in macOS Finder with the pointer over the Back button. A tooltip with the title See folders you viewed previously appears beneath the pointer.](../images/offering-help-macos-tooltip-help-tag.png)
+[Picture: An illustration of a toolbar in macOS Finder with the pointer over the Back button. A tooltip with the title See folders you viewed previously appears beneath the pointer.](https://developer.apple.com/design/human-interface-guidelines/offering-help) `offering-help-macos-tooltip-help-tag.png`
 
 **Describe only the control that people indicate interest in.** When people want to know how to use a specific control, they don’t want to learn how to use nearby controls or how to perform a larger task.
 

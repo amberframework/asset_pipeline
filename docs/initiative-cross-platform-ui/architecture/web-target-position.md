@@ -1,5 +1,7 @@
 # Voyager web is a static-site target; Amber is a separate full-server proof
 
+**Historical note:** The retired Amber 1.x sample (`samples/phase-08-amber-spike/`) referenced below was last held in commit `1ad6aed6481243df8599cbfea0f64c4e2a421d56`.
+
 **Status:** Architectural position note. Committed as part of Phase 8D.3a.
 **Audience:** Future contributors wondering "why doesn't the Voyager web
 build use `UI::ActionDispatcher` like macOS / iOS do?"

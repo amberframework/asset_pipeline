@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Sliders — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-sliders-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/sliders), picture `components-sliders-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/sliders-macos-light.png)
+macOS light capture: `../screenshots/sliders-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/sliders-macos-dark.png)
+macOS dark capture: `../screenshots/sliders-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/sliders-ios-light.png)
+iOS light capture: `../screenshots/sliders-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/sliders-ios-dark.png)
+iOS dark capture: `../screenshots/sliders-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

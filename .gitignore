@@ -40,6 +40,20 @@ samples/initiative-cross-platform-ui-demo/macos/bin/
 # HIG validation history — grows unbounded, regenerates from code
 .claude/skills/apple-platform-guide/validation/history/
 
+# Apple's HIG pictures, captures and evidence live in the private repository
+# amberframework/asset_pipeline-media, so that installing the shard stays small.
+# Pictures the README and docs show are tracked in docs/.
+# Specs and the validation loop still write here; commit what should be kept
+# to the media repository (see its README).
+.claude/skills/apple-hig/images/
+.claude/skills/apple-platform-guide/validation/screenshots/
+# generate_backdrops.py rebuilds these byte for byte before a visual run.
+.claude/skills/apple-platform-guide/validation/backdrops/*.png
+docs/initiative-cross-platform-ui/handoff/
+docs/android-material-validation/screenshots/
+.claude/plans/
+__pycache__/
+
 # Swift Package Manager build artifacts for AssetPipelineSwiftKit
 swift/AssetPipelineSwiftKit/.build/
 swift/AssetPipelineSwiftKit/.swiftpm/

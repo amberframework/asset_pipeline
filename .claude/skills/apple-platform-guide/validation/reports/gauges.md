@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Gauges -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-gauges-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/gauges), picture `components-gauges-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/gauges-macos-light.png)
+macOS light capture: `../screenshots/gauges-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/gauges-macos-dark.png)
+macOS dark capture: `../screenshots/gauges-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/gauges-ios-light.png)
+iOS light capture: `../screenshots/gauges-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/gauges-ios-dark.png)
+iOS dark capture: `../screenshots/gauges-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 
