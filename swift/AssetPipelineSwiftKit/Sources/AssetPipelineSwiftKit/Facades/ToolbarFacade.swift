@@ -55,25 +55,7 @@ public class ToolbarFacade: NSObject {
             content = AnyView(content.navigationTitle(title))
         }
 
-        // Phase 5 v2 — always apply `.toolbarBackground(<mat>, for: .automatic)`
-        // for the toolbar chrome per brief.yml I-1: SystemResolved does NOT
-        // suppress this — it's canonical SwiftUI bar chrome, separate from
-        // the setMaterial: surface. Per architecture doc lines 91-92,
-        // .navigationBar placement is iOS-only; .automatic is cross-platform-safe.
-        //
-        // Phase 5 v2 Rem1 — iOS 26+ / macOS 26+ Liquid Glass path: per
-        // architecture doc lines 117 + 119-120, the 26+ SDKs swap the pre-26
-        // `.toolbarBackground(...)` for `.glassEffect()`. Advisory only on
-        // this path — system-resolved regardless of semantic + intensity.
-        // Mirrors GlassBackgroundFacade.swift:64-70.
-        if #available(iOS 26.0, macOS 26.0, *) {
-            content = AnyView(content.glassEffect())
-        } else if #available(iOS 16.0, macOS 13.0, *) {
-            let materialKey: String = overrides.materialSemantic ?? "system_resolved"
-            let mat: Material = MaterialSemanticResolver.material(for: materialKey) ?? .bar
-            content = AnyView(content.toolbarBackground(mat, for: .automatic))
-        }
-
+        content = MaterialSemanticResolver.barBackground(content, key: overrides.materialSemantic)
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(content)
     }

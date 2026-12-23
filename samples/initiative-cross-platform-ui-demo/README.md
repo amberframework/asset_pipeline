@@ -56,7 +56,8 @@ samples/initiative-cross-platform-ui-demo/
     bridge.cr           # crystal-alpha cross-compile -Dios -> libhighost.a
     project.yml         # xcodegen input
     Sources/            # Swift host app
-    UITests/            # XCUITest visual specs
+    UITests/            # XCUITest checks of the running app
+    UnitTests/          # XCTest checks of the library's views, linked into the app
   Makefile              # entrypoint
   README.md
 ```
