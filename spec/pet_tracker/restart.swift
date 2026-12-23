@@ -64,6 +64,37 @@ import AppKit
             verify(host.page == "loading" && frame.findComponent("problem") == nil, "Shell retry displays the pending route")
             return
         }
+        let files = FileManager.default
+        let directory = host.disk.deletingLastPathComponent()
+        func problem() -> String? { (frame.findComponent("problem") as? NSTextField)?.stringValue }
+        if CommandLine.arguments[1] == "read" {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            for bytes in [Data(), Data([0xff]), Data("[".utf8), Data("[]\0bad".utf8)] {
+                try bytes.write(to: host.disk)
+                host.start()
+                verify(problem() == "Could not read your records. Restore the file and try again.", "Unreadable archive is visible")
+                host.send("signin")
+                host.render("loaded")
+                host.render("add")
+                host.render("name", "Scout")
+                host.render("save")
+                let unchanged = try Data(contentsOf: host.disk)
+                verify(unchanged == bytes && host.revision == 0, "Damaged archive stays byte-for-byte intact")
+            }
+            try files.removeItem(at: host.disk)
+            try files.createDirectory(at: host.disk, withIntermediateDirectories: false)
+            host.start()
+            verify(problem() == "Could not read your records. Restore the file and try again.", "Disk read error blocks writes")
+            try files.removeItem(at: host.disk)
+            try Data("[]".utf8).write(to: host.disk)
+            (frame.findComponent("retry") as? BrandButton)?.fire()
+            verify(host.page == "signin" && problem() == nil, "Explicit retry reads the repaired archive")
+            host.render("signin")
+            host.render("loaded")
+            verify(host.content.findComponent("open:1") == nil, "An empty saved list stays empty")
+            try files.removeItem(at: host.disk)
+            return
+        }
         host.start()
         verify(host.page == "signin", "Local sign-in required on launch")
         host.render("signin")
@@ -71,6 +102,29 @@ import AppKit
         host.render("loaded")
         verify(host.page == "list", "List ready")
         switch CommandLine.arguments[1] {
+        case "failure":
+            try files.createDirectory(at: host.disk, withIntermediateDirectories: true)
+            host.render("add")
+            host.render("name", "  Scout  ")
+            host.render("notes", "Keep my draft")
+            host.send("save")
+            waitUntil { !host.inFlight }
+            verify(host.page == "add" && host.revision == 0, "Failed rename keeps the editor and revision")
+            verify(problem() == "Could not save your changes. Check available storage and try again.", "Exact save error is visible")
+            let name = host.content.findComponent("name") as? BrandEditor
+            let notes = host.content.findComponent("notes") as? BrandEditor
+            verify((name?.editor as? NSTextField)?.stringValue == "  Scout  " &&
+                (notes?.editor as? NSTextView)?.string == "Keep my draft", "Failed save preserves untrimmed input")
+            try files.removeItem(at: host.disk)
+            host.send("save")
+            waitUntil { !host.inFlight }
+            let saved = try records()
+            verify(host.page == "list" && host.revision == 1 && problem() == nil, "Retry acknowledges one revision")
+            verify(saved.count == 3 && saved.last?.name == "Scout", "Retry saves one copy")
+        case "recovered":
+            let saved = try records()
+            verify(host.content.findComponent("open:3") != nil && saved.last?.notes == "Keep my draft", "Retried save survives restart")
+            try files.removeItem(at: host.disk)
         case "write":
             verify(!FileManager.default.fileExists(atPath: host.disk.path), "Fresh profile has no file")
             let originalList = host.content

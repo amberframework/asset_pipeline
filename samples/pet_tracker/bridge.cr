@@ -25,6 +25,7 @@ module PetTracker::Bridge
   {% end %}
 
   @@store = Store.new
+  @@checkpoint : Store?
   @@list_of_screens = {} of String => UI::MountedScreen
   @@compact = false
   @@narrow = false
@@ -42,8 +43,13 @@ module PetTracker::Bridge
     @@output.to_unsafe
   end
 
+  # Dispatches one event and retains its result through the next host call.
   def self.update(event : String, value : String) : UInt8*
-    if event.starts_with?("start")
+    previous = @@checkpoint
+    @@checkpoint = nil
+    if event == "rollback"
+      @@store = previous if previous
+    elsif event.starts_with?("start")
       chapter = event[5..]
       begin
         @@store = Store.new(chapter, value)
@@ -56,36 +62,37 @@ module PetTracker::Bridge
     elsif event == "validate"
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe
-    elsif event == "insert_card"
-      if @@store.page == "list" && (list = @@list_of_screens["list"]?)
-        list.update(screens.pet_list(defer_actions_for: @@store.draft.id))
-      end
-      @@output = ""
-      return @@output.to_unsafe
-    elsif event == "prepare_counts" || event == "prepare_child"
-      if @@store.page == "add" && @@store.valid_submission?("save")
-        if list = @@list_of_screens["list"]?
-          if event == "prepare_counts"
-            # The covered list can fit the projected totals while the
-            # saved records and the grid still have their original size.
-            list.update(screens.pet_list)
-          else
-            list.prepare_child(screens.draft_card)
-          end
-        end
-      end
+    elsif {"insert_card", "prepare_counts", "prepare_child"}.includes?(event)
+      prepare_list(event)
       @@output = ""
       return @@output.to_unsafe
     else
+      @@checkpoint = @@store.checkpoint if {"save", "toggle", "confirm"}.includes?(event)
       @@store.dispatch(event, value)
     end
     @@output = Snapshot.new(@@store).to_json
     @@output.to_unsafe
   end
 
+  private def self.prepare_list(event : String) : Nil
+    list = @@list_of_screens["list"]?
+    return unless list
+    if event == "insert_card"
+      list.update(screens.pet_list(defer_actions_for: @@store.draft.id)) if @@store.page == "list"
+    elsif @@store.page == "add" && @@store.valid_submission?("save")
+      if event == "prepare_counts"
+        list.update(screens.pet_list)
+      else
+        list.prepare_child(screens.draft_card)
+      end
+    end
+  end
+
   private def self.screens : Screens
     notify = ->(action : String, value : String) do
-      @@listener.try(&.call(action.to_unsafe, value.to_unsafe))
+      if listener = @@listener
+        listener.call(action.to_unsafe, value.to_unsafe)
+      end
       nil
     end
     Screens.new(@@store, @@compact, notify, narrow: @@narrow, separate_chrome: true)
@@ -126,7 +133,7 @@ end
 fun pet_event(action : UInt8*, value : UInt8*) : UInt8*
   return PetTracker::Bridge.invalid_event if action.null? || value.null?
   PetTracker::Bridge.update(String.new(action), String.new(value))
-  rescue ex : Exception
+  rescue Exception
     PetTracker::Bridge.invalid_event
 end
 
@@ -138,6 +145,6 @@ end
 
 fun pet_mount(compact : Bool, measure : Float64, chrome : Bool) : Void*
   PetTracker::Bridge.mount(compact, measure, chrome)
-  rescue ex : Exception
+  rescue Exception
     Pointer(Void).null
 end

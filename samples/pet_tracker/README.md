@@ -45,9 +45,11 @@ ruby spec/pet_tracker/public_views_test.rb
 crystal-alpha spec spec/pet_tracker spec/web/ui/renderers/component_roles_spec.cr
 ```
 
-The app uses separate mounts for the shared shell and the current route. The host retains visited pages and patches the active tree after each action. Record IDs follow cards through filtering. A validated submission prepares its keyed card while the success indicator runs. The next list update consumes that candidate or releases it. The scale of the text is part of the layout, so a scale change starts a fresh set of mounts.
+The app uses separate mounts for the shared shell and the current route. The host retains visited pages and patches the active tree after each action. Record IDs follow cards through filtering. A submission prepares its keyed card while the button is busy. The success indicator starts after the records reach disk. The next list update consumes that candidate or releases it. The scale of the text is part of the layout, so a scale change starts a fresh set of mounts.
 
-The restart check launches the actual store and AppKit host four times with an isolated home under the temporary directory. It verifies a rejected save, a successful save, an edit, adoption, filtering, canceled removal and confirmed removal across processes.
+The restart check launches the actual store and AppKit host repeatedly with an isolated home under the temporary directory. It verifies a rejected save, a successful save, an edit, adoption, filtering, canceled removal and confirmed removal across processes.
+
+A missing records file starts a fresh profile. An unreadable or invalid file blocks writes until you repair or move the file and choose **Try again**. A failed save leaves the editor open with your draft and a storage error.
 
 On a fresh profile, `PET_CHAPTER` can start at 01, 02, 03, 04, 05a, 05b, 06, 07a or 07b. The default 07a opens the demo sign-in. Chapters 01–05 teach the shorter form. The full app adds age, group size and notes. Saved records take precedence over chapter fixtures. The dedicated capture and film modes use isolated state.
 

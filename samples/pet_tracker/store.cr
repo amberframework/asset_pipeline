@@ -39,7 +39,6 @@ module PetTracker
     getter email = "nora@fosternetwork.org", password = "goodhomes123"
     getter? revealed : Bool = false
     getter? remember : Bool = true
-    getter phase = ""
     getter revision = 0_u64
 
     def initialize(chapter : String = "07a", saved : String = "")
@@ -81,10 +80,20 @@ module PetTracker
     end
 
     def visible : Array(Pet)
+      query = search.strip.downcase
       pets.select do |pet|
         (filter == 0 || pet.adopted? == (filter == 2)) &&
-          (pet.name + " " + pet.species + " " + pet.tag).downcase.includes?(search.strip.downcase)
+          (pet.name + " " + pet.species + " " + pet.tag).downcase.includes?(query)
       end
+    end
+
+    # Keeps the untrimmed draft and original records until the host has
+    # replaced the file. Only record-changing actions need a checkpoint.
+    def checkpoint : self
+      previous = dup
+      @pets = pets.dup
+      @draft = draft.dup
+      previous
     end
 
     def archive : String
@@ -165,10 +174,13 @@ module PetTracker
       when "open", "toggle"
         id = value.to_u32?
         return unless id
-        pet = @pets.find { |record| record.id == id }
-        return unless pet
+        position = @pets.index { |record| record.id == id }
+        return unless position
+        pet = @pets[position]
         if action == "toggle"
-          pet.adopted = !pet.adopted?
+          updated = pet.dup
+          updated.adopted = !pet.adopted?
+          @pets[position] = updated
           @revision += 1
         else
           @draft = pet.dup

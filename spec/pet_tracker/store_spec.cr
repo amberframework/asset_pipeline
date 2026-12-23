@@ -381,6 +381,20 @@ end
     end
 
     describe ".update" do
+      it "restores the prior records and page immediately after a refused disk change" do
+        original = String.new(PetTracker::Bridge.update("start03", ""))
+        changed = String.new(PetTracker::Bridge.update("toggle", "1"))
+        changed.should contain(%("revision":1))
+        String.new(PetTracker::Bridge.update("rollback", "")).should eq(original)
+        PetTracker::Bridge.update("open", "1")
+        confirmation = String.new(PetTracker::Bridge.update("remove", ""))
+        String.new(PetTracker::Bridge.update("confirm", "")).should contain(%("revision":1))
+        String.new(PetTracker::Bridge.update("rollback", "")).should eq(confirmation)
+        String.new(PetTracker::Bridge.update("confirm", "")).should contain(%("revision":1))
+        committed = String.new(PetTracker::Bridge.update("", ""))
+        String.new(PetTracker::Bridge.update("rollback", "")).should eq(committed)
+      end
+
       it "recovers from malformed JSON and invalid records without leaking the previous store" do
         saved = [PetTracker::Pet.new(9_u32, "Scout", "Cat")].to_json
         {"[", [PetTracker::Pet.new(0_u32, "Max", "Cat")].to_json}.each do |broken|

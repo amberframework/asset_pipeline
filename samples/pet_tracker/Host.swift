@@ -146,7 +146,31 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             do { try captures() } catch { write("failure.txt", "\(error)") }
             return
         }
-        let archive = (try? String(contentsOf: disk, encoding: .utf8)) ?? ""
+        loadProfile()
+    }
+
+    private var archiveBlocked = false
+
+    private func blockArchive() {
+        archiveBlocked = true
+        showProblem("Could not read your records. Restore the file and try again.") { [weak self] in
+            self?.loadProfile()
+        }
+    }
+
+    private func loadProfile() {
+        let archive: String
+        do {
+            archive = try String(contentsOf: disk, encoding: .utf8)
+            // Empty strings signal fresh profiles. An embedded NUL would
+            // truncate the archive at the C boundary.
+            guard !archive.isEmpty, !archive.utf8.contains(0) else { return blockArchive() }
+        } catch CocoaError.fileReadNoSuchFile {
+            archive = ""
+        } catch {
+            return blockArchive()
+        }
+        archiveBlocked = false
         let chapter = environment["PET_CHAPTER"] ?? "07a"
         if chapter == "07a" { prepareRoutes() }
         render("start" + chapter, archive)
@@ -208,11 +232,11 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         savedSnapshot = dispatch("save", "")
     }
 
-    // Leave an idle interval between mounting, persistence and layout.
+    // Leave an idle interval between insertion and final layout.
     // Each turn belongs to this press and runs during the success hold.
     private func stageSave(for button: BrandButton) {
         let generation = button.submissionGeneration
-        let steps = [prepareCounts, prepareSavedCard, saveDraft, fitSavedCard, finishSavedCard]
+        let steps = [fitSavedCard, finishSavedCard]
         let interval = S.time("success") / Double(steps.count + 1)
         for (index, step) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) { [weak button] in
@@ -254,17 +278,37 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             self.inFlight = false
             if self.savedSnapshot != nil { self.commit("save", "") }
         }
+        var failedWrite = false
         button.submit({
             guard self.validateSubmission(action) else { return false }
-            if action == "save" { self.stageSave(for: button) }
+            if action == "save" {
+                self.saveDraft()
+                guard self.savedSnapshot != nil else {
+                    failedWrite = true
+                    return false
+                }
+                self.stageSave(for: button)
+            }
             return true
         }) {
             self.inFlight = false
-            completion()
+            if !failedWrite { completion() }
+        }
+        // Prepare the covered list during the press. A success indicator
+        // now means the atomic rename has already succeeded.
+        if action == "save" {
+            let generation = button.submissionGeneration
+            for (index, step) in [prepareCounts, prepareSavedCard].enumerated() {
+                let delay = S.time("press") + S.time("busy") * Double(index + 1) / 3
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak button] in
+                    guard let button, button.submissionGeneration == generation, button.phase == "busy" else { return }
+                    step()
+                }
+            }
         }
     }
     func send(_ action: String, _ value: String = "") {
-        guard !busy && !inFlight else { return }
+        guard !archiveBlocked && !busy && !inFlight else { return }
         if action == "theme" {
             flags ^= 4
             #if os(macOS)
@@ -295,16 +339,27 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             }
         }
     }
-    private func dispatch(_ action: String, _ value: String) -> Snapshot {
+    private func dispatch(_ action: String, _ value: String) -> Snapshot? {
+        guard !archiveBlocked else { return nil }
         let ptr = eventCrystal(action, value)
         let data = Data(bytes: ptr, count: strlen(ptr))
         let snap: Snapshot
         do { snap = try JSONDecoder().decode(Snapshot.self, from: data) } catch {
             fatalError("Could not decode the Crystal view tree: \(error)")
         }
-        if film == nil && !preview && !busy && snap.revision != revision {
-            do { try saveRecords(snap.archive) }
-            catch { NSLog("Unable to save foster records: %@", error.localizedDescription) }
+        if action.hasPrefix("start") {
+            guard snap.error != "Invalid archive" && snap.error != "Invalid event" else {
+                blockArchive()
+                return nil
+            }
+        } else if film == nil && !preview && !busy && snap.revision != revision {
+            do {
+                try saveRecords(snap.archive)
+            } catch {
+                _ = eventCrystal("rollback", "")
+                showProblem("Could not save your changes. Check available storage and try again.")
+                return nil
+            }
         }
         revision = snap.revision
         return snap
@@ -321,7 +376,8 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             snap = savedSnapshot
             self.savedSnapshot = nil
         } else {
-            snap = dispatch(action, value)
+            guard let result = dispatch(action, value) else { return }
+            snap = result
         }
         S.appearance = flags & 4 != 0
         S.typeScale = flags & 2 != 0 ? 1.35 : preview ? 1 : nil
