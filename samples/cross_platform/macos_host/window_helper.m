@@ -624,6 +624,31 @@ void objc_close_capture_window(void *pair_ptr) {
 // output_path: absolute filesystem path for the PNG output.
 // Returns 1 on success, 0 on failure.
 // ============================================================
+// Since macOS 26 a label's text sits in a private inner view of its
+// NSTextField. A window shows only that inner view. cacheDisplayInRect: draws
+// the field's cell and the inner view, so translucent label colors land twice
+// (0.50 becomes 0.75). Returns the inner views it hid; show them again after
+// the drawing.
+static NSArray<NSView *> *hide_inner_label_views(NSView *root) {
+    NSMutableArray<NSView *> *hidden = [NSMutableArray array];
+    NSMutableArray<NSView *> *pending = [NSMutableArray arrayWithObject:root];
+    while ([pending count] > 0) {
+        NSView *view = [pending lastObject];
+        [pending removeLastObject];
+        BOOL is_field = [view isKindOfClass:[NSTextField class]];
+        for (NSView *child in [view subviews]) {
+            if (is_field && ![child isHidden] &&
+                [NSStringFromClass([child class]) containsString:@"NSTextFieldSimpleLabel"]) {
+                [child setHidden:YES];
+                [hidden addObject:child];
+            } else {
+                [pending addObject:child];
+            }
+        }
+    }
+    return hidden;
+}
+
 static const double kMinCapturePoints = 1.0;
 static const double kMaxCapturePoints = 2048.0;
 
@@ -668,7 +693,9 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
         fflush(stdout);
         return 0;
     }
+    NSArray<NSView *> *inner_labels = hide_inner_label_views(root);
     [root cacheDisplayInRect:bounds toBitmapImageRep:rep];
+    for (NSView *label in inner_labels) [label setHidden:NO];
 
     NSData *png_data = [rep representationUsingType:NSBitmapImageFileTypePNG
                                          properties:@{}];
@@ -692,6 +719,51 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
     }
     fflush(stdout);
     return ok ? 1 : 0;
+}
+
+// Paint the capture window's root with the background every titled window has.
+// Without it the PNG is transparent wherever the screen has no fill.
+void objc_paint_window_background(void *pair_ptr) {
+    if (!pair_ptr) return;
+    NSWindow *cap_win = (NSWindow *)((void **)pair_ptr)[1];
+    NSView *root = [cap_win contentView];
+    root.wantsLayer = YES;
+    [[cap_win effectiveAppearance] performAsCurrentDrawingAppearance:^{
+        root.layer.backgroundColor = [[NSColor windowBackgroundColor] CGColor];
+    }];
+}
+
+// A tab view draws its tab bar across its own top edge, so it starts below the
+// top of the window.
+static const double kTabScreenTopInset = 12.0;
+
+// Host a screen at its own height from the top of the window. A stack that
+// is stretched to the window's height hands the spare height to one of its
+// nested stacks, which opens a gap in the middle of the screen.
+// fills_window: true for a screen that lays itself out in the whole window,
+//   such as a tab view. centered: true to center the column, false to lead
+//   with it.
+// Returns the host view, owned by the caller.
+void *hig_host_screen(void *content_ptr, bool fills_window, bool centered) {
+    if (!content_ptr) return NULL;
+    NSView *content = (NSView *)content_ptr;
+    NSView *host = [[NSView alloc] initWithFrame:NSZeroRect];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [host addSubview:content];
+    [content.topAnchor constraintEqualToAnchor:host.topAnchor
+                                      constant:fills_window ? kTabScreenTopInset : 0].active = YES;
+    if (fills_window) {
+        [NSLayoutConstraint activateConstraints:@[
+            [content.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+            [content.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+            [content.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+        ]];
+    } else if (centered) {
+        [content.centerXAnchor constraintEqualToAnchor:host.centerXAnchor].active = YES;
+    } else {
+        [content.leadingAnchor constraintEqualToAnchor:host.leadingAnchor].active = YES;
+    }
+    return (void *)host;
 }
 
 // ============================================================
