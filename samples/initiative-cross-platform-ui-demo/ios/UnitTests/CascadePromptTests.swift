@@ -6,32 +6,38 @@ import XCTest
 final class CascadePromptTests: XCTestCase {
     private let size = CGSize(width: 240, height: 44)
 
+    /// The three ways to a field: `UI::TextField`, the same with
+    /// `secure_entry`, and `UI::SecureField`, which has no plain style.
+    private enum Kind: CaseIterable { case text, secureEntry, secureField }
+
     /// A prompt starts where the text a person types starts.
     func testPromptsStartWhereTypedTextStarts() throws {
         let typed = try XCTUnwrap(firstInk(text: "Password"))
         XCTAssertGreaterThan(typed, 5, "a rounded field keeps its text off the border")
-        for secure in [false, true] {
-            let prompt = try XCTUnwrap(firstInk(prompt: "Password", secure: secure))
-            XCTAssertEqual(prompt, typed, accuracy: 0.7, "secure = \(secure)")
+        for kind in Kind.allCases {
+            let prompt = try XCTUnwrap(firstInk(prompt: "Password", kind: kind))
+            XCTAssertEqual(prompt, typed, accuracy: 0.7, "\(kind)")
         }
         let plainText = try XCTUnwrap(firstInk(text: "Password", plain: true))
-        let plainPrompt = try XCTUnwrap(firstInk(prompt: "Password", plain: true))
-        XCTAssertEqual(plainPrompt, plainText, accuracy: 0.7)
-        XCTAssertLessThan(plainPrompt, 3)
+        for kind in [Kind.text, .secureEntry] {
+            let prompt = try XCTUnwrap(firstInk(prompt: "Password", kind: kind, plain: true))
+            XCTAssertEqual(prompt, plainText, accuracy: 0.7, "plain \(kind)")
+            XCTAssertLessThan(prompt, 3, "plain \(kind)")
+        }
     }
 
     func testEnteredTextHidesThePrompt() throws {
-        for secure in [false, true] {
-            XCTAssertNil(try firstInk(prompt: "Password", text: "x", over: "x", secure: secure), "secure = \(secure)")
+        for kind in Kind.allCases {
+            XCTAssertNil(try firstInk(prompt: "Password", text: "x", over: "x", kind: kind), "\(kind)")
         }
     }
 
     /// The left edge, in points, of what *prompt* and *text* add to a field
     /// with no prompt that holds *over*. Nil when they add nothing.
     private func firstInk(prompt: String = "", text: String = "", over: String = "",
-                          secure: Bool = false, plain: Bool = false) throws -> CGFloat? {
-        let drawn = try picture(prompt: prompt, text: text, secure: secure, plain: plain)
-        let blank = try picture(prompt: "", text: over, secure: secure, plain: plain)
+                          kind: Kind = .text, plain: Bool = false) throws -> CGFloat? {
+        let drawn = try picture(prompt: prompt, text: text, kind: kind, plain: plain)
+        let blank = try picture(prompt: "", text: over, kind: kind, plain: plain)
         XCTAssertEqual(drawn.pixels.count, blank.pixels.count)
         var first: Int?
         for index in drawn.pixels.indices where abs(Int(drawn.pixels[index]) - Int(blank.pixels[index])) > 8 {
@@ -41,7 +47,7 @@ final class CascadePromptTests: XCTestCase {
         return first.map { CGFloat($0) * size.width / CGFloat(drawn.width) }
     }
 
-    private func picture(prompt: String, text: String, secure: Bool, plain: Bool) throws -> (pixels: [UInt8], width: Int) {
+    private func picture(prompt: String, text: String, kind: Kind, plain: Bool) throws -> (pixels: [UInt8], width: Int) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIViewController()
@@ -50,7 +56,7 @@ final class CascadePromptTests: XCTestCase {
         defer { window.isHidden = true }
         let root = window.rootViewController!.view!
         root.backgroundColor = .white
-        let field = try field(prompt: prompt, text: text, secure: secure, plain: plain)
+        let field = try field(prompt: prompt, text: text, kind: kind, plain: plain)
         field.translatesAutoresizingMaskIntoConstraints = true
         field.frame = CGRect(origin: CGPoint(x: 40, y: 200), size: size)
         root.addSubview(field)
@@ -62,21 +68,24 @@ final class CascadePromptTests: XCTestCase {
         }
         let picture = try XCTUnwrap(image.cgImage)
         var pixels = [UInt8](repeating: 0, count: picture.width * picture.height * 4)
-        let context = try XCTUnwrap(CGContext(
-            data: &pixels, width: picture.width, height: picture.height, bitsPerComponent: 8,
-            bytesPerRow: picture.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: picture.width, height: picture.height, bitsPerComponent: 8,
+                bytesPerRow: picture.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        }
         return (pixels, picture.width)
     }
 
-    private func field(prompt: String, text: String, secure: Bool, plain: Bool) throws -> UIView {
-        let kind = secure ? "Secure" : "Text"
-        let facade: AnyClass = try XCTUnwrap(NSClassFromString("APSK\(kind)FieldFacade"))
-        let type = try XCTUnwrap(NSClassFromString("APSK\(kind)FieldOverrides") as? NSObject.Type)
+    private func field(prompt: String, text: String, kind: Kind, plain: Bool) throws -> UIView {
+        let name = kind == .secureField ? "Secure" : "Text"
+        let facade: AnyClass = try XCTUnwrap(NSClassFromString("APSK\(name)FieldFacade"))
+        let type = try XCTUnwrap(NSClassFromString("APSK\(name)FieldOverrides") as? NSObject.Type)
         let overrides = type.init()
+        if kind == .secureEntry { overrides.setValue(true, forKey: "secureEntry") }
         if plain { overrides.setValue(true, forKey: "plainStyle") }
-        let selector = NSSelectorFromString("make\(kind)FieldWithPlaceholder:initialText:overrides:actionToken:")
+        let selector = NSSelectorFromString("make\(name)FieldWithPlaceholder:initialText:overrides:actionToken:")
         let method = try XCTUnwrap(class_getClassMethod(facade, selector))
         typealias Make = @convention(c) (AnyClass, Selector, NSString, NSString, NSObject, UInt64) -> Unmanaged<UIView>
         let make = unsafeBitCast(method_getImplementation(method), to: Make.self)
