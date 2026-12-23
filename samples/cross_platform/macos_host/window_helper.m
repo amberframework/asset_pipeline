@@ -740,10 +740,11 @@ static const double kTabScreenTopInset = 12.0;
 // Host a screen at its own height from the top of the window. A stack that
 // is stretched to the window's height hands the spare height to one of its
 // nested stacks, which opens a gap in the middle of the screen.
-// fills_window: 1 for a screen that lays itself out in the whole window,
-//   such as a tab view. centered: 1 to center the column, 0 to lead with it.
+// fills_window: true for a screen that lays itself out in the whole window,
+//   such as a tab view. centered: true to center the column, false to lead
+//   with it.
 // Returns the host view, owned by the caller.
-void *hig_host_screen(void *content_ptr, int fills_window, int centered) {
+void *hig_host_screen(void *content_ptr, bool fills_window, bool centered) {
     if (!content_ptr) return NULL;
     NSView *content = (NSView *)content_ptr;
     NSView *host = [[NSView alloc] initWithFrame:NSZeroRect];

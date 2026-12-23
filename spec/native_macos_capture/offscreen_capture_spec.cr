@@ -13,7 +13,7 @@ require "../../src/ui/native/main_thread"
                               cached_width : UInt16, cached_height : UInt16, replaced : Bool*) : LibC::Int
     fun ap_capture_label(path : UInt8*, opacity : Float64, visible : Bool*) : LibC::Int
     fun ap_capture_empty_screen(path : UInt8*, dark : Bool, background : Bool) : LibC::Int
-    fun ap_host_screen(fills_window : LibC::Int, centered : LibC::Int, frame : StaticArray(Float64, 4)*) : Void
+    fun ap_host_screen(fills_window : Bool, centered : Bool, frame : StaticArray(Float64, 4)*) : Void
   end
 
   private MAX_CAPTURE_POINTS = 2048.0
@@ -108,7 +108,7 @@ require "../../src/ui/native/main_thread"
       end
     end
 
-    # Drawn twice, 0.5 would read 191.
+    # Drawn twice, 0.5 would read 192.
     {0.0 => 0, 0.5 => 128, 1.0 => 255}.each do |opacity, alpha|
       it "draws a label of opacity #{opacity} once and leaves its views visible" do
         with_capture_path do |path|
@@ -132,10 +132,10 @@ require "../../src/ui/native/main_thread"
 
   describe "hig_host_screen" do
     {
-      "leads with a column at its own size"                       => { {0, 0}, StaticArray[0.0, 0.0, 100.0, 40.0] },
-      "centers a column at its own size"                          => { {0, 1}, StaticArray[100.0, 0.0, 100.0, 40.0] },
-      "lets a tab screen fill the window below its tab bar inset" => { {1, 0}, StaticArray[0.0, 12.0, 300.0, 188.0] },
-      "fills the window before it centers"                        => { {1, 1}, StaticArray[0.0, 12.0, 300.0, 188.0] },
+      "leads with a column at its own size"                       => { {false, false}, StaticArray[0.0, 0.0, 100.0, 40.0] },
+      "centers a column at its own size"                          => { {false, true}, StaticArray[100.0, 0.0, 100.0, 40.0] },
+      "lets a tab screen fill the window below its tab bar inset" => { {true, false}, StaticArray[0.0, 12.0, 300.0, 188.0] },
+      "fills the window before it centers"                        => { {true, true}, StaticArray[0.0, 12.0, 300.0, 188.0] },
     }.each do |behavior, (flags, expected)|
       it behavior do
         LibOffscreenCapture.ap_host_screen(flags[0], flags[1], out frame)

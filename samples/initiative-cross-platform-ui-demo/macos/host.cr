@@ -15,7 +15,7 @@ require "../app"
 require "../../../src/ui/renderers/appkit_renderer"
 
 {% if flag?(:macos) %}
-  SLUG = ENV["DEMO_SLUG"]? || ARGV[0]? || "demo-sign-in"
+  SLUG       = ENV["DEMO_SLUG"]? || ARGV[0]? || "demo-sign-in"
   APPEARANCE = ENV["DEMO_APPEARANCE"]? || ENV["HIG_APPEARANCE"]? || "light"
 
   # Window helper compiled into the binary at link time (see Makefile).
@@ -25,7 +25,7 @@ require "../../../src/ui/renderers/appkit_renderer"
     fun hig_create_window(x : Float64, y : Float64, w : Float64, h : Float64, title : UInt8*) : Void*
     fun hig_run_app(window : Void*) : Void
     fun objc_create_capture_window(width : Float64, height : Float64, appearance : UInt8*) : Void*
-    fun hig_host_screen(content_view : Void*, fills_window : LibC::Int, centered : LibC::Int) : Void*
+    fun hig_host_screen(content_view : Void*, fills_window : Bool, centered : Bool) : Void*
     fun objc_paint_window_background(window : Void*) : Void
     fun objc_install_content_view(window : Void*, content_view : Void*) : Void
     fun objc_capture_view_offscreen(window : Void*, output_path : UInt8*, width : Float64, height : Float64) : Int32
@@ -64,8 +64,8 @@ require "../../../src/ui/renderers/appkit_renderer"
       gc_guard = native
       screen = LibWindowHelper.hig_host_screen(
         native.handle.ptr!,
-        SLUG == "demo-dashboard" ? 1 : 0,
-        SLUG == "demo-sign-in" ? 1 : 0,
+        SLUG == "demo-dashboard",
+        SLUG == "demo-sign-in",
       )
 
       screenshot_path = ENV["HIG_SCREENSHOT_PATH"]?

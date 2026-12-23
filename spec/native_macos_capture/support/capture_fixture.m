@@ -68,7 +68,7 @@ int ap_capture_with_cache(const char *path, double width, double height,
 }
 
 void objc_paint_window_background(void *pair);
-void *hig_host_screen(void *content, int fills_window, int centered);
+void *hig_host_screen(void *content, bool fills_window, bool centered);
 
 // Put *view* in a window, capture it with the production helper, and return
 // the picture it wrote.
@@ -136,7 +136,7 @@ int ap_capture_empty_screen(const char *path, bool dark, bool background) {
 
 // Host a 100 x 40 screen in a 300 x 200 window and report the frame it gets,
 // measured from the top left.
-void ap_host_screen(int fills_window, int centered, double frame[4]) {
+void ap_host_screen(bool fills_window, bool centered, double frame[4]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSView *screen = [[[NSView alloc] initWithFrame:NSZeroRect] autorelease];

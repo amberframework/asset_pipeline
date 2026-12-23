@@ -93,7 +93,12 @@ capture_ios_screen() {
       reason="no drawn signal after 30 seconds"
       xcrun simctl io "$device" screenshot "$output"
     fi
-    xcrun simctl terminate "$device" "$app"
+    # An app that quit by itself has nothing to terminate. Before its screen
+    # was drawn that is one more blank launch, afterward it is a crash.
+    if ! xcrun simctl terminate "$device" "$app" && [[ -z "$reason" ]]; then
+      echo "The app quit after it had drawn $slug" >&2
+      exit 1
+    fi
     running=
     if [[ -z "$reason" ]]; then return; fi
     echo "::warning title=Blank iOS launch::$slug launch $launch of 3: $reason"

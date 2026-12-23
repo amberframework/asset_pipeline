@@ -150,15 +150,19 @@ done
 rm "$DEMO/macos/bin/cascade"
 reject 1 'Missing executable: demo/macos/bin/cascade' bash "$audit" macos
 
-# The fake app signals from launch SIGNAL_AT on, its display has content from
-# launch CONTENT_AT on, and its pictures stop changing at picture STILL_AT.
+# The fake app signals from launch SIGNAL_AT on, or once SIGNAL_AFTER seconds
+# have passed. Its display has content from launch CONTENT_AT on, and its
+# pictures stop changing at picture STILL_AT. It quits by itself while starting
+# before launch RUNS_FROM, or after picture QUIT_AFTER.
 cat > xcrun <<'SIMULATOR'
 #!/bin/bash
 echo "$*" >> simctl
 case "$2" in
   create) test "$4" = 'iPhone 17' && echo device ;;
   bootstatus) if [[ "$FAIL_BOOT" = 1 ]]; then echo 'Boot failed' >&2; exit 2; fi ;;
-  status_bar) [[ "$3 $4 $5 $6" = 'device override --time 9:41' ]] ;;
+  status_bar)
+    [[ "$*" = 'simctl status_bar device override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100' ]] || exit 1
+    ;;
   get_app_container) [[ "$5" = data ]] && echo "$PWD/container" ;;
   launch)
     test ! -e launched || exit 1
@@ -168,22 +172,33 @@ case "$2" in
     echo "$6" > launched
     echo 0 > shots
     echo $(($(cat launches) + 1)) > launches
+    if (( $(cat launches) < RUNS_FROM )); then rm launched; exit; fi
     if (( $(cat launches) >= SIGNAL_AT )); then echo -n "$6" > container/tmp/cascade-drawn; fi
     ;;
   io)
     count=$(($(cat shots) + 1))
     echo "$count" > shots
+    if [[ ! -e launched ]]; then echo home > "$5"; exit; fi
     if (( $(cat launches) < CONTENT_AT )); then echo blank > "$5"; exit; fi
     { cat launched; if (( count < STILL_AT )); then echo "$count"; fi; } > "$5"
+    if (( count == QUIT_AFTER )); then rm launched; fi
     ;;
-  terminate) rm launched ;;
+  terminate)
+    if [[ ! -e launched ]]; then echo 'found nothing to terminate' >&2; exit 3; fi
+    rm launched
+    ;;
 esac
 SIMULATOR
-printf '#!/bin/bash\necho x >> sleeps\n' > sleep
+cat > sleep <<'SLEEP'
+#!/bin/bash
+echo x >> sleeps
+if (( $(wc -l < sleeps) == SIGNAL_AFTER )); then echo -n "$(cat launched)" > container/tmp/cascade-drawn; fi
+SLEEP
 printf '#!/bin/bash\nexit 0\n' > tar
 chmod +x xcrun sleep tar
 mkdir -p container/tmp
 export SURFACE=ios SIZE=1206x2622 SIGNAL_AT=1 CONTENT_AT=1 STILL_AT=1
+export SIGNAL_AFTER=0 RUNS_FROM=1 QUIT_AFTER=0
 printf '%s\n' 'simctl shutdown device' 'simctl delete device' > cleanup
 FAIL_BOOT=1 reject 2 'Boot failed' bash "$audit" ios
 tail -n 2 simctl | diff cleanup -
@@ -226,6 +241,33 @@ for blank in SIGNAL_AT CONTENT_AT; do
   tail -n 3 simctl | diff teardown -
   export "$blank=1"
 done
+
+# The app has 30 checks to report its screen, one second apart. Each of the 25
+# good launches sleeps once more, between its two pictures.
+fresh
+SIGNAL_AT=2 SIGNAL_AFTER=29 check_screens ios
+test "$(cat launches)" = 25
+test "$(wc -l < sleeps)" -eq $((29 + 25))
+if grep -F 'Blank iOS launch' log; then exit 1; fi
+fresh
+SIGNAL_AT=2 SIGNAL_AFTER=30 check_screens ios
+test "$(cat launches)" = 26
+test "$(wc -l < sleeps)" -eq $((30 + 25))
+grep -Fx '::warning title=Blank iOS launch::demo-sign-in launch 1 of 3: no drawn signal after 30 seconds' log
+
+# An app that quits while it starts is a blank launch too.
+fresh
+RUNS_FROM=3 check_screens ios
+test "$(cat launches)" = 27
+test "$(grep -Fc 'Blank iOS launch' log)" = 2
+fresh
+RUNS_FROM=4 reject 1 'No iOS content for demo-sign-in after 3 launches' bash "$audit" ios
+test "$(cat launches)" = 3
+tail -n 2 simctl | diff cleanup -
+# One that quits after its screen was drawn has crashed.
+fresh
+QUIT_AFTER=2 reject 1 'The app quit after it had drawn demo-sign-in' bash "$audit" ios
+test "$(cat launches)" = 1
 
 # A moving screen is photographed until two pictures agree, ten at most.
 fresh
