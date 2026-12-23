@@ -3491,9 +3491,8 @@ HTML
       panel.as(UI::View)
     when "path-controls"
       # HIG path controls display a filesystem path as icon-and-name segments.
-      # The shared screenshot renderer currently stacks PathControl segments
-      # vertically in validation mode, so the study composes the breadcrumb
-      # hierarchy directly to keep the macOS capture Finder-like and compact.
+      # The study composes the breadcrumb hierarchy itself, with a semibold
+      # selected part, to keep the macOS capture Finder-like and compact.
       outer = UI::VStack.new(spacing: 12.0)
       outer.alignment = UI::Alignment::Leading
       outer.minimum_width = 404.0
