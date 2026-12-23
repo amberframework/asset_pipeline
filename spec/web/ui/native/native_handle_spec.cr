@@ -1,5 +1,6 @@
 require "spec"
 require "../../../../src/ui"
+require "../../support/take_finalizer"
 
 # Create a mock pointer for testing. Using a non-null address
 # avoids the null-pointer special case.
@@ -182,6 +183,27 @@ describe UI::NativeHandle do
       handle.release!
       handle.released?.should be_true
       handle.ptr.should eq(Pointer(Void).null)
+    end
+  end
+
+  describe "the finalizer" do
+    it "stays on a handle that was never released, so the collector cleans up after it" do
+      handle = UI::NativeHandle.new(mock_ptr, UI::ReleaseStrategy::Unowned)
+      take_finalizer?(handle).should be_true
+    end
+
+    it "is gone after release!, once and twice" do
+      handle = UI::NativeHandle.new(mock_ptr, UI::ReleaseStrategy::Unowned)
+      handle.release!
+      take_finalizer?(handle).should be_false
+      handle.release!
+      take_finalizer?(handle).should be_false
+    end
+
+    it "is gone after release! of a null pointer" do
+      handle = UI::NativeHandle.new(Pointer(Void).null, UI::ReleaseStrategy::ObjCRelease)
+      handle.release!
+      take_finalizer?(handle).should be_false
     end
   end
 

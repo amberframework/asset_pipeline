@@ -1,5 +1,6 @@
 require "spec"
 require "../../../../src/ui"
+require "../../support/take_finalizer"
 
 # Helper to create a mock NativeHandle with Unowned strategy for testing.
 # Uses a fake pointer address to avoid null-pointer edge cases.
@@ -71,6 +72,35 @@ describe UI::NativeView do
       expect_raises(Exception, /torn down/) do
         parent.add_child(make_view(0x2000_u64))
       end
+    end
+  end
+
+  describe "the finalizer" do
+    it "stays on a view that was never torn down, and on its handle" do
+      view = make_view
+      take_finalizer?(view).should be_true
+      take_finalizer?(view.handle).should be_true
+    end
+
+    it "is gone after teardown! from the view, its children and their handles" do
+      parent = make_view
+      child = make_view(0x2000_u64)
+      parent.add_child(child)
+      parent.teardown!
+      {parent, child}.each do |view|
+        take_finalizer?(view).should be_false
+        take_finalizer?(view.handle).should be_false
+      end
+    end
+
+    it "stays on a child that was removed before the teardown" do
+      parent = make_view
+      child = make_view(0x2000_u64)
+      parent.add_child(child)
+      parent.remove_child(child)
+      parent.teardown!
+      take_finalizer?(child).should be_true
+      take_finalizer?(child.handle).should be_true
     end
   end
 
