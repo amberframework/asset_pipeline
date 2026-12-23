@@ -24,7 +24,7 @@ public class CardFacade: NSObject {
                     Text(title).font(.headline)
                 }
                 ForEach(0..<childViews.count, id: \.self) { idx in
-                    APSKHostedChild(view: childViews[idx])
+                    APSKCardChild(view: childViews[idx])
                 }
             }
             .padding(21)
@@ -74,3 +74,102 @@ public class CardFacade: NSObject {
         }
     }
 }
+
+#if canImport(UIKit)
+/// A card's child. A `UIStackView` has no size of its own to report, so
+/// SwiftUI would give it no height and close the card over it: a stack is
+/// measured here at the width the card offers. Any other view keeps
+/// SwiftUI's own sizing.
+struct APSKCardChild: View {
+    let view: APSKPlatformView
+
+    var body: some View {
+        if let stack = view as? UIStackView {
+            APSKMeasuredStack(stack: stack)
+        } else {
+            APSKHostedChild(view: view)
+        }
+    }
+}
+
+struct APSKMeasuredStack: UIViewRepresentable {
+    let stack: UIStackView
+
+    func makeUIView(context: Context) -> APSKStackMeasure { APSKStackMeasure(stack) }
+    func updateUIView(_: APSKStackMeasure, context: Context) {}
+
+    /// As wide as the card offers. As tall as the stack's content at that
+    /// width, or taller where the card has a height of its own to fill.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: APSKStackMeasure, context: Context) -> CGSize? {
+        let content = uiView.contentSize(width: proposal.width)
+        return CGSize(width: proposal.width ?? content.width, height: max(content.height, proposal.height ?? 0))
+    }
+}
+
+/// Holds a card's stack, and has the card measured again when the stack's
+/// content needs another height.
+final class APSKStackMeasure: UIView {
+    let stack: UIStackView
+    private var measured: CGSize = .zero
+    /// Stretches the stack over a card that is taller than its content. While
+    /// it is off, content that changes moves the stack's own bottom edge, and
+    /// UIKit calls `layoutSubviews`.
+    private lazy var fill = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
+
+    init(_ stack: UIStackView) {
+        self.stack = stack
+        super.init(frame: .zero)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        fill.priority = UILayoutPriority(500)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// The size the stack's content needs at *width*, or its natural size
+    /// when the width is not a finite one above 0.
+    func contentSize(width: CGFloat?) -> CGSize {
+        guard let width, width.isFinite, width > 0 else {
+            return stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        }
+        return stack.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+    }
+
+    override func layoutSubviews() {
+        let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
+        fill.isActive = bounds.height > content.height + 0.5
+        super.layoutSubviews()
+        if content.width != measured.width || abs(content.height - measured.height) >= 0.5 {
+            measured = content
+            measureCardAgain()
+        }
+    }
+
+    /// SwiftUI keeps a card's size while the card still fits its content, so
+    /// the view that hosts the card is told as well.
+    private func measureCardAgain() {
+        invalidateIntrinsicContentSize()
+        var view = superview
+        while let host = view {
+            if host.next is UIViewController {
+                host.invalidateIntrinsicContentSize()
+                return
+            }
+            view = host.superview
+        }
+    }
+}
+#else
+/// An `NSStackView` reports its own size.
+typealias APSKCardChild = APSKHostedChild
+#endif
