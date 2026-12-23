@@ -5,6 +5,8 @@
 #
 #   /usr/bin/ruby spec/native_macos/latency/effect_rows_test.rb
 require "minitest/autorun"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require "fileutils"
 require "yaml"
@@ -526,6 +528,267 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # Shards (the poster splits a run into short jobs): an effect row whose
+  # reference row an earlier shard measured is compared with that one
+  # measurement, first pass and re-run alike, with the numbers of one job.
+  def test_a_shard_compares_with_the_reference_row_an_earlier_shard_measured
+    Dir.mktmpdir do |dir|
+      whole, earlier, shard = %w[whole earlier shard].map { |name| File.join(dir, name) }
+      [whole, earlier].each { |out_dir| write_row(out_dir, "press", 1.0) }
+      [whole, shard].each { |out_dir| write_row(out_dir, "effect_18_skeleton", 3.0) }
+      write_row(File.join(shard, "rerun"), "effect_18_skeleton", 3.0)
+      row = { "effect" => { "number" => 18 }, "baseline_row" => "press" }
+      one_job = RunTapLatencyLane.allocate
+      one_job.instance_variable_set(:@out_dir, whole)
+      expected = one_job.send(:first_pass_frame_costs, { "press" => {}, "effect_18_skeleton" => row }, %w[press effect_18_skeleton])
+      sharded = RunTapLatencyLane.allocate
+      sharded.instance_variable_set(:@out_dir, shard)
+      sharded.instance_variable_set(:@reference_dir, earlier)
+      assert_equal expected, sharded.send(:first_pass_frame_costs, { "effect_18_skeleton" => row }, %w[effect_18_skeleton])
+      assert_equal expected, sharded.send(:rerun_frame_cost_results, "effect_18_skeleton", row, File.join(shard, "rerun"), %w[effect_18_skeleton])
+      FileUtils.rm_rf(File.join(earlier, "press"))
+      missing = sharded.send(:first_pass_frame_costs, { "effect_18_skeleton" => row }, %w[effect_18_skeleton])
+      assert_equal [["FAIL", "the run has no press row to compare with"]], missing.map { |result| [result[:status], result[:reason]] }
+    end
+  end
+
+  def test_a_shard_measures_a_reference_row_only_when_no_earlier_shard_did
+    Dir.mktmpdir do |earlier|
+      shard = lane([listing], ["effect_18_skeleton"])
+      shard.instance_variable_set(:@reference_dir, earlier)
+      assert_equal %w[press effect_18_skeleton], shard.send(:rows_to_run).keys
+      write_row(earlier, "press", 1.0)
+      assert_equal %w[effect_18_skeleton], shard.send(:rows_to_run).keys
+    end
+  end
+
+  def test_the_row_list_names_each_row_and_what_it_is_compared_with
+    listed = JSON.parse(capture_io { assert_equal 0, lane([listing("used_in_lists" => true)]).send(:list_rows) }.first).map { |row| [row["name"], row] }.to_h
+    assert_equal rows_of(lane([listing("used_in_lists" => true)])).keys, listed.keys
+    assert_equal({ "name" => "effect_18_skeleton_120", "baseline_row" => "press_120", "reference_only" => false }, listed["effect_18_skeleton_120"])
+    assert_equal({ "name" => "press_120", "baseline_row" => nil, "reference_only" => true }, listed["press_120"])
+  end
+
+  # The wait ends after SETTLED_SECONDS idle seconds in a row, one busy
+  # second starts the count again, and the cap ends it on a busy Mac.
+  def test_a_shard_waits_for_a_settled_mac_up_to_the_cap
+    { [85, 85, 85] => [3, /settled after/], [85, 85, 84, 85, 85, 85] => [6, /settled after/], [84] * 40 => [30, /had not settled after 30 s/],
+      [nil] => [1, /cannot be read/] }.each do |readings, (seconds, text)|
+      shard = lane([listing])
+      now = Time.at(0)
+      shard.define_singleton_method(:idle_percent) { now += 1; readings.shift }
+      Time.stub(:now, -> { now }) { assert_match text, shard.send(:wait_for_a_settled_mac) }
+      assert_equal seconds, now.to_i
+    end
+  end
+
+  def lane_from_options(*arguments)
+    Dir.mktmpdir do |dir|
+      probe = File.join(dir, "probe")
+      File.write(probe, "#!/bin/sh\necho '[]'\n")
+      File.chmod(0o755, probe)
+      return RunTapLatencyLane.new(["--probe", probe, *arguments]).instance_variable_get(:@shard)
+    end
+  end
+
+  def test_the_shard_option_takes_1_to_m_and_nothing_outside
+    assert_nil lane_from_options
+    { "1/1" => "1/1", "1/7" => "1/7", "7/7" => "7/7", "01/7" => "1/7" }.each { |given, shard| assert_equal shard, lane_from_options("--shard", given) }
+    %w[0/7 8/7 1/0 0/0].each do |given|
+      _output, error = capture_io { assert_equal 1, assert_raises(SystemExit) { lane_from_options("--shard", given) }.status }
+      assert_equal "run_tap_latency_lane.rb: --shard #{given}: N must be from 1 to M\n", error
+    end
+    ["-1/7", "1", "1/", "/7", "a/7", "1/7/7", "1.5/7"].each do |given|
+      error = assert_raises(OptionParser::InvalidArgument) { lane_from_options("--shard=#{given}") }
+      assert_equal "invalid argument: --shard=#{given}", error.message
+    end
+  end
+
+  def test_only_a_shard_after_the_first_warms_the_probe_up
+    Dir.mktmpdir do |out_dir|
+      probe = File.join(out_dir, "probe")
+      File.write(probe, "#!/bin/sh\necho \"$PROBE_SCENARIO $PROBE_TAPS\" > \"$PROBE_OUT/ran\"\n")
+      File.chmod(0o755, probe)
+      { "1/3" => false, "2/3" => true, "10/12" => true }.each do |number, warms_up|
+        shard = lane([listing])
+        shard.define_singleton_method(:wait_for_a_settled_mac) { "settled" }
+        { :@shard => number, :@probe_path => probe, :@out_dir => File.join(out_dir, number.tr("/", "-")) }.each { |name, value| shard.instance_variable_set(name, value) }
+        output, = capture_io { shard.send(:start_shard) }
+        assert_equal warms_up, output.include?("warm-up run of 5 taps finished")
+        ran = File.join(out_dir, number.tr("/", "-"), "warm_up", "ran")
+        assert_equal warms_up, File.file?(ran)
+        assert_equal "press 5\n", File.read(ran) if warms_up
+      end
+    end
+  end
+
+  # Other work beside a shard (outside_load.rb), read from iostat as
+  # m4-mini-02 prints it: 10 cores, 5 s a reading.
+  def test_busy_cores_are_read_from_iostat
+    assert_equal 1.4, OutsideLoad.busy_cores("  9  5 86  5.61 6.37 11.9\n", 10)
+    assert_equal 0.0, OutsideLoad.busy_cores("  0  0 100  5.61 6.37 11.9\n", 10)
+    assert_nil OutsideLoad.busy_cores("      cpu    load average\n", 10)
+    assert_nil OutsideLoad.busy_cores(" us sy id   1m   5m   15m\n", 10)
+  end
+
+  def outside_load(*readings)
+    OutsideLoad.new(10).tap { |load| readings.each_with_index { |cores, index| load.add(Time.at((index + 1) * 5), cores) } }
+  end
+
+  def test_two_cores_of_other_work_are_allowed_and_more_is_too_busy
+    assert_equal 2.0, outside_load(2.0, 2.0, 2.0).between(Time.at(0), Time.at(15), 0)
+    refute OutsideLoad.too_busy?(2.0)
+    assert OutsideLoad.too_busy?(2.1)
+    refute OutsideLoad.too_busy?(nil), "a Mac nobody measured excuses nothing"
+  end
+
+  def test_the_load_of_a_row_is_its_busiest_stretch_less_the_probe
+    load = outside_load(9.0, 1.0, 1.0, 1.0, 7.0, 1.0, 9.0)
+    assert_equal 3.0, load.between(Time.at(5), Time.at(30), 0), "15 s of 1, 7 and 1; the readings outside the row do not count"
+    assert_equal 2.5, load.between(Time.at(5), Time.at(30), 12.5), "the probe used half a core itself"
+    assert_equal 4.0, load.between(Time.at(20), Time.at(30), 0), "a short row takes the readings it has"
+    assert_equal 0.0, load.between(Time.at(5), Time.at(20), 60)
+    assert_nil load.between(Time.at(6), Time.at(10), 0), "no whole reading fell in the row"
+  end
+
+  # On a host without macOS's iostat nothing is read, which excuses nothing.
+  def test_a_reading_loop_that_runs_iostat_ends_when_told
+    load = OutsideLoad.new
+    load.start
+    load.stop
+    assert_nil load.between(Time.at(0), Time.now, 0), "the first line covers the time since the Mac started"
+  end
+
+  # iostat may end before it is told to; the pipe is closed all the same.
+  def test_a_reading_loop_whose_iostat_already_ended_is_closed
+    load = OutsideLoad.new(10)
+    ended = IO.popen(["true"])
+    { :@iostat => ended, :@reader => Thread.new { ended.read } }.each { |name, value| load.instance_variable_set(name, value) }
+    Process.stub(:kill, ->(*_arguments) { raise Errno::ESRCH }) { load.stop }
+    assert ended.closed?
+  end
+
+  # perform with the measuring stubbed: press crossed a gate, on a Mac with
+  # these many busy cores in its first run and its re-run. *again* is how the
+  # re-run ended (RE_RUNS).
+  def lane_verdict(shard: "2/7", first: 5.6, rerun: nil, quiet_row_crossed: false, again: "completed, crossed again")
+    Dir.mktmpdir do |out_dir|
+      lane = lane([], %w[press gc])
+      crossings = [{ row: "press", gate: "first_mount_ms", status: "FAIL", measured: 90.1, limit: 50.0, reason: "gate is <= 50.0" }]
+      crossings << crossings.first.merge(row: "gc") if quiet_row_crossed
+      cores = { [out_dir, "press"] => first, [out_dir, "gc"] => 2.0, [File.join(out_dir, "rerun"), "press"] => rerun || nil }
+      { :@out_dir => out_dir, :@probe_path => "/usr/bin/true", :@shard => shard, :@outside_cores => cores }.each { |name, value| lane.instance_variable_set(name, value) }
+      lane.define_singleton_method(:start_shard) { @outside_load = OutsideLoad.new(10).tap { |load| load.define_singleton_method(:start) { nil } } }
+      lane.define_singleton_method(:run_rows) { |rows, _dir| [rows.transform_values { {} }, []] }
+      lane.define_singleton_method(:write_baseline) { |_summaries, _path| nil }
+      lane.define_singleton_method(:first_pass_frame_costs) { |_rows, _names| [] }
+      lane.define_singleton_method(:baseline) { {} }
+      lane.define_singleton_method(:single_event_miss?) { |_result, _summary| !rerun.nil? }
+      ended = RE_RUNS.fetch(again)
+      re_run = false
+      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| re_run = true; ended.key?(:raises) ? raise(ended[:raises]) : ended[:run] }
+      lane.define_singleton_method(:evaluate_gates) do |rows, _summaries|
+        re_run ? ended[:gates].map { |gate, status| crossings.first.merge(gate: gate, status: status) } : crossings.select { |result| rows.key?(result[:row]) }.map(&:dup)
+      end
+      status = nil
+      output, = capture_io { status = lane.perform }
+      kept = File.join(out_dir, "rerun", "decisions.jsonl")
+      return [status, output.lines.last.strip, output, File.file?(kept) ? File.readlines(kept).map { |line| JSON.parse(line) } : []]
+    end
+  end
+
+  def test_a_shard_that_crossed_its_gates_on_a_busy_mac_says_so
+    status, verdict, output = lane_verdict
+    assert_equal [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"], [status, verdict]
+    assert_includes output, "cores other work kept busy during each row: press 5.6, gc 2.0\n"
+    assert_includes output, "gate crossed: press / first_mount_ms: measured 90.1"
+    assert_equal 3, lane_verdict(first: 2.1).first
+  end
+
+  def test_a_gate_crossed_on_a_quiet_mac_still_fails
+    { "at the limit" => { first: 2.0 }, "not measured" => { first: nil }, "one of two gates crossed on a quiet Mac" => { quiet_row_crossed: true },
+      "its re-run was quiet" => { rerun: 1.2 }, "a run that is not a shard has no such verdict" => { shard: nil } }.each do |why, options|
+      status, verdict, = lane_verdict(**options)
+      assert_equal 1, status, why
+      assert_match(/\Atap-latency lane: FAIL \(\d of \d gates crossed\)\z/, verdict, why)
+    end
+  end
+
+  # Every way a re-run can end (pardon_single_event_misses), and which run
+  # decides the gate then.
+  RE_RUNS = {
+    "completed, crossed again" => { run: [{}, nil], gates: { "first_mount_ms" => "FAIL" }, decides: :rerun },
+    "completed, held" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS" }, decides: :pardon },
+    "completed, held, and a gate that held in the first run crossed" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "stall_count" => "FAIL" }, decides: :pardon,
+                                                                          says: "re-run of press crossed stall_count (90.1), which held in the first run\n" },
+    "failed (killed, exited, left no samples, or one of its repeats did)" => { run: [nil, "press: exit 9"], gates: {}, decides: :first },
+    "failed (its samples could not be read)" => { raises: ArgumentError, decides: :first },
+    "missing (the gate was not measured)" => { run: [{}, nil], gates: { "taps_analyzed" => "PASS" }, decides: :first },
+    "incomplete (it lost a tap)" => { run: [{}, nil], gates: { "first_mount_ms" => "PASS", "taps_analyzed" => "FAIL" }, decides: :first,
+                                     says: "re-run of press crossed taps_analyzed (90.1), which held in the first run\n" },
+  }.freeze
+
+  def test_the_load_that_decides_belongs_to_the_run_that_decides
+    RE_RUNS.each do |again, ended|
+      [1.2, 5.6].product([1.2, 5.6]).each do |first, rerun|
+        status, verdict, output = lane_verdict(first: first, rerun: rerun, again: again)
+        why = "#{again}; first run #{first}, re-run #{rerun}"
+        assert_equal ended.key?(:says), output.include?(ended.fetch(:says, "which held in the first run")), why
+        next assert_equal([0, "tap-latency lane: PASS (1 gates; 0 known failures held at baseline; 1 single-event miss pardoned after a re-run)"], [status, verdict], why) if ended[:decides] == :pardon
+        deciding = ended[:decides] == :rerun ? rerun : first
+        expected = deciding == 1.2 ? [1, "tap-latency lane: FAIL (1 of 1 gates crossed)"] : [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"]
+        assert_equal expected, [status, verdict], why
+      end
+    end
+  end
+
+  # What a later reader needs to repeat the decision, in the log and on disk.
+  def test_both_loads_of_a_re_run_gate_and_the_deciding_run_are_printed_and_kept
+    { [5.6, 1.2, "completed, crossed again"] => ["re-run", "5.6 in the first run, 1.2 in the re-run"], [1.2, 5.6, "completed, crossed again"] => ["re-run", "1.2 in the first run, 5.6 in the re-run"],
+      [1.2, 5.6, "failed (its samples could not be read)"] => ["first run", "1.2 in the first run, 5.6 in the re-run"],
+      [5.6, false, "completed, crossed again"] => ["re-run", "5.6 in the first run, not measured in the re-run"] }.each do |(first, rerun, again), (run, loads)|
+      _status, _verdict, output, decisions = lane_verdict(first: first, rerun: rerun, again: again)
+      assert_includes output, "decided by the #{run}: press / first_mount_ms; cores other work kept busy: #{loads}\n"
+      assert_equal [{ "row" => "press", "gate" => "first_mount_ms", "decided_by" => run, "first_run_cores" => first, "re_run_cores" => rerun || nil }], decisions
+    end
+  end
+
+  # One gate of the row is retried, another crossed at first and never was.
+  def test_a_gate_that_crossed_at_first_is_not_called_new_in_the_re_run
+    Dir.mktmpdir do |out_dir|
+      lane = lane([], %w[press])
+      { :@out_dir => out_dir, :@outside_load => OutsideLoad.new(10), :@outside_cores => { [out_dir, "press"] => 1.2, [File.join(out_dir, "rerun"), "press"] => 5.6 } }.each { |name, value| lane.instance_variable_set(name, value) }
+      crossing = { row: "press", status: "FAIL", measured: 2, limit: 0, reason: "gate is <= 0" }
+      results = [crossing.merge(gate: "stall_count", measured: 1), crossing.merge(gate: "pressed_missing_taps")]
+      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| [{}, nil] }
+      lane.define_singleton_method(:evaluate_gates) { |_rows, _summaries| [crossing.merge(gate: "stall_count", status: "PASS", measured: 0), crossing.merge(gate: "pressed_missing_taps"), crossing.merge(gate: "stall_p95_ms")] }
+      output, = capture_io { lane.send(:pardon_single_event_misses, lane.send(:rows_to_run), { "press" => {} }, results) }
+      assert_equal ["re-run of press crossed stall_p95_ms (2), which held in the first run\n"], output.lines.grep(/held in the first run/)
+      assert_equal %w[PARDONED FAIL], results.map { |result| result[:status] }
+      refute lane.send(:measured_on_a_busy_mac?, results.last(1)), "the gate that took no re-run keeps the first run's load"
+    end
+  end
+
+  # The same with a real run of a probe that ends badly: the first run's load
+  # stays, and the gate stays crossed.
+  def test_a_re_run_that_ends_badly_leaves_the_first_run_to_decide
+    { "exit 9" => /press: exit 9/, "exit 0" => /press: exit 0/, "echo torn > $PROBE_OUT/rows.txt" => /the re-run could not be read \(TypeError\)/ }.each do |ending, reason|
+      Dir.mktmpdir do |out_dir|
+        probe = File.join(out_dir, "probe")
+        File.write(probe, "#!/bin/sh\n#{ending}\n")
+        File.chmod(0o755, probe)
+        lane = lane([], %w[press])
+        { :@out_dir => out_dir, :@probe_path => probe, :@outside_load => OutsideLoad.new(10), :@outside_cores => { [out_dir, "press"] => 1.2 } }.each { |name, value| lane.instance_variable_set(name, value) }
+        crossed = [{ row: "press", gate: "pressed_missing_taps", status: "FAIL", measured: 1, limit: 0, reason: "gate is <= 0" }]
+        lane.define_singleton_method(:note_outside_cores) { |dir, name, _started, _cpu| @outside_cores[[dir, name]] = 5.6 }
+        capture_io { assert_empty lane.send(:pardon_single_event_misses, lane.send(:rows_to_run), { "press" => {} }, crossed) }
+        assert_equal ["FAIL", 1.2], crossed.first.values_at(:status, :deciding_cores), ending
+        assert_match reason, crossed.first[:reason]
+        refute lane.send(:measured_on_a_busy_mac?, crossed), ending
+      end
+    end
+  end
+
   # A re-run that left no rows.txt, or a first pass without the reference
   # row, measures nothing, so the lane has no re-run value to pardon with.
   def test_a_re_run_with_nothing_to_measure_gives_no_frame_results
@@ -568,5 +831,70 @@ class EffectRowsTest < Minitest::Test
     tokens = TapLatencyAnalysis.motion_token_ms
     [80.0, 100.0, 150.0, 240.0, 420.0, 735.0].each { |token| assert_includes tokens, token }
     refute_includes tokens, 1000.0, "holds and delays are not motion"
+  end
+end
+
+# --reference-dir DIR of the lane's runner: an effect row's reference row is
+# left to the earlier shard that measured it only when DIR holds its samples.
+class ReferenceDirCommandTest < Minitest::Test
+  RUNNER = File.expand_path("run_tap_latency_lane.rb", __dir__)
+  EFFECT = { "row_name" => "effect_test", "slug" => "test", "target" => "added_view", "motion" => "loop", "scenario" => "press", "base_row_name" => "press",
+             "used_in_lists" => false, "reacts_to_hover" => false, "on_tapped_control" => false }.freeze
+
+  def setup
+    @work = Dir.mktmpdir
+    @earlier = File.join(@work, "earlier")
+    @probe = File.join(@work, "probe")
+    # Lists the effect row; as a measurement it ends at once, which the lane
+    # reports with the row's name.
+    File.write(@probe, "#!/bin/sh\n[ -n \"$PROBE_LIST_EFFECT_ROWS\" ] || exit 9\necho '#{JSON.generate([EFFECT])}'\n")
+    File.chmod(0o755, @probe)
+  end
+
+  def teardown
+    FileUtils.rm_rf(@work)
+  end
+
+  def run_lane(*arguments)
+    output, status = Open3.capture2e(RbConfig.ruby, RUNNER, "--probe", @probe, "--out", File.join(@work, "out"), "--only", "effect_test", *arguments, chdir: @work)
+    [status.exitstatus, output]
+  end
+
+  def measured_rows(*arguments)
+    code, output = run_lane(*arguments)
+    assert_equal 2, code, output
+    output.scan(/^(\S+) +exit 9$/).flatten
+  end
+
+  def samples(row)
+    FileUtils.mkdir_p(File.join(@earlier, row))
+    File.write(File.join(@earlier, row, "rows.txt"), "")
+  end
+
+  def test_without_the_option_the_reference_row_is_measured_here
+    assert_equal %w[press effect_test], measured_rows
+  end
+
+  def test_a_folder_with_the_reference_rows_samples_saves_measuring_it
+    samples("press")
+    assert_equal %w[effect_test], measured_rows("--reference-dir", @earlier)
+    assert_equal %w[effect_test], measured_rows("--reference-dir", "earlier"), "relative to the working folder"
+  end
+
+  def test_a_folder_without_its_samples_never_stands_for_a_measurement
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "no folder"
+    FileUtils.mkdir_p(File.join(@earlier, "press"))
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "no samples"
+    samples("press_120")
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", @earlier), "another row's samples"
+    file = File.join(@work, "file")
+    File.write(file, "")
+    assert_equal %w[press effect_test], measured_rows("--reference-dir", file), "a file"
+  end
+
+  def test_the_option_needs_a_value
+    code, output = run_lane("--reference-dir")
+    assert_equal 1, code
+    assert_includes output, "missing argument: --reference-dir"
   end
 end
