@@ -13,15 +13,14 @@ module InitiativeDemo
       root = UI::VStack.new(spacing: 16.0)
       root.alignment = UI::Alignment::Leading
       root.padding = UI::EdgeInsets.new(top: 20.0, trailing: 24.0, bottom: 24.0, leading: 24.0)
-      root.minimum_width = 320.0
-      root.maximum_width = 720.0
+      inner = InitiativeDemo.fit_column(root, 720.0)
       root.accessibility_label = "Detail screen"
       root.test_id = "demo-detail-root"
 
       hero = UI::Image.new("photo.fill.on.rectangle.fill")
       hero.content_mode = UI::ContentMode::Fit
       hero.minimum_height = 200.0
-      hero.minimum_width = 320.0
+      hero.minimum_width = Math.min(320.0, inner)
       hero.tint_color = UI::Color.new(r: 0.30, g: 0.55, b: 0.62)
       hero.accessibility_label = "Hero placeholder image"
       hero.test_id = "demo-detail-hero"
@@ -44,8 +43,7 @@ module InitiativeDemo
       )
       body.font = UI::Font.new(size: 15.0, weight: :regular)
       body.text_color_role = UI::LabelRole::Primary
-      body.maximum_width = 640.0
-      root << body.as(UI::View)
+      root << InitiativeDemo.paragraph(body, Math.min(640.0, inner))
 
       # Action row.
       actions = UI::HStack.new(spacing: 12.0)
