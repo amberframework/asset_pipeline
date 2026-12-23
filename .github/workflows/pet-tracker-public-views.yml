@@ -29,7 +29,7 @@ jobs:
         env:
           CRYSTAL: crystal
         run: bash samples/pet_tracker/web_capture.sh
-      - run: ruby spec/pet_tracker/notes_test.rb pet-html/06.html
+      - run: ruby spec/pet_tracker/notes_test.rb pet-html/06-empty.html
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pet-web

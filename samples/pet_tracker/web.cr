@@ -14,3 +14,9 @@ renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignT
     File.write(File.join(destination, chapter + suffix + ".html"), html)
   end
 end
+
+# Keep the illustrated chapter intact and exercise a fresh notes field in Chrome.
+store = PetTracker::Store.new("06")
+store.dispatch("notes", "")
+view = PetTracker::Screens.new(store, false).build
+File.write(File.join(destination, "06-empty.html"), renderer.render_document(view, "Pet Tracker"))

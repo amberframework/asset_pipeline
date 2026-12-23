@@ -146,6 +146,7 @@ module UI
           io << CONTROL_BASE_CSS
           io << CONTROL_LOOK_CSS
           io << INTERACTION_FEEDBACK_CSS
+          io << TEXT_AREA_HINT_CSS if @has_editor_hint
           io << component_css
           io << "</style>\n"
         end
@@ -166,6 +167,7 @@ module UI
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
         @generated_id_count = 0
+        @has_editor_hint = false
         @has_limited_editor = false
         view.accept(self)
         output
@@ -1275,7 +1277,16 @@ module UI
         end
       end
 
+      @has_editor_hint = false
       @has_limited_editor = false
+
+      private TEXT_AREA_HINT_CSS = <<-CSS
+        [contenteditable][aria-placeholder]:empty::before {
+          content: attr(aria-placeholder);
+          color: var(--ap-color-text-muted);
+          pointer-events: none;
+        }
+        CSS
 
       # Delay clipping until the input method commits a composed character.
       private TEXT_AREA_SCRIPT = <<-'HTML'
@@ -1319,25 +1330,21 @@ module UI
           @has_limited_editor = true
           textarea.set_attribute("data-ap-grapheme-limit", limit.to_s)
         end
-        textarea.add_style("border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); padding: 8px; min-height: 80px; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary)")
+        textarea.add_style("border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); padding: 8px; min-height: 80px; background: var(--ap-color-surface-panel)")
         enforce_touch_target(textarea)
 
-        if view.text.empty? && !view.placeholder.empty?
-          textarea << view.placeholder
-          textarea.add_style("color: var(--ap-color-text-muted)")
-        else
-          textarea << view.text
+        unless view.placeholder.empty?
+          @has_editor_hint = true
+          textarea.set_attribute("aria-placeholder", view.placeholder)
         end
+        textarea << view.text unless view.text.empty?
 
         if !view.is_scrollable
           textarea.add_style("overflow: hidden")
         end
 
         apply_font_styles(textarea, view.font)
-        c = view.text_color
-        unless view.text.empty?
-          textarea.add_style("color: #{color_css(c, default_token: "var(--ap-color-text-primary)")}")
-        end
+        textarea.add_style("color: #{color_css(view.text_color, "var(--ap-color-text-primary)")}")
 
         el.add_child(textarea)
         if @design_tokens.component_palette && (helper = view.helper_text)
@@ -1351,7 +1358,7 @@ module UI
           end
           el.add_child(footer)
         end
-        apply_common_styles(el, view)
+        apply_common_styles(el, view, label_target: textarea)
 
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
