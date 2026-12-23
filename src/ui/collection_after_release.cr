@@ -65,8 +65,10 @@ module UI
                   last_collection_started_here : UInt64, is_collecting_here : Bool) : Nil
         return if is_collecting_here
         if last_number = @last_collection_number
-          advanced = collection_number != last_number
-          if advanced && collection_number > last_collection_started_here && @last_bytes_since_collection > 0
+          # The bytes last seen led to the allocating thread's collection only
+          # if this module has not collected since then.
+          own_collection_since = last_collection_started_here > last_number
+          if collection_number > last_number && !own_collection_since && @last_bytes_since_collection > 0
             @trigger_bytes = @last_bytes_since_collection
           end
         end
