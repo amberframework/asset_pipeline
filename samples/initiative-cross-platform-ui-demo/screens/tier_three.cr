@@ -15,8 +15,7 @@ module InitiativeDemo
       root = UI::VStack.new(spacing: 20.0)
       root.alignment = UI::Alignment::Leading
       root.padding = UI::EdgeInsets.new(top: 20.0, trailing: 24.0, bottom: 24.0, leading: 24.0)
-      root.minimum_width = 320.0
-      root.maximum_width = 640.0
+      inner = InitiativeDemo.fit_column(root, 640.0)
       root.accessibility_label = "Tier-3 platform-only widgets demo"
       root.test_id = "demo-tier-three-root"
 
@@ -30,8 +29,7 @@ module InitiativeDemo
         "*WithWebFallback class from Phase 4.")
       blurb.font = UI::Font.new(size: 13.0, weight: :regular)
       blurb.text_color_role = UI::LabelRole::Secondary
-      blurb.maximum_width = 600.0
-      root << blurb.as(UI::View)
+      root << InitiativeDemo.paragraph(blurb, Math.min(600.0, inner))
 
       root << action_sheet_row(state)
       root << context_menu_row
@@ -98,11 +96,17 @@ module InitiativeDemo
     end
 
     private def path_control_row : UI::View
-      h = UI::HStack.new(spacing: 12.0)
+      # The whole path beside its label is wider than a phone, so on iOS it
+      # sits below the label.
+      h : UI::VStack | UI::HStack = UI::HStack.new(spacing: 12.0)
+      {% if flag?(:ios) %}
+        h = UI::VStack.new(spacing: 8.0)
+        h.alignment = UI::Alignment::Leading
+      {% end %}
       label = UI::Label.new("PathControl")
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
       h << label.as(UI::View)
-      h << UI::Spacer.new.as(UI::View)
+      h << UI::Spacer.new.as(UI::View) if h.is_a?(UI::HStack)
 
       pc_components = ["Home", "Documents", "Projects", "Demo"].map do |name|
         UI::PathControlWithWebFallback::Component.new(name: name)
