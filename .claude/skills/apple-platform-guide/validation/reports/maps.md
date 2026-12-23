@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Maps -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/technologies-maps-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/maps), picture `technologies-maps-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/maps-macos-light.png)
+macOS light capture: `../screenshots/maps-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/maps-macos-dark.png)
+macOS dark capture: `../screenshots/maps-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/maps-ios-light.png)
+iOS light capture: `../screenshots/maps-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/maps-ios-dark.png)
+iOS dark capture: `../screenshots/maps-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

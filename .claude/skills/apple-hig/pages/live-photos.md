@@ -12,7 +12,7 @@ related: []
 
 Live Photos lets people capture favorite memories in a sound- and motion-rich interactive experience that adds vitality to traditional still photos.
 
-![A sketch of the Live Photos icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-Live-Photos-intro.png)
+[Picture: A sketch of the Live Photos icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/live-photos) `technologies-Live-Photos-intro.png`
 
 When Live Photos is available, the Camera app captures additional content — including audio and extra frames — before and after people take a photo. People press a Live Photo to see it spring to life.
 
@@ -32,9 +32,9 @@ When Live Photos is available, the Camera app captures additional content — in
 
 In cases where movement isn’t possible, show a system-provided badge above the photo, either with or without text. Never include a playback button that a viewer can interpret as a video playback button.
 
-![A nighttime photo of an alpine lake with a system-provided Live Photo badge with the text Live in the upper left corner.](../images/live-photo-badge-with-text.png)
+[Picture: A nighttime photo of an alpine lake with a system-provided Live Photo badge with the text Live in the upper left corner.](https://developer.apple.com/design/human-interface-guidelines/live-photos) `live-photo-badge-with-text.png`
 
-![A nighttime photo of an alpine lake with a system-provided Live Photo badge without text in the upper left corner.](../images/live-photo-badge.png)
+[Picture: A nighttime photo of an alpine lake with a system-provided Live Photo badge without text in the upper left corner.](https://developer.apple.com/design/human-interface-guidelines/live-photos) `live-photo-badge.png`
 
 **Keep badge placement consistent.** If you show a badge, put it in the same location on every photo. Typically, a badge looks best in a corner of a photo.
 

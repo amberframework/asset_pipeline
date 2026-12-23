@@ -13,7 +13,7 @@ verdict_per_appearance:
 # Widgets -- Validation note
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-widgets-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/widgets), picture `components-widgets-intro.png`
 
 ## Verdict: SKIPPED
 

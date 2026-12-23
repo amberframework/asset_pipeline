@@ -1,2 +1,0 @@
-SNAPSHOT OK /tmp/voyager-macos-test.png (dimensions 1440x1280) [offscreen]
-[voyager] screenshot rc=1 -> /tmp/voyager-macos-test.png

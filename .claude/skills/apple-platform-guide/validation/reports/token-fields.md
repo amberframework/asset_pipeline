@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Token fields -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-token-field-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/token-fields), picture `components-token-field-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/token-fields-macos-light.png)
+macOS light capture: `../screenshots/token-fields-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/token-fields-macos-dark.png)
+macOS dark capture: `../screenshots/token-fields-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/token-fields-ios-light.png)
+iOS light capture: `../screenshots/token-fields-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/token-fields-ios-dark.png)
+iOS dark capture: `../screenshots/token-fields-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

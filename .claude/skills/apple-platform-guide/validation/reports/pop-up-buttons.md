@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Pop-up buttons -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-pop-up-button-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons), picture `components-pop-up-button-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/pop-up-buttons-macos-light.png)
+macOS light capture: `../screenshots/pop-up-buttons-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/pop-up-buttons-macos-dark.png)
+macOS dark capture: `../screenshots/pop-up-buttons-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/pop-up-buttons-ios-light.png)
+iOS light capture: `../screenshots/pop-up-buttons-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/pop-up-buttons-ios-dark.png)
+iOS dark capture: `../screenshots/pop-up-buttons-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

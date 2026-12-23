@@ -214,8 +214,7 @@ tokens = UI::DesignTokens::Tokens.default.with_brand(AcmeBrand.new)
 `Tokens.default.with_brand(brand)` returns a NEW `Tokens` — never mutates the
 default. Pass the result into a renderer's `design_tokens` property.
 
-The Android XML generator is deferred to a follow-up phase; see
-`docs/initiative-cross-platform-ui/handoff/phase-01-architect-scope-deferral-2026-05-20.md`.
+The Android XML generator is deferred to a follow-up phase.
 The `UI::DesignTokens::Color#to_android_argb` helper already ships so the
 deferred generator has a stable conversion API.
 

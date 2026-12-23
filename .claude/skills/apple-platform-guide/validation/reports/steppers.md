@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Steppers -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-stepper-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/steppers), picture `components-stepper-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/steppers-macos-light.png)
+macOS light capture: `../screenshots/steppers-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/steppers-macos-dark.png)
+macOS dark capture: `../screenshots/steppers-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/steppers-ios-light.png)
+iOS light capture: `../screenshots/steppers-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/steppers-ios-dark.png)
+iOS dark capture: `../screenshots/steppers-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

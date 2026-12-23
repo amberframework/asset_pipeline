@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Panels -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-panel-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/panels), picture `components-panel-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/panels-macos-light.png)
+macOS light capture: `../screenshots/panels-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/panels-macos-dark.png)
+macOS dark capture: `../screenshots/panels-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/panels-ios-light.png)
+iOS light capture: `../screenshots/panels-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/panels-ios-dark.png)
+iOS dark capture: `../screenshots/panels-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

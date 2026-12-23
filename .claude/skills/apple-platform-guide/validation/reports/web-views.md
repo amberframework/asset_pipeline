@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Web views -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-web-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/web-views), picture `components-web-view-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/web-views-macos-light.png)
+macOS light capture: `../screenshots/web-views-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/web-views-macos-dark.png)
+macOS dark capture: `../screenshots/web-views-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/web-views-ios-light.png)
+iOS light capture: `../screenshots/web-views-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/web-views-ios-dark.png)
+iOS dark capture: `../screenshots/web-views-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

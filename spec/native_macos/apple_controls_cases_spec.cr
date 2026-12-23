@@ -1,3 +1,5 @@
+{% skip_file unless flag?(:macos) %}
+
 require "spec"
 require "../../src/ui"
 

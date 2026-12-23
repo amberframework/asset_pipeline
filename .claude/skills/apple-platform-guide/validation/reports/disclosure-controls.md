@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Disclosure controls -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-disclosure-control-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls), picture `components-disclosure-control-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/disclosure-controls-macos-light.png)
+macOS light capture: `../screenshots/disclosure-controls-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/disclosure-controls-macos-dark.png)
+macOS dark capture: `../screenshots/disclosure-controls-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/disclosure-controls-ios-light.png)
+iOS light capture: `../screenshots/disclosure-controls-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/disclosure-controls-ios-dark.png)
+iOS dark capture: `../screenshots/disclosure-controls-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

@@ -470,44 +470,38 @@ def write_history_page() -> Path:
     return out_path
 
 
-def write_public_redirects() -> tuple[Path, Path]:
+def write_public_pages() -> tuple[Path, Path]:
     """
-    Publish easy-to-open docs-path redirect pages that forward to the canonical
-    validation dashboard under .claude/.
+    Publish the public docs pages. The dashboard and its captures live in the
+    private media repository, so these pages lead to the written reports.
     """
     PUBLIC_VALIDATION.mkdir(parents=True, exist_ok=True)
 
-    def redirect_page(title: str, target: str) -> str:
+    def public_page(title: str) -> str:
         return "\n".join([
             "<!doctype html>",
             "<meta charset='utf-8'>",
             f"<title>{escape(title)}</title>",
-            f"<meta http-equiv='refresh' content='0; url={target}'>",
             "<style>body{font:14px -apple-system,sans-serif;margin:40px;background:#f2f2f7;color:#1d1d1f}"
             "main{max-width:720px;background:#fff;padding:24px 28px;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}"
             "a{color:#007aff;text-decoration:none}a:hover{text-decoration:underline}"
             "code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:#f5f5f7;padding:2px 6px;border-radius:6px}</style>",
             "<main>",
             f"<h1>{escape(title)}</h1>",
-            f"<p>Redirecting to <code>{escape(target)}</code>.</p>",
-            f"<p><a href='{target}'>Open the validation page</a></p>",
+            "<p>The validation captures are in a private repository. The written results are public: "
+            "<a href='https://github.com/amberframework/asset_pipeline/tree/main/.claude/skills/apple-platform-guide/validation/reports'>"
+            "read the validation reports</a>.</p>",
             "</main>",
         ])
 
     index_path = PUBLIC_VALIDATION / "index.html"
     index_path.write_text(
-        redirect_page(
-            "Apple Native Validation Dashboard",
-            "../../.claude/skills/apple-platform-guide/validation/index.html",
-        )
+        public_page("Apple Native Validation Dashboard")
     )
 
     history_path = PUBLIC_VALIDATION / "history.html"
     history_path.write_text(
-        redirect_page(
-            "Apple Native Validation History",
-            "../../.claude/skills/apple-platform-guide/validation/history.html",
-        )
+        public_page("Apple Native Validation History")
     )
 
     return index_path, history_path
@@ -532,7 +526,7 @@ if __name__ == "__main__":
     import sys
     label = sys.argv[1] if len(sys.argv) > 1 else None
     current, snap = build(label)
-    public_index, public_history = write_public_redirects()
+    public_index, public_history = write_public_pages()
     print(f"wrote {current}")
     print(f"wrote {snap}")
     print(f"wrote {HERE / 'history.html'}")

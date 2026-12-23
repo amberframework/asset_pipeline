@@ -12,7 +12,7 @@ related: []
 
 The Apple TV Home Screen provides an area called Top Shelf, which showcases your content in a rich, engaging way while also giving people access to their favorite apps in the Dock.
 
-![A stylized representation of a horizontal list of media previews above rows of Apple TV apps. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-top-shelf-intro.png)
+[Picture: A stylized representation of a horizontal list of media previews above rows of Apple TV apps. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/top-shelf) `components-top-shelf-intro.png`
 
 When you support full-screen Top Shelf, people can swipe through multiple full-screen content views, play trailers and previews, and get more information about your content.
 
@@ -70,7 +70,7 @@ You can use the following image sizes in a sectioned content row.
 
 #### Poster (2:3)
 
-![An illustration showing an outlined rectangle that contains a slightly smaller rectangle, which contains a slight narrower rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](../images/icons-and-images-content-layout-2x3.png)
+[Picture: An illustration showing an outlined rectangle that contains a slightly smaller rectangle, which contains a slight narrower rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](https://developer.apple.com/design/human-interface-guidelines/top-shelf) `icons-and-images-content-layout-2x3.png`
 
 | Aspect | Image size |
 | --- | --- |
@@ -80,7 +80,7 @@ You can use the following image sizes in a sectioned content row.
 
 #### Square (1:1)
 
-![An illustration showing an outlined square that contains a slightly smaller square, which contains a slightly smaller square. The outermost  square represents the actual size, the middle square represents the visible or safe zone, and the innermost square represents the unfocused size.](../images/icons-and-images-content-layout-1x1.png)
+[Picture: An illustration showing an outlined square that contains a slightly smaller square, which contains a slightly smaller square. The outermost  square represents the actual size, the middle square represents the visible or safe zone, and the innermost square represents the unfocused size.](https://developer.apple.com/design/human-interface-guidelines/top-shelf) `icons-and-images-content-layout-1x1.png`
 
 | Aspect | Image size |
 | --- | --- |
@@ -90,7 +90,7 @@ You can use the following image sizes in a sectioned content row.
 
 #### 16:9
 
-![An illustration showing an outlined rectangle that contains a slightly smaller rectangle, which contains a slightly smaller rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](../images/icons-and-images-content-layout-16x9.png)
+[Picture: An illustration showing an outlined rectangle that contains a slightly smaller rectangle, which contains a slightly smaller rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](https://developer.apple.com/design/human-interface-guidelines/top-shelf) `icons-and-images-content-layout-16x9.png`
 
 | Aspect | Image size |
 | --- | --- |
@@ -110,7 +110,7 @@ When a banner is in focus, a small, circular gesture on the remote’s Touch sur
 
 **If you need text, add it to your image.** This layout style doesn’t show labels under content, so all text must be part of the image itself. In layered images, consider elevating text by placing it on a dedicated layer above the others. Add the text to the accessibility label of the image too, so [VoiceOver](./voiceover.md) can read it.
 
-![An illustration showing a wide rectangle that contains of a smaller rectangle, which contains a slightly narrower rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](../images/icons-and-images-content-layout-extra-wide.png)
+[Picture: An illustration showing a wide rectangle that contains of a smaller rectangle, which contains a slightly narrower rectangle. The outermost rectangle represents the actual size, the middle rectangle represents the visible or safe zone, and the innermost rectangle represents the unfocused size.](https://developer.apple.com/design/human-interface-guidelines/top-shelf) `icons-and-images-content-layout-extra-wide.png`
 
 Use the following size for a scrolling inset banner image:
 

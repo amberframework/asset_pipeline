@@ -12,7 +12,7 @@ related: []
 
 Disclosure controls reveal and hide information and functionality related to specific controls or views.
 
-![A stylized representation of collapsed and expanded disclosure buttons. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-disclosure-control-intro.png)
+[Picture: A stylized representation of collapsed and expanded disclosure buttons. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls) `components-disclosure-control-intro.png`
 
 ## Best practices
 

@@ -207,14 +207,83 @@ class PetTrackerLatencyTest < Minitest::Test
       probe = File.join(dir, "tap_latency_probe")
       app = File.join(dir, "pet/PetTracker.app/Contents/MacOS/PetTracker")
       File.write(probe, "")
-      plan = -> { IO.popen(["make", "-n", "-C", root, "-o", probe, "LATENCY_BUILD_DIR=#{dir}", "test-latency-macos"], &:read) }
-      assert_includes plan.call, "bash samples/pet_tracker/build.sh mac"
+      # The lane's own make passes its variables on (MAKEFLAGS): each plan here
+      # says itself which rows it runs.
+      plan = lambda do |flags = ""|
+        IO.popen([{ "MAKEFLAGS" => nil, "MFLAGS" => nil, "MAKELEVEL" => nil }, "make", "-n", "-C", root, "-o", probe,
+                  "LATENCY_BUILD_DIR=#{dir}", "LATENCY_FLAGS=#{flags}", "test-latency-macos"], &:read)
+      end
+      builds = lambda { |flags| plan.call(flags).scan("bash samples/pet_tracker/build.sh mac").size }
+      { "" => 1, "--report-only" => 1, "--only pet_tracker" => 1, "--only pet_tracker,press --shard 2/7" => 1, "--only press,pet_tracker --shard 2/7" => 1,
+        "--only press,slow --shard 1/7" => 0, "--only effect_05_marquee --shard 3/7 --reference-dir /tmp/references" => 0 }.each do |flags, count|
+        assert_equal count, builds.call(flags), "LATENCY_FLAGS=#{flags}"
+      end
       FileUtils.mkdir_p(File.dirname(app))
       File.write(app, "")
       File.chmod(0o755, app)
       refute_includes plan.call, "bash samples/pet_tracker/build.sh mac"
       assert_includes plan.call, "--pet-tracker #{app}"
     end
+  end
+
+  # What the poster plans from: the lane's own list, story row first.
+  def test_the_lane_lists_the_story_as_a_row_of_its_own
+    Dir.mktmpdir do |dir|
+      probe = File.join(dir, "probe")
+      File.write(probe, "#!/bin/sh\necho '[]'\n")
+      File.chmod(0o755, probe)
+      output, = capture_io { assert_equal 0, RunTapLatencyLane.new(["--probe", probe, "--list-rows"]).perform }
+      rows = JSON.parse(output.lines.last)
+      assert_equal({ "name" => "pet_tracker", "baseline_row" => nil, "reference_only" => false }, rows.first)
+      assert_equal 1, rows.count { |row| row["name"] == "pet_tracker" }
+    end
+  end
+
+  # One shard with only the story, on a Mac with this many cores of other
+  # work; *run* stands for the measured app.
+  def story_shard(cores, &run)
+    Dir.mktmpdir do |dir|
+      probe = File.join(dir, "probe")
+      File.write(probe, "#!/bin/sh\n[ -z \"$PROBE_LIST_EFFECT_ROWS\" ] || echo '[]'\n")
+      File.chmod(0o755, probe)
+      lane = RunTapLatencyLane.new(["--probe", probe, "--only", "pet_tracker", "--shard", "2/7", "--out", File.join(dir, "out")])
+      load = OutsideLoad.new(10)
+      load.define_singleton_method(:start) { nil }
+      load.define_singleton_method(:between) { |_from, _to, _cpu| cores }
+      lane.define_singleton_method(:start_shard) { @outside_load = load }
+      status = nil
+      output, = capture_io do
+        PetTrackerLatency.stub(:run, ->(*_arguments) { run.call }) do
+          begin
+            status = lane.perform
+          rescue SystemExit => error
+            status = error.status
+          end
+        end
+      end
+      return [status, output.lines.map(&:chomp)]
+    end
+  end
+
+  def test_a_shard_with_only_the_story_reports_like_any_other
+    gate = { row: "pet_tracker", gate: "22_theme_work", higher_is_better: false, measured: 9.0, limit: 16.0, status: "PASS", reason: "gate is <= 16.0 ms" }
+    status, lines = story_shard(0.4) { [gate] }
+    assert_equal [0, "tap-latency lane: PASS (1 gates; 0 known failures held at baseline)"], [status, lines.last]
+    assert_equal ["cores other work kept busy during each row: pet_tracker 0.4", "rows run: pet_tracker"], lines[-3, 2]
+    assert_equal 1, lines.grep(/\Apet_tracker {7}22 actions in \d+\.\d s\z/).size
+    assert_equal ["| pet_tracker | 22_theme_work | <= 16.0 | 9.0 | n/a |  | PASS |"], lines.grep(/\A\| pet_tracker/)
+
+    crossed = gate.merge(measured: 17.0, status: "FAIL")
+    assert_equal [1, "tap-latency lane: FAIL (1 of 1 gates crossed)"], story_shard(2.0) { [crossed] }.then { |code, text| [code, text.last] }
+    assert_equal [3, "tap-latency lane: MAC BUSY (2.1 cores in use by other work; 1 of 1 gates crossed)"],
+      story_shard(2.1) { [crossed] }.then { |code, text| [code, text.last] }
+  end
+
+  def test_a_story_that_does_not_finish_fails_its_shard_even_on_a_busy_mac
+    status, lines = story_shard(5.6) { raise ArgumentError, "Pet Tracker profile did not finish before ready" }
+    assert_equal [2, "tap-latency lane: FAIL (probe did not finish)"], [status, lines.last]
+    assert_includes lines, "| pet_tracker | probe | complete | Pet Tracker profile did not finish before ready | n/a | | FAIL |"
+    assert_empty lines.grep(/\Arows run:/)
   end
 
   def test_profile_failure_names_the_last_completed_stage

@@ -142,9 +142,13 @@ $(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(LATENCY_PET) $(wildcard $(LATENCY_DIR
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
-# A runner predating the app cache restores only the probe and uses -o to
-# skip its prerequisites. Rebuild a missing app from the same checkout.
-test-latency-macos: $(LATENCY_PROBE) $(if $(wildcard $(LATENCY_PET)),,$(LATENCY_PET))
+# A poster predating the app cache restores only the probe and uses -o to
+# skip its prerequisites. A run that measures pet_tracker (named by --only,
+# or no --only at all) then builds the missing app from its own checkout. A
+# shard without that row builds nothing.
+LATENCY_MEASURES_PET = $(if $(findstring --only,$(LATENCY_FLAGS)),$(findstring pet_tracker,$(LATENCY_FLAGS)),pet_tracker)
+
+test-latency-macos: $(LATENCY_PROBE) $(if $(LATENCY_MEASURES_PET),$(if $(wildcard $(LATENCY_PET)),,$(LATENCY_PET)))
 	/usr/bin/ruby $(LATENCY_DIR)/pet_tracker_latency_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb

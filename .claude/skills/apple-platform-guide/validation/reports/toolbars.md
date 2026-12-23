@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Toolbars — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-toolbars-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/toolbars), picture `components-toolbars-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/toolbars-macos-light.png)
+macOS light capture: `../screenshots/toolbars-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/toolbars-macos-dark.png)
+macOS dark capture: `../screenshots/toolbars-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/toolbars-ios-light.png)
+iOS light capture: `../screenshots/toolbars-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/toolbars-ios-dark.png)
+iOS dark capture: `../screenshots/toolbars-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 
