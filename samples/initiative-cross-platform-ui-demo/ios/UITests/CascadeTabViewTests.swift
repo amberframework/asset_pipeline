@@ -19,10 +19,13 @@ final class CascadeTabViewTests: XCTestCase {
         let scale = CGFloat(picture.width) / window.frame.width
         let part = try XCTUnwrap(picture.cropping(to: area.applying(.init(scaleX: scale, y: scale)).integral))
         var pixels = [UInt8](repeating: 0, count: part.width * part.height * 4)
-        let context = try XCTUnwrap(CGContext(
-            data: &pixels, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: part.width * 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                bytesPerRow: part.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        }
         var spread = 0
         for index in pixels.indices {
             spread = max(spread, abs(Int(pixels[index]) - Int(pixels[index % 4])))

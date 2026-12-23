@@ -23,9 +23,23 @@ final class GlassPlacementTests: XCTestCase {
         }
     }
 
-    func testATabViewsContentStaysClearOfGlass() {
-        for material in [nil, "header_view", "system_resolved"] {
-            XCTAssertFalse(hasGlass(TabViewFacade.barBackground(content, materialSemantic: material)), material ?? "none")
+    private let keys: [String?] = [nil, "sidebar", "sheet", "popover", "header_view", "system_resolved", "no_such_key"]
+
+    func testATabViewAndAToolbarStayClearOfGlass() {
+        for key in keys {
+            XCTAssertFalse(hasGlass(MaterialSemanticResolver.barBackground(content, key: key)), key ?? "none")
+        }
+    }
+
+    func testASheetAndAPopoverStayClearOfGlass() {
+        for key in keys.compactMap({ $0 }) {
+            XCTAssertFalse(hasGlass(MaterialSemanticResolver.presentationBackground(content, key: key)), key)
+        }
+    }
+
+    func testASidebarStaysClearOfGlass() {
+        for key in keys.compactMap({ $0 }) {
+            XCTAssertFalse(hasGlass(MaterialSemanticResolver.sidebarBackground(content, key: key)), key)
         }
     }
 }

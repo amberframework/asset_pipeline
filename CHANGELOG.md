@@ -28,6 +28,9 @@
   border on Mac and iPhone, in line with the text a person types.
 - #226 makes iPhone cards with a stack inside grow to fit it.
 - #274 puts the segments of a path control on one line in a Mac screenshot.
+- #272 removes a large oval of glass that lay over the content of tab views,
+  split view sidebars, sheets, popovers and toolbar hosts on iOS 26 and
+  macOS 26. The system draws their bars and backgrounds there.
 
 ## 0.44.2 (2026-12-20)
 
