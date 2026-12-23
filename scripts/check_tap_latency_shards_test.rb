@@ -650,6 +650,8 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
       File.write(file, "second version")
       refute_equal first, @poster.send(:gate_files_digest), path
       assert_includes CheckTapLatencyForOpenBranches::LIST_OF_GATE_PATHS, path
+      rules = { "sources" => { "press" => ["src/ui/views/button.cr"] } }
+      assert @poster.send(:changes_row?, "press", [path], rules), path
     end
     before = @poster.send(:gate_files_digest)
     baseline = File.join(@work, "baseline.json")

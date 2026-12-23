@@ -1103,10 +1103,10 @@ class CheckTapLatencyForOpenBranches
   LIST_OF_GATE_PATHS = (%w[spec/native_macos/latency/ Makefile] + PET_HARNESS).freeze
   # The lane, the probe and what builds them: a diff touching any of these
   # changes every row, so no row is tracked as broken on main for it.
-  LIST_OF_LANE_AND_PROBE_PATHS = %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
+  LIST_OF_LANE_AND_PROBE_PATHS = (PET_HARNESS + %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
                                     scripts/check_tap_latency_for_open_branches.rb .github/workflows/tap-latency-macos.yml
                                     shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
-                                    swift/AssetPipelineSwiftKit/Package.resolved].freeze
+                                    swift/AssetPipelineSwiftKit/Package.resolved]).freeze
   GITHUB_FILES_LIST_LIMIT = 3000
   # Superseded heads (the lane owner, 2026-12-06): while a pull request's
   # build or lane runs, the poster reads its head this often, and stops the
