@@ -9,7 +9,8 @@
 //   materialSemantic : Phase 5 v2. Crystal-side AppleSemantic key
 //                      (snake_case). nil → use the per-widget HIG default
 //                      ("sidebar"); "system_resolved" → no .background()
-//                      modifier (let Apple defaults apply).
+//                      modifier (let Apple defaults apply). Applies before
+//                      iOS 26 and macOS 26.
 
 import Foundation
 

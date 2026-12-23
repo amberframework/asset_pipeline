@@ -51,6 +51,7 @@ module UI
     # Phase 5 v2 — Apple semantic material override for the sheet's
     # presented background. nil = HIG-canonical :sheet (NSVisualEffectMaterialSheet
     # on macOS; .thickMaterial via .presentationBackground on iOS 16.4+).
+    # Applies before iOS 26 and macOS 26; from 26 on the system draws it.
     property material_semantic : Symbol? = nil
 
     def initialize(@content : View? = nil, *, @surface_style : Symbol = :auto)
