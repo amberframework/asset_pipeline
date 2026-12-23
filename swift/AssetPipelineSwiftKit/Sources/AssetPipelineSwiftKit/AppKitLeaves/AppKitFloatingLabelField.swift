@@ -89,8 +89,17 @@ struct APSKFloatingLabelTiming: Equatable {
     /// The C array form, in the order `init(values:)` reads.
     var values: [Double] {
         func parts(_ curve: APSKMotionCurve) -> [Double] { [curve.x1, curve.y1, curve.x2, curve.y2] }
-        return [focusIn] + parts(focusInCurve) + [focusOut] + parts(focusOutCurve)
-            + [error] + parts(errorCurve) + [disabled] + parts(disabledCurve) + [reducedMotion]
+        // One statement each: as a single sum, a slower Mac's compiler gives up on the types.
+        var list: [Double] = [focusIn]
+        list += parts(focusInCurve)
+        list.append(focusOut)
+        list += parts(focusOutCurve)
+        list.append(error)
+        list += parts(errorCurve)
+        list.append(disabled)
+        list += parts(disabledCurve)
+        list.append(reducedMotion)
+        return list
     }
 }
 
