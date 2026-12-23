@@ -29,8 +29,7 @@ module InitiativeDemo
         # Fill the safe area and reserve a gutter before sizing the controls.
         root.root_fill = true
         inset = 16.0
-        available = UI::DesignTokens::DeviceMetrics.current.content_width_pt
-        content_width = (available - 2 * inset).clamp(0.0, content_width)
+        content_width = InitiativeDemo.phone_width(content_width, margins: 2 * inset)
       {% else %}
         root.minimum_width = content_width
         root.maximum_width = content_width
