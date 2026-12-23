@@ -1,2 +1,0 @@
-require "./amber_theme"
-

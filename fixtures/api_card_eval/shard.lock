@@ -1,5 +1,0 @@
-version: 2.0
-shards:
-  asset_pipeline:
-    path: ../..
-    version: 0.44.2
