@@ -16,6 +16,62 @@ final class CascadeVisualTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testSignIn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-sign-in"]
+        app.launch()
+        let submit = app.buttons["demo-sign-in-submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 10))
+        XCTAssertTrue(submit.isEnabled)
+        XCTAssertTrue(submit.isHittable)
+        // In compatibility mode the application and the screen use
+        // different coordinates. The viewport and its controls share one.
+        let viewport = app.scrollViews.firstMatch
+        XCTAssertTrue(viewport.exists)
+        XCTAssertTrue(viewport.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
+        submit.tap()
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: false, timeout: 3))
+        XCTAssertTrue(app.staticTexts["Signed in to the demo"].waitForExistence(timeout: 3))
+    }
+
+    func testSignInBounds() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-sign-in"]
+        app.launch()
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        let viewport = scroll.frame
+        let controls = [
+            app.textFields["demo-sign-in-email"],
+            app.secureTextFields["demo-sign-in-password"],
+            app.buttons["demo-sign-in-submit"]
+        ]
+        for control in controls {
+            XCTAssertTrue(control.exists)
+            let frame = control.frame
+            XCTAssertFalse(frame.isEmpty, control.identifier)
+            XCTAssertTrue(viewport.contains(frame), "\(control.identifier) \(frame) outside \(viewport)")
+            XCTAssertGreaterThan(frame.minX, viewport.minX, control.identifier)
+            XCTAssertLessThan(frame.maxX, viewport.maxX, control.identifier)
+            XCTAssertEqual(frame.midX, viewport.midX, accuracy: 1, control.identifier)
+        }
+    }
+
+    func testDashboard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-dashboard"]
+        app.launch()
+        let title = app.staticTexts["Discover heading"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.frame.intersects(title.frame))
+        // The heading can remain in the accessibility tree when the tab
+        // view collapses and its bar is clipped above the content.
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(library.frame.minY, title.frame.maxY)
+        XCTAssertTrue(library.isHittable)
+    }
+
     func testRenderDemoSlug() throws {
         let env = ProcessInfo.processInfo.environment
         let slug = env["DEMO_SLUG"] ?? "demo-sign-in"
