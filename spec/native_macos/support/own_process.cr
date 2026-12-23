@@ -11,7 +11,7 @@ module OwnProcess
     program = Process.executable_path || raise "the spec program has no path"
     output = IO::Memory.new
     status = Process.run(program, ["--example", name, "--no-color"], env: {VARIABLE => name}, output: output, error: output)
-    return if status.success? && output.to_s.includes?("1 examples, 0 failures, 0 errors, 0 pending")
+    return if status.success? && output.to_s.each_line.any?("1 examples, 0 failures, 0 errors, 0 pending")
     fail("In its own process (#{status}):\n#{output}", file, line)
   end
 end
