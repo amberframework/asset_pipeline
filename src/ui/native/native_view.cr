@@ -310,6 +310,7 @@ module UI
       @handle.release!
 
       @state = State::TornDown
+      UI::Native::Finalizer.cancel(self)
     end
 
     # GC safety net. If the view was never explicitly torn down, attempt

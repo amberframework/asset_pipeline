@@ -24,6 +24,10 @@
 - #260 splits the `tap-latency (our runner)` check into isolated jobs of at
   most 12 minutes, so other work on the test Mac no longer spoils its timings.
   A branch without this change gets an error status; merge main into it.
+- A torn-down `UI::NativeView` and a released `UI::NativeHandle` no longer keep
+  a finalizer. An app that mounts a new screen on every change collected
+  garbage on almost every one of them: 889 times in 1,000 mounts of a 40-row
+  screen, now 29 times.
 
 ## 0.44.2 (2026-12-20)
 

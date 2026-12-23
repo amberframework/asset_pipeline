@@ -1,6 +1,7 @@
 # Wraps a raw `Void*` pointer to a platform-native object with explicit ownership
 # semantics carried by a `ReleaseStrategy`. The substrate of all native handles.
 
+require "./finalizer"
 require "./release_strategy"
 require "./lib_objc_runtime"
 {% if flag?(:macos) || flag?(:ios) %}
@@ -84,6 +85,7 @@ module UI
       perform_release unless @ptr.null?
       @ptr = Pointer(Void).null
       release_state_handle!
+      UI::Native::Finalizer.cancel(self)
 
       {% if flag?(:ui_debug) %}
         UI::NativeHandleTracker.unregister(self)
