@@ -30,7 +30,6 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     write_programs
     git("init", "--quiet")
     @first = commit("first")
-    # Another commit with the same rows, so the same plan.
     File.write(File.join(@repo, "notes"), "changed\n")
     @second = commit("second")
   end
@@ -64,23 +63,19 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
       out = ARGV[ARGV.index("--out") + 1]
       FileUtils.mkdir_p(out)
       File.write(File.join(out, "lane_summary.json"), "{}")
+      puts "measured \#{ENV["LATENCY_SOURCE_COMMIT"]}"
       puts "probe sha256: \#{Digest::SHA256.file("build/latency-macos/tap_latency_probe").hexdigest}"
       puts "| Row | Status |", "|---|---|", rows.map { |name| "| \#{name} | ok |" }
       puts "rows run: \#{rows.join(",")}", "tap-latency lane: PASS (10 gates; 0 known failures held at baseline)"
     LANE
   end
 
-  # `dispatch` runs the job here and records it. INTERRUPT_AT names a job at
-  # which the hand run itself is killed, as a closed laptop would end it.
+  # `dispatch` runs the job here and records it.
   def write_programs
     program("cluster-pool", <<~SCRIPT)
       #!#{RbConfig.ruby}
       require "json"
       label = ARGV[ARGV.index("--label") + 1]
-      if ENV["INTERRUPT_AT"] && label.include?(ENV["INTERRUPT_AT"])
-        Process.kill("KILL", Process.ppid)
-        exit
-      end
       File.open(#{@dispatched.inspect}, "a") { |file| file.puts(label[/build|shard\\d/]) }
       # The hosts are Macs, where this is Ruby's place.
       File.write("job.sh", File.read("job.sh").gsub("/usr/bin/ruby", #{RbConfig.ruby.inspect}))
@@ -112,23 +107,19 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     git("rev-parse", "HEAD")
   end
 
-  # Returns [exit code or signal, output]; the timestamps are left out.
-  def by_hand(*arguments, environment: {})
-    output, status = Open3.capture2e({ "HOME" => @home, "PATH" => "#{@bin}:/usr/bin:/bin" }.merge(environment),
+  # Returns [exit code, output]; the timestamps are left out.
+  def by_hand(*arguments)
+    output, status = Open3.capture2e({ "HOME" => @home, "PATH" => "#{@bin}:/usr/bin:/bin" },
                                      RbConfig.ruby, File.join(@repo, "scripts", "run_tap_latency_shards_by_hand.rb"), *arguments, chdir: @work)
-    [status.exitstatus || status.termsig, output.gsub(/^\d{4}-\S+Z /, "").strip]
+    [status.exitstatus, output.gsub(/^\d{4}-\S+Z /, "").strip]
   end
 
-  def run_on_m4_mini_02(*arguments, **options)
-    by_hand("--on", "m4-mini-02", "--out", @out, *arguments, **options)
+  def run_on_m4_mini_02(*arguments)
+    by_hand("--on", "m4-mini-02", "--out", @out, *arguments)
   end
 
   def dispatched
     File.file?(@dispatched) ? File.readlines(@dispatched).map(&:strip) : []
-  end
-
-  def saved_logs
-    Dir.glob(File.join(@out, "*.log")).reject { |path| path.end_with?("merged.lane.log") }.sort
   end
 
   def assert_refused(message, result)
@@ -140,20 +131,11 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     assert_equal "success: tap-latency lane: PASS (20 gates; 0 known failures held at baseline)", result.last.lines.last
   end
 
-  def interrupted_run(*arguments)
-    code, output = run_on_m4_mini_02(*arguments, environment: { "INTERRUPT_AT" => "shard2" })
-    assert_equal Signal.list.fetch("KILL"), code, output
-    assert_equal %w[build shard1], dispatched
-  end
-
-  def test_a_run_names_its_full_commit_and_host_in_every_saved_log
+  def test_a_run_dispatches_the_build_and_each_shard_once
     assert_passed run_on_m4_mini_02
     assert_equal %w[build shard1 shard2], dispatched
-    assert_equal %w[build.log shard1.dispatch1.lane.log shard2.dispatch1.lane.log], saved_logs.map { |path| File.basename(path) }
-    saved_logs.each do |path|
-      assert_equal "by-hand requested: commit #{@second} on m4-mini-02\n", File.readlines(path).first
-      assert_equal ["by-hand commit: #{@second}\n"], File.readlines(path).grep(/\Aby-hand commit:/)
-    end
+    assert_equal %w[build.log merged.lane.log plan.json shard1.dispatch1.json shard1.dispatch1.lane.log shard1.dispatch1.pool.json
+                    shard2.dispatch1.json shard2.dispatch1.lane.log shard2.dispatch1.pool.json], Dir.children(@out).sort
     assert_empty Dir.glob(File.join(@home, "build/tap-latency-by-hand/*")), "the host's folder is removed"
   end
 
@@ -196,7 +178,7 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     assert_refused "--out #{file}: not a folder", by_hand("--on", "m4-mini-02", "--out", file)
     code, output = by_hand("--on", "m4-mini-02", "--out", File.join(file, "below"))
     assert_equal 1, code
-    assert_match(/\A--out #{Regexp.escape(File.join(file, "below"))}: cannot be made \(Errno::\w+\)\z/, output)
+    assert_match(/\A--out #{Regexp.escape(File.join(file, "below"))}: cannot be used \(Errno::\w+\)\z/, output)
     assert_empty dispatched
     FileUtils.mkdir_p(@out)
     assert_passed run_on_m4_mini_02
@@ -204,15 +186,17 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     assert File.file?(File.join(@work, "new/folder/merged.lane.log")), "relative to where the command was called"
   end
 
-  # A log of an earlier run would be read as this run's by a later --resume.
-  def test_out_with_a_run_in_it_is_refused
-    refusal = "--out #{@out} already holds a run; go on with --resume or name another folder"
-    %w[build.log shard2.dispatch1.lane.log].each do |name|
-      FileUtils.mkdir_p(@out)
-      File.write(File.join(@out, name), "earlier")
-      assert_refused refusal, run_on_m4_mini_02
-      assert_equal "earlier", File.read(File.join(@out, name))
-      File.delete(File.join(@out, name))
+  # One other file is enough, whatever it is, and it stays as it was.
+  def test_out_with_anything_in_it_is_refused_before_the_first_dispatch
+    ["plan.json", "build.log", "shard2.dispatch1.lane.log", "notes", ".hidden", "folder/below"].each do |name|
+      file = File.join(@out, name)
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, "earlier")
+      before = Dir.glob("**/*", File::FNM_DOTMATCH, base: @out)
+      assert_refused "--out #{@out}: not empty; name a new or empty folder", run_on_m4_mini_02
+      assert_equal "earlier", File.read(file)
+      assert_equal before, Dir.glob("**/*", File::FNM_DOTMATCH, base: @out)
+      FileUtils.rm_rf(@out)
     end
     assert_empty dispatched
   end
@@ -224,7 +208,7 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     { @first => @first, @first[0, 8] => @first, "HEAD~1" => @first, branch => @second }.each_with_index do |(name, sha), index|
       out = File.join(@work, "out#{index}")
       assert_passed by_hand("--on", "m4-mini-02", "--out", out, "--commit", name)
-      assert_includes File.read(File.join(out, "shard2.dispatch1.lane.log")), "by-hand commit: #{sha}\n"
+      assert_includes File.read(File.join(out, "shard2.dispatch1.lane.log")), "measured #{sha}\n"
     end
   end
 
@@ -237,89 +221,11 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     refute File.exist?(@out)
   end
 
-  # --resume
-
-  def test_resume_goes_on_after_the_finished_shards
-    interrupted_run
-    assert_passed run_on_m4_mini_02("--resume")
-    assert_equal %w[build shard1 shard2], dispatched, "neither the build nor shard 1 ran again"
-  end
-
-  def test_resume_of_another_commit_with_the_same_plan_is_refused
-    interrupted_run("--commit", @first)
-    plan = File.read(File.join(@out, "plan.json"))
-    assert_refused "--resume: build.log is of commit #{@first}, and this run is for commit #{@second}", run_on_m4_mini_02("--resume")
-    assert_equal %w[build shard1], dispatched
-    refute File.exist?(File.join(@out, "merged.lane.log"))
-    assert_equal plan, File.read(File.join(@out, "plan.json"))
-    assert_passed run_on_m4_mini_02("--resume", "--commit", @first)
-    refused = File.join(@work, "same plan")
-    assert_passed by_hand("--on", "m4-mini-02", "--out", refused)
-    assert_equal plan, File.read(File.join(refused, "plan.json"))
-  end
-
-  # The build is this commit's, and one shard's log came from elsewhere: named
-  # so by its first line, or by what the host's folder held.
-  def test_resume_with_one_shard_of_another_commit_is_refused
-    interrupted_run
-    log = File.join(@out, "shard1.dispatch1.lane.log")
-    text = File.read(log)
-    refusal = "--resume: shard1.dispatch1.lane.log is of commit #{@first}, and this run is for commit #{@second}"
-    ["requested: commit", "by-hand commit:"].each do |line|
-      File.write(log, text.sub("#{line} #{@second}", "#{line} #{@first}"))
-      assert_refused refusal, run_on_m4_mini_02("--resume")
-    end
-    File.write(log, text)
-    assert_passed run_on_m4_mini_02("--resume")
-  end
-
-  # The folders of the night to 2026-12-23 are of this kind.
-  def test_resume_of_a_folder_that_does_not_name_its_commit_is_refused
-    interrupted_run
-    saved_logs.each do |path|
-      text = File.read(path)
-      File.write(path, text.lines.reject { |line| line.start_with?("by-hand requested:", "by-hand commit:") }.join)
-      assert_refused "--resume: #{File.basename(path)} does not say which commit it measured; start a new run for #{@second}", run_on_m4_mini_02("--resume")
-      File.write(path, text)
-    end
-    assert_equal %w[build shard1], dispatched
-  end
-
-  def test_resume_on_another_host_is_refused
-    interrupted_run
-    assert_refused "--resume: build.log is from m4-mini-02, and this run is for m4-mini-01", by_hand("--on", "m4-mini-01", "--out", @out, "--resume")
-  end
-
-  def test_resume_needs_a_finished_build
-    assert_refused "--resume: #{@out} holds no build; start the run without --resume", run_on_m4_mini_02("--resume")
-    interrupted_run
-    build_log = File.join(@out, "build.log")
-    lines = File.readlines(build_log)
-    { "by-hand commit:" => "no commit", "by-hand probe:" => "no probe sha256", "by-hand gate files:" => "no gate files", "[{" => "no rows" }.each do |start, missing|
-      File.write(build_log, lines.reject { |line| line.start_with?(start) }.join)
-      assert_refused "build.log is not a complete build (#{missing}); start a new run", run_on_m4_mini_02("--resume")
-    end
-    File.write(build_log, lines.map { |line| line.start_with?("[{") ? "[{torn\n" : line }.join)
-    assert_refused "build.log is not a complete build (its rows cannot be read); start a new run", run_on_m4_mini_02("--resume")
-  end
-
-  # The folder on the host is what a shard measures, whatever DIR says.
-  def test_a_shard_measured_in_a_folder_of_another_commit_does_not_count
-    interrupted_run
-    folder = File.join(@home, "build/tap-latency-by-hand", @second[0, 12])
-    File.write(File.join(folder, "commit"), "#{@first}\n")
-    code, output = run_on_m4_mini_02("--resume")
-    assert_equal 1, code
-    assert_equal "error: shard 2 of 2 did not run: it ran with another commit (#{@first.inspect[0, 20]}); dispatched 3 of 3 times", output.lines.last
-    FileUtils.rm_rf(@out)
-    assert_passed run_on_m4_mini_02
-  end
-
   def test_a_run_without_cluster_pool_ends_with_its_name
     File.delete(File.join(@bin, "cluster-pool"))
     code, output = run_on_m4_mini_02
     assert_equal [1, "no run without cluster-pool: it is not on the PATH or not executable"], [code, output.lines.last]
-    assert_empty saved_logs
+    assert_empty Dir.children(@out)
     program("cluster-pool", "")
     File.chmod(0o644, File.join(@bin, "cluster-pool"))
     assert_equal "no run without cluster-pool: it is not on the PATH or not executable", run_on_m4_mini_02.last.lines.last
@@ -331,9 +237,16 @@ class RunTapLatencyShardsByHandCommandTest < Minitest::Test
     assert_equal [1, "error: shard 1 of 2 did not run: cluster-pool has no record of it; dispatched 3 of 3 times"], [code, output.lines.last]
   end
 
+  # Each dispatch looks for the record of its own label, which no other job has.
+  def test_a_record_of_another_dispatch_does_not_count
+    program("ssh", "#!/bin/sh\ncase \"$*\" in *grep*) ;; *) exit ;; esac\necho '{\"label\":\"tap-latency by-hand other shard1.dispatch1 (0)\",\"outcome\":\"succeeded\",\"whole_mac\":true,\"isolation_released\":false}'\n")
+    code, output = run_on_m4_mini_02
+    assert_equal [1, "error: shard 1 of 2 did not run: cluster-pool has no record of it; dispatched 3 of 3 times"], [code, output.lines.last]
+  end
+
   def test_an_uncommitted_change_and_an_unknown_argument_are_refused
     assert_refused "unknown argument: extra", run_on_m4_mini_02("extra")
-    assert_refused "invalid option: --other", run_on_m4_mini_02("--other")
+    assert_refused "invalid option: --resume", run_on_m4_mini_02("--resume")
     File.write(File.join(@repo, "notes"), "not committed\n")
     assert_refused "commit first: the run measures the commit, not the working tree", run_on_m4_mini_02
   end
