@@ -98,11 +98,11 @@ struct APSKMeasuredStack: UIViewRepresentable {
     func makeUIView(context: Context) -> APSKStackMeasure { APSKStackMeasure(stack) }
     func updateUIView(_: APSKStackMeasure, context: Context) {}
 
-    /// As wide as the card offers. As tall as the stack's content at that
-    /// width, or taller where the card has a height of its own to fill.
+    /// The size the card offers. Where it leaves a side open, the content's
+    /// own: a card without a height of its own is as tall as its stack.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: APSKStackMeasure, context: Context) -> CGSize? {
         let content = uiView.contentSize(width: proposal.width)
-        return CGSize(width: proposal.width ?? content.width, height: max(content.height, proposal.height ?? 0))
+        return CGSize(width: proposal.width ?? content.width, height: proposal.height ?? content.height)
     }
 }
 
@@ -149,6 +149,8 @@ final class APSKStackMeasure: UIView {
         if measured.width > 0, bounds.width != measured.width { offer(bounds.width, to: stack) }
         let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
         fill.isActive = bounds.height > content.height + 0.5
+        // A card of a fixed height cuts off what does not fit in it.
+        clipsToBounds = bounds.height < content.height - 0.5
         super.layoutSubviews()
         if content.width != measured.width || abs(content.height - measured.height) >= 0.5 {
             measured = content
