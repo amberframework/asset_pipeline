@@ -67,36 +67,36 @@ module UI
       # They sit in `@layer base`, so any utility class (`select-text`,
       # `scrollbar-gutter-auto`) or component rule overrides them.
       CONTROL_BASE_CSS = <<-CSS
-  @layer reset, tokens, base, components, utilities;
-  @layer base {
-    html { scrollbar-gutter: stable; }
-    button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
-    input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
-  }
+        @layer reset, tokens, base, components, utilities;
+        @layer base {
+          html { scrollbar-gutter: stable; }
+          button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+          input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+        }
 
-  CSS
+        CSS
 
       # The drawn toggle appearances and the swatch picker's open state
       # (`visit_drawn_toggle`, `visit_color_swatch_picker`): the knob moves and
       # the track or lamp lights from the hidden checkbox's `:checked` state,
       # with no script. Under Reduce Motion the knob jumps.
       CONTROL_LOOK_CSS = <<-CSS
-  @layer components {
-    .ap-toggle input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(14px)}
-    .ap-toggle[data-ap-toggle-appearance="pill"] input:checked+[data-ap-toggle-track]{background-color:var(--ap-toggle-on)}
-    .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(18px);background:var(--ap-toggle-on);color:var(--ap-color-surface-inverse)}
-    .ap-toggle[data-ap-toggle-appearance="rocker"] [data-ap-toggle-symbol]::after{content:"O"}
-    .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-symbol]::after{content:"I"}
-    .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(19px)}
-    .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-on)}
-    .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(12px)}
-    .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-lamp)}
-    .ap-toggle input:focus-visible+[data-ap-toggle-track]{outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
-    .ap-swatch-picker[open] [data-ap-swatch-trigger]{border-color:var(--ap-color-brand-primary)}
-    @media (prefers-reduced-motion: reduce){.ap-toggle [data-ap-toggle-track],.ap-toggle [data-ap-toggle-knob]{transition:none!important}}
-  }
+        @layer components {
+          .ap-toggle input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(14px)}
+          .ap-toggle[data-ap-toggle-appearance="pill"] input:checked+[data-ap-toggle-track]{background-color:var(--ap-toggle-on)}
+          .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(18px);background:var(--ap-toggle-on);color:var(--ap-color-surface-inverse)}
+          .ap-toggle[data-ap-toggle-appearance="rocker"] [data-ap-toggle-symbol]::after{content:"O"}
+          .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-symbol]::after{content:"I"}
+          .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(19px)}
+          .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-on)}
+          .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(12px)}
+          .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-lamp)}
+          .ap-toggle input:focus-visible+[data-ap-toggle-track]{outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
+          .ap-swatch-picker[open] [data-ap-swatch-trigger]{border-color:var(--ap-color-brand-primary)}
+          @media (prefers-reduced-motion: reduce){.ap-toggle [data-ap-toggle-track],.ap-toggle [data-ap-toggle-knob]{transition:none!important}}
+        }
 
-  CSS
+        CSS
 
       # Hover, press and preview looks of `UI::InteractionFeedback` and
       # `UI::PreviewState`, keyed on the `data-ap-feedback` and
@@ -104,29 +104,29 @@ module UI
       # neither carries no attribute, so these rules match nothing for it.
       # Under Reduce Motion nothing moves; a pressed preview dims instead.
       INTERACTION_FEEDBACK_CSS = <<-CSS
-  @layer components {
-    [data-ap-feedback="sink"]{transition:transform 100ms ease,filter 100ms ease}
-    [data-ap-feedback="sink"]:hover{filter:brightness(1.04)}
-    [data-ap-feedback="sink"]:active{transform:translateY(1px)}
-    [data-ap-feedback="sink"][data-ap-preview-state="hover"]{filter:brightness(1.04)}
-    [data-ap-feedback="sink"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
-    [data-ap-feedback="lift"]{transition:transform 140ms ease,box-shadow 140ms ease}
-    [data-ap-feedback="lift"]:hover{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
-    [data-ap-feedback="lift"][data-ap-preview-state="hover"]{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
-    [data-ap-feedback="lift"][data-ap-preview-state="pressed"]{transform:translateY(1px);box-shadow:0 2px 5px rgba(0,0,0,.16)}
-    [data-ap-feedback="edge"]{position:relative;transition:background-color 120ms ease}
-    [data-ap-feedback="edge"]::before{content:"";position:absolute;inset:4px auto 4px 0;width:2px;background:transparent;border-radius:2px}
-    [data-ap-feedback="edge"]:hover::before{background:var(--ap-color-brand-primary)}
-    [data-ap-feedback="edge"][data-ap-preview-state="hover"]::before,
-    [data-ap-feedback="edge"][data-ap-preview-state="pressed"]::before,
-    [data-ap-feedback="edge"][data-ap-preview-state="focus"]::before{background:var(--ap-color-brand-primary)}
-    [data-ap-feedback="edge"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
-    [data-ap-preview-state="focus"]:not([data-ap-feedback="edge"]){outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
-    [data-ap-feedback="edge"][data-ap-preview-state="focus"]{outline:2px solid var(--ap-color-brand-primary);outline-offset:3px}
-    @media (prefers-reduced-motion: reduce){[data-ap-feedback]{transition:none!important;transform:none!important}[data-ap-feedback="sink"][data-ap-preview-state="pressed"],[data-ap-feedback="lift"][data-ap-preview-state="pressed"]{filter:brightness(.94)}}
-  }
+        @layer components {
+          [data-ap-feedback="sink"]{transition:transform 100ms ease,filter 100ms ease}
+          [data-ap-feedback="sink"]:hover{filter:brightness(1.04)}
+          [data-ap-feedback="sink"]:active{transform:translateY(1px)}
+          [data-ap-feedback="sink"][data-ap-preview-state="hover"]{filter:brightness(1.04)}
+          [data-ap-feedback="sink"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
+          [data-ap-feedback="lift"]{transition:transform 140ms ease,box-shadow 140ms ease}
+          [data-ap-feedback="lift"]:hover{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
+          [data-ap-feedback="lift"][data-ap-preview-state="hover"]{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
+          [data-ap-feedback="lift"][data-ap-preview-state="pressed"]{transform:translateY(1px);box-shadow:0 2px 5px rgba(0,0,0,.16)}
+          [data-ap-feedback="edge"]{position:relative;transition:background-color 120ms ease}
+          [data-ap-feedback="edge"]::before{content:"";position:absolute;inset:4px auto 4px 0;width:2px;background:transparent;border-radius:2px}
+          [data-ap-feedback="edge"]:hover::before{background:var(--ap-color-brand-primary)}
+          [data-ap-feedback="edge"][data-ap-preview-state="hover"]::before,
+          [data-ap-feedback="edge"][data-ap-preview-state="pressed"]::before,
+          [data-ap-feedback="edge"][data-ap-preview-state="focus"]::before{background:var(--ap-color-brand-primary)}
+          [data-ap-feedback="edge"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
+          [data-ap-preview-state="focus"]:not([data-ap-feedback="edge"]){outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
+          [data-ap-feedback="edge"][data-ap-preview-state="focus"]{outline:2px solid var(--ap-color-brand-primary);outline-offset:3px}
+          @media (prefers-reduced-motion: reduce){[data-ap-feedback]{transition:none!important;transform:none!important}[data-ap-feedback="sink"][data-ap-preview-state="pressed"],[data-ap-feedback="lift"][data-ap-preview-state="pressed"]{filter:brightness(.94)}}
+        }
 
-  CSS
+        CSS
 
       # Inject CSS custom properties from the active design tokens model as a
       # <style> element at the beginning of the output.
@@ -359,7 +359,7 @@ module UI
 
         # Push as current parent, visit children, pop
         push_container(el) do
-          view.children.each { |child| child.accept(self) }
+          view.children.each(&.accept(self))
         end
       end
 
@@ -373,7 +373,7 @@ module UI
         apply_common_styles(el, view)
 
         push_container(el) do
-          view.children.each { |child| child.accept(self) }
+          view.children.each(&.accept(self))
         end
       end
 
@@ -1289,7 +1289,7 @@ module UI
         CSS
 
       # Delay clipping until the input method commits a composed character.
-      private TEXT_AREA_SCRIPT = <<-'HTML'
+      private TEXT_AREA_SCRIPT = <<-HTML
         <script>
         (() => {
           const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -1397,15 +1397,14 @@ module UI
         # element with method + action + injected CSRF hidden input.
         # When action is nil the original (pre-Phase-8A) rendering is
         # preserved exactly so native + non-form web usage are unchanged.
-        if view.action
-          render_web_form_wrapper(view)
+        if action = view.action
+          render_web_form_wrapper(view, action)
         else
           render_web_form_unwrapped(view)
         end
       end
 
-      private def render_web_form_wrapper(view : UI::Form)
-        action = view.action.not_nil!
+      private def render_web_form_wrapper(view : UI::Form, action : String)
         # Form element wraps the chrome div so the browser submits.
         form_el = Components::Elements::Form.new
         form_el.set_attribute("action", action)
@@ -1437,7 +1436,7 @@ module UI
           emit_form_sections(view)
           # Flat children render inline AFTER section chrome so authors
           # can mix grouped + flat content if needed.
-          view.children.each { |child| child.accept(self) }
+          view.children.each(&.accept(self))
         end
       ensure
         @auto_submit_button = nil
@@ -1454,7 +1453,7 @@ module UI
 
         push_container(el) do
           emit_form_sections(view)
-          view.children.each { |child| child.accept(self) }
+          view.children.each(&.accept(self))
         end
       end
 
@@ -1531,9 +1530,9 @@ module UI
       private def single_default_button_for_autopromote(view : UI::Form) : UI::Button?
         buttons = [] of UI::Button
         collect_form_buttons(view, buttons)
-        return nil unless buttons.size == 1
+        return unless buttons.size == 1
         candidate = buttons.first
-        return nil unless candidate.type == UI::Button::Type::Button
+        return unless candidate.type == UI::Button::Type::Button
         candidate
       end
 
@@ -1558,11 +1557,11 @@ module UI
           # A nested form has its own auto-promotion lifecycle and
           # MUST be excluded from the outer form's button budget.
         when UI::VStack
-          view.children.each { |c| collect_buttons_in_subtree(c, buttons) }
+          view.children.each { |child| collect_buttons_in_subtree(child, buttons) }
         when UI::HStack
-          view.children.each { |c| collect_buttons_in_subtree(c, buttons) }
+          view.children.each { |child| collect_buttons_in_subtree(child, buttons) }
         when UI::ZStack
-          view.children.each { |c| collect_buttons_in_subtree(c, buttons) }
+          view.children.each { |child| collect_buttons_in_subtree(child, buttons) }
         when UI::ScrollView
           if content = view.content
             collect_buttons_in_subtree(content, buttons)
@@ -1696,8 +1695,8 @@ module UI
 
         confirm_btn = Components::Elements::Button.new(type: "button")
         confirm_btn << view.confirm_label
-        confirm_btn.set_attribute("data-ap-destructive", "") if @design_tokens.component_palette && view.confirm_style == :destructive
         if view.confirm_style == :destructive
+          confirm_btn.set_attribute("data-ap-destructive", "") if @design_tokens.component_palette
           confirm_btn.add_style("padding: 8px 24px; border-radius: var(--ap-radius-control); border: none; background: var(--ap-color-danger-indicator); color: var(--ap-color-text-inverse); cursor: pointer")
         else
           confirm_btn.add_style("padding: 8px 24px; border-radius: var(--ap-radius-control); border: none; background: var(--ap-color-brand-primary); color: var(--ap-color-text-inverse); cursor: pointer")
@@ -1874,7 +1873,7 @@ module UI
           styles << "font-style: italic" if span.italic
           styles << "text-decoration: underline" if span.underline
           styles << "text-decoration: line-through" if span.strikethrough
-          styles.each { |s| span_el.add_style(s) }
+          styles.each { |style| span_el.add_style(style) }
           if link = span.link
             span_el.add_style("cursor: pointer; color: var(--ap-color-brand-primary)")
             span_el.set_attribute("data-href", link)
@@ -2000,45 +1999,45 @@ module UI
       @context_menu_css_emitted : Bool = false
 
       CONTEXT_MENU_FALLBACK_CSS = <<-CSS
-      .ap-ctx-menu-host { position: relative; display: contents; }
-      .ap-ctx-menu {
-        position: fixed;
-        list-style: none; margin: 0; padding: 4px;
-        min-width: 200px;
-        background: var(--ap-color-surface-panel);
-        color: var(--ap-color-text-primary);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        box-shadow: var(--ap-elevation-floating);
-        z-index: 900;
-        display: none;
-      }
-      .ap-ctx-menu[data-presented="true"] { display: block; }
-      .ap-ctx-menu__item {
-        display: flex; align-items: center; gap: 8px;
-        width: 100%;
-        min-height: 32px; padding: 0 12px;
-        background: transparent; border: none;
-        color: inherit; font: inherit;
-        text-align: left; cursor: pointer;
-        border-radius: 6px;
-      }
-      .ap-ctx-menu__item:hover,
-      .ap-ctx-menu__item:focus-visible {
-        background: var(--ap-color-surface-hover);
-        outline: none;
-      }
-      .ap-ctx-menu__item--destructive { color: var(--ap-color-danger-text); }
-      .ap-ctx-menu__item[aria-disabled="true"] {
-        color: var(--ap-color-text-muted);
-        cursor: not-allowed;
-      }
-      .ap-ctx-menu__separator {
-        height: 1px;
-        margin: 4px 0;
-        background: var(--ap-color-border-subtle);
-      }
-      CSS
+        .ap-ctx-menu-host { position: relative; display: contents; }
+        .ap-ctx-menu {
+          position: fixed;
+          list-style: none; margin: 0; padding: 4px;
+          min-width: 200px;
+          background: var(--ap-color-surface-panel);
+          color: var(--ap-color-text-primary);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          box-shadow: var(--ap-elevation-floating);
+          z-index: 900;
+          display: none;
+        }
+        .ap-ctx-menu[data-presented="true"] { display: block; }
+        .ap-ctx-menu__item {
+          display: flex; align-items: center; gap: 8px;
+          width: 100%;
+          min-height: 32px; padding: 0 12px;
+          background: transparent; border: none;
+          color: inherit; font: inherit;
+          text-align: left; cursor: pointer;
+          border-radius: 6px;
+        }
+        .ap-ctx-menu__item:hover,
+        .ap-ctx-menu__item:focus-visible {
+          background: var(--ap-color-surface-hover);
+          outline: none;
+        }
+        .ap-ctx-menu__item--destructive { color: var(--ap-color-danger-text); }
+        .ap-ctx-menu__item[aria-disabled="true"] {
+          color: var(--ap-color-text-muted);
+          cursor: not-allowed;
+        }
+        .ap-ctx-menu__separator {
+          height: 1px;
+          margin: 4px 0;
+          background: var(--ap-color-border-subtle);
+        }
+        CSS
 
       CONTEXT_MENU_FALLBACK_JS = {{ read_file("#{__DIR__}/../web/context_menu_fallback.js") }}
 
@@ -2609,6 +2608,45 @@ module UI
       private def apply_common_styles(el : Components::Elements::HTMLElement, view : UI::View, *,
                                       label_target : Components::Elements::HTMLElement = el,
                                       fallback_label : String = "") : Nil
+        apply_component_spacing(el, view)
+        apply_box_styles(el, view)
+        apply_surface_details(el, view)
+        apply_size_constraints(el, view)
+        apply_container_layout(el, view)
+        apply_keyboard_shortcut(el, view)
+
+        # View ID -> HTML id
+        if id = view.id
+          el.set_attribute("id", id)
+        end
+
+        # Keep layout and test hooks on the wrapper. Only the control owns its name.
+        label = view.accessibility_label
+        label = fallback_label if label.nil? || label.blank?
+        unless label.blank? || label_target["aria-label"]
+          label_target.set_attribute("aria-label", label)
+        end
+
+        # Test identifier -> data-testid attribute for automated UI testing
+        if tid = view.test_id
+          el.set_attribute("data-testid", tid)
+        end
+
+        # Layout utilities (`UI::Layout`): a reserved aspect ratio, and
+        # hit testing that passes taps through a decorative overlay.
+        if ratio = view.aspect_ratio
+          el.add_style("aspect-ratio: #{ratio.to_css}")
+        end
+        if view.hit_testing.pass_through?
+          el.add_style("pointer-events: none")
+        end
+
+        apply_accessibility_attributes(el, view)
+
+        UI::Effect::WebHost.apply_effects(el, view)
+      end
+
+      private def apply_component_spacing(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         if @design_tokens.component_palette
           el.set_attribute("data-ap-view", view.class.name.split("::").last)
           el.set_attribute("data-ap-equal", "") if view.is_a?(UI::HStack) && view.fill_equally?
@@ -2622,6 +2660,9 @@ module UI
           space = [scale.x0, scale.x1, scale.x2, scale.x3, scale.x4, scale.x6, scale.x8][gap.value]
           el.add_style("gap: #{space}rem")
         end
+      end
+
+      private def apply_box_styles(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         # Padding
         p = view.padding
         if p.top != 0.0 || p.trailing != 0.0 || p.bottom != 0.0 || p.leading != 0.0
@@ -2653,7 +2694,9 @@ module UI
         if view.clip_to_bounds
           el.add_style("overflow: hidden")
         end
+      end
 
+      private def apply_surface_details(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         # Shadow
         if view.shadow_radius > 0
           sc = view.shadow_color || UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.3)
@@ -2680,7 +2723,9 @@ module UI
         unless view.preview_state.none?
           el.set_attribute("data-ap-preview-state", view.preview_state.to_s.underscore)
         end
+      end
 
+      private def apply_size_constraints(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         # Size constraints. `fluid_width` / `fluid_height` take precedence
         # over the legacy `minimum_*` / `maximum_*` pair because clamp()
         # already encodes the floor + ceiling. When only one channel is
@@ -2706,7 +2751,9 @@ module UI
             el.add_style("max-height: #{max_h}px")
           end
         end
+      end
 
+      private def apply_container_layout(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         # Phase 6.10 Rem 4 (Item 2D) — root_fill on web maps to
         # `width: 100%; min-height: 100dvh`. `dvh` (dynamic viewport
         # height) respects mobile browser address-bar resizing — newer
@@ -2744,7 +2791,9 @@ module UI
             el.add_style("flex: 1 1 0%")
           end
         end
+      end
 
+      private def apply_keyboard_shortcut(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         # Keyboard shortcut: the written-out shortcut for a script to bind,
         # and the browser's own access key for a one-character key.
         if shortcut = view.keyboard_shortcut
@@ -2753,36 +2802,6 @@ module UI
             el.set_attribute("accesskey", access_key)
           end
         end
-
-        # View ID -> HTML id
-        if id = view.id
-          el.set_attribute("id", id)
-        end
-
-        # Keep layout and test hooks on the wrapper. Only the control owns its name.
-        label = view.accessibility_label
-        label = fallback_label if label.nil? || label.blank?
-        unless label.blank? || label_target["aria-label"]
-          label_target.set_attribute("aria-label", label)
-        end
-
-        # Test identifier -> data-testid attribute for automated UI testing
-        if tid = view.test_id
-          el.set_attribute("data-testid", tid)
-        end
-
-        # Layout utilities (`UI::Layout`): a reserved aspect ratio, and
-        # hit testing that passes taps through a decorative overlay.
-        if ratio = view.aspect_ratio
-          el.add_style("aspect-ratio: #{ratio.to_css}")
-        end
-        if view.hit_testing.pass_through?
-          el.add_style("pointer-events: none")
-        end
-
-        apply_accessibility_attributes(el, view)
-
-        UI::Effect::WebHost.apply_effects(el, view)
       end
 
       # Writes an image's `fetchpriority` and `loading` attributes.
@@ -2811,6 +2830,11 @@ module UI
 
         el.set_attribute("aria-hidden", "true") if view.accessibility_hidden
 
+        apply_accessibility_traits(el, view)
+        apply_accessibility_actions(el, view)
+      end
+
+      private def apply_accessibility_traits(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         if view.has_accessibility_traits?
           view.accessibility_traits.each do |trait|
             case trait
@@ -2831,14 +2855,16 @@ module UI
             end
           end
         end
+      end
 
+      private def apply_accessibility_actions(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         if identifier = view.accessibility_identifier
           el.set_attribute("data-accessibility-id", identifier)
         end
 
         list_of_actions = view.accessibility_actions
         unless list_of_actions.empty?
-          list_of_names = list_of_actions.map { |action| action.name.gsub(",", "%2C") }
+          list_of_names = list_of_actions.map(&.name.gsub(",", "%2C"))
           el.set_attribute("data-ax-actions", list_of_names.join(","))
           el.set_attribute("data-ax-action-count", list_of_actions.size.to_s)
         end
@@ -2859,40 +2885,10 @@ module UI
       # underscores (`:list_item` reads "listitem").
       private def aria_role_name(role : Symbol) : String
         case role
-        when :button       then "button"
-        when :link         then "link"
-        when :text         then "text"
-        when :header       then "heading"
-        when :image, :img  then "img"
-        when :tab          then "tab"
-        when :tab_list     then "tablist"
-        when :tab_panel    then "tabpanel"
-        when :list         then "list"
-        when :list_item    then "listitem"
-        when :checkbox     then "checkbox"
-        when :radio        then "radio"
-        when :radio_group  then "radiogroup"
-        when :switch       then "switch"
-        when :slider       then "slider"
-        when :progress_bar then "progressbar"
-        when :spinbutton   then "spinbutton"
-        when :search       then "search"
-        when :dialog       then "dialog"
-        when :alert        then "alert"
-        when :menu         then "menu"
-        when :menu_item    then "menuitem"
-        when :status       then "status"
-        when :tooltip      then "tooltip"
-        when :combobox     then "combobox"
-        when :navigation   then "navigation"
-        when :toolbar      then "toolbar"
-        when :form         then "form"
-        when :grid         then "grid"
-        when :group        then "group"
-        when :separator    then "separator"
-        when :text_field   then "textbox"
-        when :none         then "none"
-        else                    role.to_s.tr("_", "")
+        when :header     then "heading"
+        when :image      then "img"
+        when :text_field then "textbox"
+        else                  role.to_s.tr("_", "")
         end
       end
 
@@ -3078,7 +3074,8 @@ module UI
         label_el = Components::Elements::Span.new
         label_el << header
         tab_el.add_child(label_el)
-        return tab_el unless is_cut && !style.list_of_drop_shadows.empty?
+        return tab_el unless is_cut
+        return tab_el if style.list_of_drop_shadows.empty?
 
         shadow_el = Components::Elements::Div.new
         shadow_el.set_attribute("data-ap-tab-shadow", "true")
@@ -3565,126 +3562,126 @@ module UI
 
       private def swipe_action_chrome_html : String
         <<-HTML
-        <style>
-        .ap-swipe-row {
-          position: relative;
-          display: flex;
-          align-items: stretch;
-          overflow: hidden;
-          touch-action: pan-y;
-        }
-        .ap-swipe-row__content {
-          flex: 1;
-          min-width: 0;
-        }
-        .ap-swipe-row__trailing,
-        .ap-swipe-row__leading {
-          display: flex;
-          gap: 8px;
-          padding: 0 8px;
-          align-items: center;
-        }
-        .ap-swipe-row__action {
-          padding: 8px 14px;
-          border-radius: 8px;
-          border: 1px solid var(--ap-color-border-default);
-          background: var(--ap-color-surface-panel);
-          color: var(--ap-color-text-primary);
-          font: inherit;
-          cursor: pointer;
-          min-height: 44px;
-        }
-        .ap-swipe-row__action--destructive {
-          color: var(--ap-color-danger-text);
-          border-color: var(--ap-color-danger-text);
-        }
-        /* mobile mode is toggled via class `ap-swipe-row--mobile`
-           which the JS shim adds when viewport width is below the
-           row's `data-mobile-breakpoint` value. CSS @media queries
-           can't take a variable, so we use a class-driven approach
-           and let JS resolve the breakpoint per-row. */
-        .ap-swipe-row--mobile .ap-swipe-row__trailing,
-        .ap-swipe-row--mobile .ap-swipe-row__leading {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          opacity: 0;
-          transform: translateX(0);
-          transition: opacity 120ms ease, transform 120ms ease;
-          pointer-events: none;
-        }
-        .ap-swipe-row--mobile .ap-swipe-row__trailing { right: 0; }
-        .ap-swipe-row--mobile .ap-swipe-row__leading { left: 0; }
-        .ap-swipe-row--mobile[data-revealed="trailing"] .ap-swipe-row__trailing {
-          opacity: 1; transform: translateX(0); pointer-events: auto;
-        }
-        .ap-swipe-row--mobile[data-revealed="leading"] .ap-swipe-row__leading {
-          opacity: 1; transform: translateX(0); pointer-events: auto;
-        }
-        .ap-swipe-row--mobile[data-revealed="trailing"] .ap-swipe-row__content {
-          transform: translateX(-120px);
-          transition: transform 120ms ease;
-        }
-        </style>
-        <script>
-        (function() {
-          var REVEAL_THRESHOLD = 40; // px
-          function applyMobileClass(row) {
-            var bp = parseInt(row.getAttribute('data-mobile-breakpoint') || '768', 10);
-            if (window.innerWidth < bp) {
-              row.classList.add('ap-swipe-row--mobile');
-            } else {
-              row.classList.remove('ap-swipe-row--mobile');
-              row.removeAttribute('data-revealed');
-            }
+          <style>
+          .ap-swipe-row {
+            position: relative;
+            display: flex;
+            align-items: stretch;
+            overflow: hidden;
+            touch-action: pan-y;
           }
-          function bind(row) {
-            if (row.dataset.swipeBound === '1') return;
-            row.dataset.swipeBound = '1';
-            applyMobileClass(row);
-            var startX = null;
-            row.addEventListener('touchstart', function(e) {
-              if (!row.classList.contains('ap-swipe-row--mobile')) return;
-              startX = e.touches[0].clientX;
-            }, {passive: true});
-            row.addEventListener('touchmove', function(e) {
-              if (startX === null) return;
-              var dx = e.touches[0].clientX - startX;
-              if (dx < -REVEAL_THRESHOLD) row.setAttribute('data-revealed', 'trailing');
-              else if (dx > REVEAL_THRESHOLD) row.setAttribute('data-revealed', 'leading');
-            }, {passive: true});
-            row.addEventListener('touchend', function() { startX = null; });
-            // Wire on_tap_route routing for any action button inside.
-            row.querySelectorAll('.ap-swipe-row__action').forEach(function(btn) {
-              btn.addEventListener('click', function(e) {
-                var route = btn.getAttribute('data-on-tap-route');
-                if (route && window.UIRouteHost && typeof window.UIRouteHost.push === 'function') {
-                  e.preventDefault();
-                  window.UIRouteHost.push(route);
-                }
+          .ap-swipe-row__content {
+            flex: 1;
+            min-width: 0;
+          }
+          .ap-swipe-row__trailing,
+          .ap-swipe-row__leading {
+            display: flex;
+            gap: 8px;
+            padding: 0 8px;
+            align-items: center;
+          }
+          .ap-swipe-row__action {
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--ap-color-border-default);
+            background: var(--ap-color-surface-panel);
+            color: var(--ap-color-text-primary);
+            font: inherit;
+            cursor: pointer;
+            min-height: 44px;
+          }
+          .ap-swipe-row__action--destructive {
+            color: var(--ap-color-danger-text);
+            border-color: var(--ap-color-danger-text);
+          }
+          /* mobile mode is toggled via class `ap-swipe-row--mobile`
+             which the JS shim adds when viewport width is below the
+             row's `data-mobile-breakpoint` value. CSS @media queries
+             can't take a variable, so we use a class-driven approach
+             and let JS resolve the breakpoint per-row. */
+          .ap-swipe-row--mobile .ap-swipe-row__trailing,
+          .ap-swipe-row--mobile .ap-swipe-row__leading {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            opacity: 0;
+            transform: translateX(0);
+            transition: opacity 120ms ease, transform 120ms ease;
+            pointer-events: none;
+          }
+          .ap-swipe-row--mobile .ap-swipe-row__trailing { right: 0; }
+          .ap-swipe-row--mobile .ap-swipe-row__leading { left: 0; }
+          .ap-swipe-row--mobile[data-revealed="trailing"] .ap-swipe-row__trailing {
+            opacity: 1; transform: translateX(0); pointer-events: auto;
+          }
+          .ap-swipe-row--mobile[data-revealed="leading"] .ap-swipe-row__leading {
+            opacity: 1; transform: translateX(0); pointer-events: auto;
+          }
+          .ap-swipe-row--mobile[data-revealed="trailing"] .ap-swipe-row__content {
+            transform: translateX(-120px);
+            transition: transform 120ms ease;
+          }
+          </style>
+          <script>
+          (function() {
+            var REVEAL_THRESHOLD = 40; // px
+            function applyMobileClass(row) {
+              var bp = parseInt(row.getAttribute('data-mobile-breakpoint') || '768', 10);
+              if (window.innerWidth < bp) {
+                row.classList.add('ap-swipe-row--mobile');
+              } else {
+                row.classList.remove('ap-swipe-row--mobile');
+                row.removeAttribute('data-revealed');
+              }
+            }
+            function bind(row) {
+              if (row.dataset.swipeBound === '1') return;
+              row.dataset.swipeBound = '1';
+              applyMobileClass(row);
+              var startX = null;
+              row.addEventListener('touchstart', function(e) {
+                if (!row.classList.contains('ap-swipe-row--mobile')) return;
+                startX = e.touches[0].clientX;
+              }, {passive: true});
+              row.addEventListener('touchmove', function(e) {
+                if (startX === null) return;
+                var dx = e.touches[0].clientX - startX;
+                if (dx < -REVEAL_THRESHOLD) row.setAttribute('data-revealed', 'trailing');
+                else if (dx > REVEAL_THRESHOLD) row.setAttribute('data-revealed', 'leading');
+              }, {passive: true});
+              row.addEventListener('touchend', function() { startX = null; });
+              // Wire on_tap_route routing for any action button inside.
+              row.querySelectorAll('.ap-swipe-row__action').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                  var route = btn.getAttribute('data-on-tap-route');
+                  if (route && window.UIRouteHost && typeof window.UIRouteHost.push === 'function') {
+                    e.preventDefault();
+                    window.UIRouteHost.push(route);
+                  }
+                });
+              });
+            }
+            function bindAll() {
+              document.querySelectorAll('.ap-swipe-row').forEach(bind);
+            }
+            // Tap outside any row resets reveal state.
+            document.addEventListener('click', function(e) {
+              document.querySelectorAll('.ap-swipe-row[data-revealed]').forEach(function(row) {
+                if (!row.contains(e.target)) row.removeAttribute('data-revealed');
               });
             });
-          }
-          function bindAll() {
-            document.querySelectorAll('.ap-swipe-row').forEach(bind);
-          }
-          // Tap outside any row resets reveal state.
-          document.addEventListener('click', function(e) {
-            document.querySelectorAll('.ap-swipe-row[data-revealed]').forEach(function(row) {
-              if (!row.contains(e.target)) row.removeAttribute('data-revealed');
+            window.addEventListener('resize', function() {
+              document.querySelectorAll('.ap-swipe-row').forEach(applyMobileClass);
             });
-          });
-          window.addEventListener('resize', function() {
-            document.querySelectorAll('.ap-swipe-row').forEach(applyMobileClass);
-          });
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', bindAll);
-          } else {
-            bindAll();
-          }
-        })();
-        </script>
-        HTML
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', bindAll);
+            } else {
+              bindAll();
+            }
+          })();
+          </script>
+          HTML
       end
 
       # Render `view` to HTML in a sub-renderer (preserves parent
@@ -3696,9 +3693,10 @@ module UI
       end
 
       # Monotonic per-renderer counter for action-sheet element IDs.
-      private def next_action_sheet_id : Int32
-        @action_sheet_counter ||= 0
-        (@action_sheet_counter = @action_sheet_counter.not_nil! + 1)
+      @action_sheet_counter = 0_u32
+
+      private def next_action_sheet_id : UInt32
+        @action_sheet_counter += 1
       end
 
       @action_sheet_css_emitted : Bool = false
@@ -3710,79 +3708,79 @@ module UI
       ACTION_SHEET_FALLBACK_JS = {{ read_file("#{__DIR__}/../web/action_sheet_fallback.js") }}
 
       ACTION_SHEET_FALLBACK_CSS = <<-CSS
-      .ap-action-sheet { position: fixed; inset: 0; z-index: 1000; display: none; }
-      .ap-action-sheet[data-presented="true"] { display: block; }
-      .ap-action-sheet__backdrop {
-        position: absolute; inset: 0;
-        background: oklch(0.18 0.02 248 / 0.42);
-      }
-      .ap-action-sheet__panel {
-        position: absolute; left: 0; right: 0; bottom: 0;
-        background: var(--ap-color-surface-panel);
-        color: var(--ap-color-text-primary);
-        border-radius: var(--ap-radius-panel) var(--ap-radius-panel) 0 0;
-        padding: 12px 16px env(safe-area-inset-bottom);
-        box-shadow: var(--ap-elevation-overlay);
-        transform: translateY(0);
-        transition: transform var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
-        outline: none;
-        max-height: 80vh;
-        overflow-y: auto;
-      }
-      .ap-action-sheet[data-presented="false"] .ap-action-sheet__panel {
-        transform: translateY(100%);
-      }
-      .ap-action-sheet__handle {
-        width: 36px; height: 5px;
-        background: var(--ap-color-border-default);
-        border-radius: var(--ap-radius-pill);
-        margin: 0 auto 12px;
-      }
-      @media (min-width: 768px) {
+        .ap-action-sheet { position: fixed; inset: 0; z-index: 1000; display: none; }
+        .ap-action-sheet[data-presented="true"] { display: block; }
+        .ap-action-sheet__backdrop {
+          position: absolute; inset: 0;
+          background: oklch(0.18 0.02 248 / 0.42);
+        }
         .ap-action-sheet__panel {
-          left: 50%; right: auto; bottom: 50%;
-          transform: translate(-50%, 50%);
-          max-width: 420px; width: 90vw;
-          border-radius: var(--ap-radius-panel);
+          position: absolute; left: 0; right: 0; bottom: 0;
+          background: var(--ap-color-surface-panel);
+          color: var(--ap-color-text-primary);
+          border-radius: var(--ap-radius-panel) var(--ap-radius-panel) 0 0;
+          padding: 12px 16px env(safe-area-inset-bottom);
+          box-shadow: var(--ap-elevation-overlay);
+          transform: translateY(0);
+          transition: transform var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
+          outline: none;
+          max-height: 80vh;
+          overflow-y: auto;
         }
         .ap-action-sheet[data-presented="false"] .ap-action-sheet__panel {
-          transform: translate(-50%, 50%) scale(0.96);
-          opacity: 0;
+          transform: translateY(100%);
         }
-        .ap-action-sheet__handle { display: none; }
-      }
-      .ap-action-sheet__title   { font-size: 17px; font-weight: 600; text-align: center; margin: 0 0 4px; }
-      .ap-action-sheet__message { font-size: 13px; color: var(--ap-color-text-secondary); text-align: center; margin: 0 0 16px; }
-      .ap-action-sheet__actions { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
-      .ap-action-sheet__action {
-        width: 100%;
-        padding: 12px 16px;
-        border: none; border-radius: var(--ap-radius-control);
-        background: var(--ap-color-surface-sunken);
-        /* Phase 4 R2: brand-accent on surface-sunken measured 1.92:1 in
-         * light mode (WCAG-AA fails 4.5:1 for 17px normal text). The
-         * cancel action inherits this color over surface-panel (#fff),
-         * measured 2.27:1. Swapping to brand-primary lifts both surfaces
-         * to >= 5.05:1 (sunken) and >= 5.78:1 (panel) in light mode and
-         * >= 8.72:1 in dark mode, while preserving the "interactive CTA"
-         * semantic affordance. */
-        color: var(--ap-color-brand-primary);
-        font-size: 17px;
-        cursor: pointer;
-        min-height: 44px;
-      }
-      .ap-action-sheet__action:focus-visible {
-        outline: 2px solid var(--ap-color-focus-ring);
-        outline-offset: 2px;
-      }
-      .ap-action-sheet__action--destructive { color: var(--ap-color-danger-text); }
-      .ap-action-sheet__action--cancel {
-        background: var(--ap-color-surface-panel);
-        font-weight: 600;
-        margin-top: 4px;
-        border: 1px solid var(--ap-color-border-default);
-      }
-      CSS
+        .ap-action-sheet__handle {
+          width: 36px; height: 5px;
+          background: var(--ap-color-border-default);
+          border-radius: var(--ap-radius-pill);
+          margin: 0 auto 12px;
+        }
+        @media (min-width: 768px) {
+          .ap-action-sheet__panel {
+            left: 50%; right: auto; bottom: 50%;
+            transform: translate(-50%, 50%);
+            max-width: 420px; width: 90vw;
+            border-radius: var(--ap-radius-panel);
+          }
+          .ap-action-sheet[data-presented="false"] .ap-action-sheet__panel {
+            transform: translate(-50%, 50%) scale(0.96);
+            opacity: 0;
+          }
+          .ap-action-sheet__handle { display: none; }
+        }
+        .ap-action-sheet__title   { font-size: 17px; font-weight: 600; text-align: center; margin: 0 0 4px; }
+        .ap-action-sheet__message { font-size: 13px; color: var(--ap-color-text-secondary); text-align: center; margin: 0 0 16px; }
+        .ap-action-sheet__actions { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 8px; }
+        .ap-action-sheet__action {
+          width: 100%;
+          padding: 12px 16px;
+          border: none; border-radius: var(--ap-radius-control);
+          background: var(--ap-color-surface-sunken);
+          /* Phase 4 R2: brand-accent on surface-sunken measured 1.92:1 in
+           * light mode (WCAG-AA fails 4.5:1 for 17px normal text). The
+           * cancel action inherits this color over surface-panel (#fff),
+           * measured 2.27:1. Swapping to brand-primary lifts both surfaces
+           * to >= 5.05:1 (sunken) and >= 5.78:1 (panel) in light mode and
+           * >= 8.72:1 in dark mode, while preserving the "interactive CTA"
+           * semantic affordance. */
+          color: var(--ap-color-brand-primary);
+          font-size: 17px;
+          cursor: pointer;
+          min-height: 44px;
+        }
+        .ap-action-sheet__action:focus-visible {
+          outline: 2px solid var(--ap-color-focus-ring);
+          outline-offset: 2px;
+        }
+        .ap-action-sheet__action--destructive { color: var(--ap-color-danger-text); }
+        .ap-action-sheet__action--cancel {
+          background: var(--ap-color-surface-panel);
+          font-weight: 600;
+          margin-top: 4px;
+          border: 1px solid var(--ap-color-border-default);
+        }
+        CSS
     end
 
     # ---------------------------------------------------------------
@@ -3831,7 +3829,6 @@ module UI
       payload = payload.gsub("</", "<\\/").gsub("<!--", "<\\!--")
 
       initial_route_attr = HTML.escape(initial_route)
-      initial_route_js = initial_route.inspect
 
       String.build do |io|
         # Route fragment data — embedded as JSON so the JS shim can
@@ -3859,61 +3856,61 @@ module UI
         # uses inline JS to re-call the static fragment for the
         # toggled route).
         io << <<-JS
-<script>
-(function() {
-  var routes = JSON.parse(document.getElementById('ui-route-data').textContent);
-  var host = document.getElementById('ui-route-host');
-  var announcer = document.getElementById('ui-route-announcer');
+          <script>
+          (function() {
+            var routes = JSON.parse(document.getElementById('ui-route-data').textContent);
+            var host = document.getElementById('ui-route-host');
+            var announcer = document.getElementById('ui-route-announcer');
 
-  function routeFromHash() {
-    var h = window.location.hash || '';
-    if (h.startsWith('#')) h = h.substring(1);
-    return h && routes[h] ? h : host.getAttribute('data-route');
-  }
+            function routeFromHash() {
+              var h = window.location.hash || '';
+              if (h.startsWith('#')) h = h.substring(1);
+              return h && routes[h] ? h : host.getAttribute('data-route');
+            }
 
-  function render(routeId, opts) {
-    opts = opts || {};
-    var html = routes[routeId];
-    if (typeof html !== 'string') return;
-    host.innerHTML = html;
-    host.setAttribute('data-route', routeId);
-    if (!opts.silent) {
-      announcer.textContent = #{route_change_announce_label.inspect}.replace('{route}', routeId);
-    }
-    if (opts.pushState) {
-      try { window.history.pushState({route: routeId}, '', '#' + routeId); } catch (e) {}
-    }
-  }
+            function render(routeId, opts) {
+              opts = opts || {};
+              var html = routes[routeId];
+              if (typeof html !== 'string') return;
+              host.innerHTML = html;
+              host.setAttribute('data-route', routeId);
+              if (!opts.silent) {
+                announcer.textContent = #{route_change_announce_label.inspect}.replace('{route}', routeId);
+              }
+              if (opts.pushState) {
+                try { window.history.pushState({route: routeId}, '', '#' + routeId); } catch (e) {}
+              }
+            }
 
-  window.UIRouteHost = {
-    push: function(routeId) { render(routeId, {pushState: true}); },
-    pop: function(rootRoute) {
-      try { window.history.back(); } catch (e) {
-        if (rootRoute) render(rootRoute, {silent: false});
-      }
-    },
-    replace: function(routeId) {
-      render(routeId, {silent: false});
-      try { window.history.replaceState({route: routeId}, '', '#' + routeId); } catch (e) {}
-    },
-    setFragment: function(routeId, html) {
-      routes[routeId] = html;
-      if (host.getAttribute('data-route') === routeId) {
-        host.innerHTML = html;
-      }
-    },
-  };
+            window.UIRouteHost = {
+              push: function(routeId) { render(routeId, {pushState: true}); },
+              pop: function(rootRoute) {
+                try { window.history.back(); } catch (e) {
+                  if (rootRoute) render(rootRoute, {silent: false});
+                }
+              },
+              replace: function(routeId) {
+                render(routeId, {silent: false});
+                try { window.history.replaceState({route: routeId}, '', '#' + routeId); } catch (e) {}
+              },
+              setFragment: function(routeId, html) {
+                routes[routeId] = html;
+                if (host.getAttribute('data-route') === routeId) {
+                  host.innerHTML = html;
+                }
+              },
+            };
 
-  window.addEventListener('hashchange', function() { render(routeFromHash(), {silent: false}); });
-  window.addEventListener('popstate', function() { render(routeFromHash(), {silent: false}); });
+            window.addEventListener('hashchange', function() { render(routeFromHash(), {silent: false}); });
+            window.addEventListener('popstate', function() { render(routeFromHash(), {silent: false}); });
 
-  // If the initial hash names a route different from the data-route
-  // attribute, swap to it on load (so direct deep-links work).
-  var initial = routeFromHash();
-  if (initial !== host.getAttribute('data-route')) render(initial, {silent: true});
-})();
-</script>
-JS
+            // If the initial hash names a route different from the data-route
+            // attribute, swap to it on load (so direct deep-links work).
+            var initial = routeFromHash();
+            if (initial !== host.getAttribute('data-route')) render(initial, {silent: true});
+          })();
+          </script>
+          JS
       end
     end
   end
