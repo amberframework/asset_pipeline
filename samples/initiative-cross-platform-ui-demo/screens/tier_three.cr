@@ -98,15 +98,13 @@ module InitiativeDemo
     private def path_control_row : UI::View
       label = UI::Label.new("PathControl")
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
+      # The whole path beside its label is wider than a phone, so on iOS it
+      # sits below the label.
+      h = {% if flag?(:ios) %} UI::VStack.new(spacing: 8.0) {% else %} UI::HStack.new(spacing: 12.0) {% end %}
+      h << label.as(UI::View)
       {% if flag?(:ios) %}
-        # The whole path beside its label is wider than a phone, so it sits
-        # below the label.
-        h = UI::VStack.new(spacing: 8.0)
         h.alignment = UI::Alignment::Leading
-        h << label.as(UI::View)
       {% else %}
-        h = UI::HStack.new(spacing: 12.0)
-        h << label.as(UI::View)
         h << UI::Spacer.new.as(UI::View)
       {% end %}
 
