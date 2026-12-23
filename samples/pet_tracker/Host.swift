@@ -173,7 +173,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         archiveBlocked = false
         let chapter = environment["PET_CHAPTER"] ?? "07a"
         if chapter == "07a" { prepareRoutes() }
-        render("start" + chapter, archive)
+        commit("start" + chapter, archive)
     }
 
     // Prime common route layouts and the native multiline text engine
@@ -331,7 +331,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         let previous = page
         render(action, value)
 
-        if previous != "loading" && page == "loading" {
+        if page == "loading" && (previous != "loading" || action.hasPrefix("start")) {
             let generation = loadingGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
                 guard let self, self.page == "loading", self.loadingGeneration == generation else { return }

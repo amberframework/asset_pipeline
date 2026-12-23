@@ -17,6 +17,7 @@ import AppKit
         }
     }
     static func launch() throws {
+        if CommandLine.arguments[1] == "loading" { setenv("PET_CHAPTER", "07b", 1) }
         startCrystal(receive)
         let frame = BrandSurface()
         frame.frame = CGRect(x: 0, y: 0, width: 1280, height: 820)
@@ -96,6 +97,18 @@ import AppKit
             return
         }
         host.start()
+        if CommandLine.arguments[1] == "loading" {
+            verify(host.page == "loading", "Direct 07b launch starts loading")
+            RunLoop.main.run(until: Date().addingTimeInterval(1.1))
+            verify(host.page == "loading", "Direct launch waits for the loading deadline")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            verify(host.page == "list" && host.content.findComponent("open:1") != nil, "Direct launch completes after 1.25 seconds")
+            host.preview = true
+            host.render("start07b")
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            verify(host.page == "loading", "Checkpoint stays on 07b through the same deadline")
+            return
+        }
         verify(host.page == "signin", "Local sign-in required on launch")
         host.render("signin")
         verify(host.page == "loading", "Valid account starts load")
