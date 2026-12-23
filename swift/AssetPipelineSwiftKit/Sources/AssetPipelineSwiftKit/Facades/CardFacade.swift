@@ -146,15 +146,12 @@ final class APSKStackMeasure: UIView {
     }
 
     override func layoutSubviews() {
-        super.layoutSubviews()
         let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
-        if content.width == measured.width, abs(content.height - measured.height) < 0.5 {
-            fill.isActive = bounds.height > content.height + 0.5
-        } else {
+        fill.isActive = bounds.height > content.height + 0.5
+        super.layoutSubviews()
+        if content.width != measured.width || abs(content.height - measured.height) >= 0.5 {
             measured = content
-            fill.isActive = false
             measureCardAgain()
-            setNeedsLayout()
         }
     }
 
