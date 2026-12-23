@@ -2,6 +2,7 @@ import XCTest
 @testable import AssetPipelineSwiftKit
 #if os(macOS)
 import AppKit
+import SwiftUI
 #else
 import UIKit
 #endif
@@ -90,6 +91,28 @@ import UIKit
             fieldRadius: 10, cardRadius: 14, surfaceRadius: 16, inset: 16, gap: 8, padding: 12,
             raised: [shadow], floating: [shadow, shadow], overlay: [shadow, shadow, shadow])
     }
+
+    #if os(macOS)
+    func testThemedCardPaintsOneRoundedFillAndOrdinaryBackgroundStaysSquare() throws {
+        let old = NativeTheme.current
+        defer { NativeTheme.current = old }
+        NativeTheme.current = theme()
+        let overrides = CardOverrides()
+        overrides.backgroundColor = NSColor.red.withAlphaComponent(0.5)
+        overrides.elevation = 0
+        let card = try XCTUnwrap(CardFacade.makeCard(childViews: [], overrides: overrides) as? NSHostingView<AnyView>)
+        let plain = CommonModifiers.apply(Color.clear.frame(width: 32, height: 32), overrides: overrides)
+        for (view, corner) in [(card.rootView, 0.0), (plain, 0.5)] {
+            let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            let center = try XCTUnwrap(pixels.colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.sRGB))
+            XCTAssertEqual(center.redComponent, 1, accuracy: 0.01)
+            XCTAssertEqual(center.alphaComponent, 0.5, accuracy: 0.01)
+            let edge = try XCTUnwrap(pixels.colorAt(x: 0, y: 0))
+            XCTAssertEqual(edge.alphaComponent, CGFloat(corner), accuracy: 0.01)
+        }
+    }
+    #endif
 
     func testThemeUsesTheDefaultSizeForInvalidOverrides() {
         let current = theme()
