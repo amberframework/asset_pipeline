@@ -1099,7 +1099,8 @@ class CheckTapLatencyForOpenBranches
                        .github/workflows/tap-latency-macos.yml].freeze
   # A branch that edits these can change its own gate or verdict; the comment
   # says so (prefixes end in /).
-  LIST_OF_GATE_PATHS = %w[spec/native_macos/latency/ Makefile].freeze
+  PET_HARNESS = %w[build.sh film.sh mac_take.sh Film.swift].map { |file| "samples/pet_tracker/#{file}" }.freeze
+  LIST_OF_GATE_PATHS = (%w[spec/native_macos/latency/ Makefile] + PET_HARNESS).freeze
   # The lane, the probe and what builds them: a diff touching any of these
   # changes every row, so no row is tracked as broken on main for it.
   LIST_OF_LANE_AND_PROBE_PATHS = %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
@@ -3061,6 +3062,7 @@ class CheckTapLatencyForOpenBranches
   def gate_files_digest
     files = Dir.glob(File.join(@checkout_dir, LANE_BASELINE_DIR, "**", "*")).select { |path| File.file?(path) }.sort
     files << File.join(@checkout_dir, "Makefile")
+    PET_HARNESS.each { |path| files << File.join(@checkout_dir, path) }
     files << @baseline_override if @baseline_override
     Digest::SHA256.hexdigest(files.select { |path| File.file?(path) }.map { |path| "#{File.basename(path)} #{Digest::SHA256.file(path).hexdigest}" }.join("\n"))
   end
