@@ -27,41 +27,63 @@ describe UI::CollectionAfterRelease do
   describe UI::CollectionAfterRelease::TriggerTracker do
     it "learns the trigger from the bytes seen just before a collection it did not start" do
       tracker = UI::CollectionAfterRelease::TriggerTracker.new
-      tracker.observe(1_u64, 10_u64, 0_u64)
-      tracker.observe(1_u64, 70_u64, 0_u64)
-      tracker.observe(2_u64, 3_u64, 0_u64)
+      tracker.observe(1_u64, 10_u64, 0_u64, false)
+      tracker.observe(1_u64, 70_u64, 0_u64, false)
+      tracker.observe(2_u64, 3_u64, 0_u64, false)
       tracker.trigger_bytes.should eq(70_u64)
     end
 
     it "keeps the trigger through a run of early collections, observed one turn after each ends" do
       tracker = UI::CollectionAfterRelease::TriggerTracker.new
-      tracker.observe(1_u64, 100_u64, 0_u64)
-      tracker.observe(2_u64, 4_u64, 0_u64) # the allocating thread's collection: trigger 100
+      tracker.observe(1_u64, 100_u64, 0_u64, false)
+      tracker.observe(2_u64, 4_u64, 0_u64, false) # the allocating thread's collection: trigger 100
       collection_number = 2_u64
       bytes = 4_u64
       5.times do
         bytes += 60
-        tracker.observe(collection_number, bytes, collection_number) # the turn that asks for one
+        tracker.observe(collection_number, bytes, collection_number, false) # the turn that asks for one
         collection_number += 1
         bytes = 2_u64
-        tracker.observe(collection_number, bytes, collection_number) # the next turn, after it ran
+        tracker.observe(collection_number, bytes, collection_number, false) # the next turn, after it ran
         tracker.trigger_bytes.should eq(100_u64)
       end
     end
 
+    it "waits out a turn between its own collection and the note of it" do
+      tracker = UI::CollectionAfterRelease::TriggerTracker.new
+      tracker.observe(1_u64, 100_u64, 0_u64, false)
+      tracker.observe(2_u64, 4_u64, 0_u64, false) # the allocating thread's: trigger 100
+      tracker.observe(2_u64, 60_u64, 0_u64, false)
+      tracker.observe(3_u64, 1_u64, 0_u64, true) # its own, not noted yet
+      tracker.trigger_bytes.should eq(100_u64)
+      tracker.observe(3_u64, 2_u64, 3_u64, false) # noted
+      tracker.trigger_bytes.should eq(100_u64)
+      tracker.observe(3_u64, 80_u64, 3_u64, false)
+      tracker.observe(4_u64, 1_u64, 3_u64, false) # the allocating thread's again
+      tracker.trigger_bytes.should eq(80_u64)
+    end
+
+    it "learns after the wait when the allocating thread collected meanwhile" do
+      tracker = UI::CollectionAfterRelease::TriggerTracker.new
+      tracker.observe(1_u64, 70_u64, 0_u64, false)
+      tracker.observe(2_u64, 1_u64, 0_u64, true)
+      tracker.observe(3_u64, 2_u64, 2_u64, false)
+      tracker.trigger_bytes.should eq(70_u64)
+    end
+
     it "learns again when the allocating thread collects between two early ones" do
       tracker = UI::CollectionAfterRelease::TriggerTracker.new
-      tracker.observe(1_u64, 100_u64, 0_u64)
-      tracker.observe(2_u64, 5_u64, 0_u64)
-      tracker.observe(3_u64, 2_u64, 3_u64)
-      tracker.observe(3_u64, 90_u64, 3_u64)
-      tracker.observe(4_u64, 1_u64, 3_u64)
+      tracker.observe(1_u64, 100_u64, 0_u64, false)
+      tracker.observe(2_u64, 5_u64, 0_u64, false)
+      tracker.observe(3_u64, 2_u64, 3_u64, false)
+      tracker.observe(3_u64, 90_u64, 3_u64, false)
+      tracker.observe(4_u64, 1_u64, 3_u64, false)
       tracker.trigger_bytes.should eq(90_u64)
     end
 
     it "has no trigger before its first observed collection" do
       tracker = UI::CollectionAfterRelease::TriggerTracker.new
-      tracker.observe(1_u64, 50_u64, 0_u64)
+      tracker.observe(1_u64, 50_u64, 0_u64, false)
       tracker.trigger_bytes.should eq(0_u64)
     end
   end

@@ -24,6 +24,9 @@
 - #260 splits the `tap-latency (our runner)` check into isolated jobs of at
   most 12 minutes, so other work on the test Mac no longer spoils its timings.
   A branch without this change gets an error status; merge main into it.
+- `UI::CollectionAfterRelease` no longer takes a garbage collection it started
+  itself for the collector's own. In an app whose run loop is busy, that made
+  it learn a smaller trigger each time, and collect several times too often.
 
 ## 0.44.2 (2026-12-20)
 

@@ -59,8 +59,11 @@ module UI
 
       # Records one observation. *last_collection_started_here* is the
       # collection number this module's last collection produced (0 if none).
+      # While *is_collecting_here*, a new collection number may be this
+      # module's own, not yet noted: the observation is left to the next turn.
       def observe(collection_number : UInt64, bytes_since_collection : UInt64,
-                  last_collection_started_here : UInt64) : Nil
+                  last_collection_started_here : UInt64, is_collecting_here : Bool) : Nil
+        return if is_collecting_here
         if last_number = @last_collection_number
           advanced = collection_number != last_number
           if advanced && collection_number > last_collection_started_here && @last_bytes_since_collection > 0
@@ -91,7 +94,16 @@ module UI
       @@tracker = TriggerTracker.new
       @@requests = Channel(Nil).new(1)
       @@last_collection_started_here = Atomic(UInt64).new(0_u64)
+      # True from before this module collects until it has noted the
+      # collection's number.
+      @@is_collecting_here = Atomic(Bool).new(false)
       @@has_collector = false
+
+      # :nodoc:
+      # The trigger learned so far; 0 before the first. Main thread.
+      def self.learned_trigger_bytes : UInt64
+        @@tracker.trigger_bytes
+      end
 
       # Main thread: a control's action is about to run.
       def self.note_control_activated : Nil
@@ -109,8 +121,10 @@ module UI
             sleep COMMIT_GRACE
             # A press that began during the grace keeps its turn.
             next if button_held?
+            @@is_collecting_here.set(true)
             GC.collect
             @@last_collection_started_here.set(GC.prof_stats.gc_no.to_u64)
+            @@is_collecting_here.set(false)
           end
         end
       end
@@ -122,7 +136,10 @@ module UI
         stats = uninitialized LibGC::ProfStats
         LibCollectorCounters.GC_get_prof_stats_unsafe(pointerof(stats), sizeof(LibGC::ProfStats))
         bytes_since_collection = stats.bytes_since_gc.to_u64
-        @@tracker.observe(stats.gc_no.to_u64, bytes_since_collection, @@last_collection_started_here.get)
+        # Read after the counters: a collection of this module that they
+        # include is then either still marked here or already noted.
+        is_collecting_here = @@is_collecting_here.get
+        @@tracker.observe(stats.gc_no.to_u64, bytes_since_collection, @@last_collection_started_here.get, is_collecting_here)
         last_activation = @@last_activation
         return unless last_activation
         return unless collection_due?(bytes_since_collection, @@tracker.trigger_bytes,
