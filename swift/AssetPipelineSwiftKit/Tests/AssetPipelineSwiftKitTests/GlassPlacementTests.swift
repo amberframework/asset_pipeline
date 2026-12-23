@@ -8,12 +8,14 @@ import XCTest
 final class GlassPlacementTests: XCTestCase {
     private let content = AnyView(Text("Content"))
 
-    /// Whether SwiftUI's own description of *view* names a glass effect.
-    private func hasGlass(_ view: AnyView) -> Bool {
+    /// SwiftUI's own description of *view*.
+    private func described(_ view: AnyView) -> String {
         var description = ""
         dump(view, to: &description)
-        return description.contains("GlassEffect")
+        return description
     }
+
+    private func hasGlass(_ view: AnyView) -> Bool { described(view).contains("GlassEffect") }
 
     /// Shows that `hasGlass` sees the effect it looks for.
     func testTheCheckFindsAGlassEffect() {
@@ -40,6 +42,22 @@ final class GlassPlacementTests: XCTestCase {
     func testASidebarStaysClearOfGlass() {
         for key in keys.compactMap({ $0 }) {
             XCTAssertFalse(hasGlass(MaterialSemanticResolver.sidebarBackground(content, key: key)), key)
+        }
+    }
+
+    func testOlderSystemsKeepTheirMaterials() throws {
+        if #available(iOS 26.0, macOS 26.0, *) { throw XCTSkip("From 26 on the system draws these backgrounds.") }
+        let plain = described(content)
+        for key in keys {
+            XCTAssertNotEqual(described(MaterialSemanticResolver.barBackground(content, key: key)), plain, key ?? "none")
+        }
+        for key in ["sidebar", "sheet", "popover", "header_view"] {
+            XCTAssertNotEqual(described(MaterialSemanticResolver.presentationBackground(content, key: key)), plain, key)
+            XCTAssertNotEqual(described(MaterialSemanticResolver.sidebarBackground(content, key: key)), plain, key)
+        }
+        for key in ["system_resolved", "no_such_key", ""] {
+            XCTAssertEqual(described(MaterialSemanticResolver.presentationBackground(content, key: key)), plain, key)
+            XCTAssertEqual(described(MaterialSemanticResolver.sidebarBackground(content, key: key)), plain, key)
         }
     }
 }

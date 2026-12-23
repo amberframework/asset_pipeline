@@ -24,6 +24,7 @@ public class ToolbarOverrides: ViewOverrides {
     @objc public var itemPlacements: [String] = []
     // Phase 5 v2 — Apple semantic material key. nil → use the per-widget
     // HIG default ("system_resolved" — SwiftUI bar chrome handles it).
+    // Applies before iOS 26 and macOS 26.
     @objc public var materialSemantic: String? = nil
 
     @objc public override init() { super.init() }

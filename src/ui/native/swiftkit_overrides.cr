@@ -474,7 +474,7 @@ module UI
         end
         # Phase 5 v2: forward AppleSemantic override (or HIG default :sidebar)
         # so the SwiftKit facade applies `.background(<Material>)` on the
-        # sidebar pane VStack only.
+        # sidebar pane VStack only, before iOS 26 and macOS 26.
         ms = view.material_semantic
         key = ms.nil? ? "sidebar" : ms.to_s
         sender.set_string(target, :setMaterialSemantic, key)
@@ -493,8 +493,8 @@ module UI
         sender.set_int(target, :setSelectedIndex,
           view.selected_index == 0 ? nil : view.selected_index)
         # Phase 5 v2: ALWAYS emit a materialSemantic key. Default is
-        # :system_resolved → SwiftUI .bar fallback inside the facade;
-        # explicit overrides flow through.
+        # :system_resolved → SwiftUI .bar fallback inside the facade before
+        # iOS 26 and macOS 26; explicit overrides flow through.
         ms = view.material_semantic
         sender.set_string(target, :setMaterialSemantic,
           ms.nil? ? "system_resolved" : ms.to_s)
@@ -515,7 +515,7 @@ module UI
           view.shows_drag_indicator ? nil : false)
         # Phase 5 v2: forward AppleSemantic override (or HIG default :sheet)
         # so the SwiftKit facade applies `.presentationBackground(.thickMaterial)`
-        # on the presented sheet body (iOS 16.4+ / macOS 13.3+).
+        # on the presented sheet body (iOS 16.4 up to 26, macOS 13.3 up to 26).
         ms = view.material_semantic
         key = ms.nil? ? "sheet" : ms.to_s
         sender.set_string(target, :setMaterialSemantic, key)
@@ -530,7 +530,8 @@ module UI
         sender.set_number(target, :setPreferredWidth, view.preferred_width)
         sender.set_number(target, :setPreferredHeight, view.preferred_height)
         # Phase 5 v2: HIG default is :popover; the facade applies
-        # `.presentationBackground(.regularMaterial)` on iOS 16.4+ / macOS 13.3+.
+        # `.presentationBackground(.regularMaterial)` (iOS 16.4 up to 26,
+        # macOS 13.3 up to 26).
         ms = view.material_semantic
         key = ms.nil? ? "popover" : ms.to_s
         sender.set_string(target, :setMaterialSemantic, key)
@@ -586,8 +587,8 @@ module UI
             view.items.map { |_| "primary" })
         end
         # Phase 5 v2: ALWAYS emit a materialSemantic key. Default is
-        # :system_resolved → SwiftUI .bar fallback inside the facade;
-        # explicit overrides flow through.
+        # :system_resolved → SwiftUI .bar fallback inside the facade before
+        # iOS 26 and macOS 26; explicit overrides flow through.
         ms = view.material_semantic
         sender.set_string(target, :setMaterialSemantic,
           ms.nil? ? "system_resolved" : ms.to_s)
