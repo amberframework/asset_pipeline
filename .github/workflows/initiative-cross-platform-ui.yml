@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Glass tests
         run: |
-          sw_vers
+          set -o pipefail; sw_vers; uname -m
           ls -d /Applications/Xcode_26*.app
           x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           export DEVELOPER_DIR="$x/Contents/Developer"
