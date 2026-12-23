@@ -106,24 +106,26 @@ struct APSKMeasuredStack: UIViewRepresentable {
     }
 }
 
-/// Holds a card's stack and reports when its content needs another height.
+/// Holds a card's stack, and has the card measured again when the stack's
+/// content needs another height.
 final class APSKStackMeasure: UIView {
     let stack: UIStackView
+    private var measured: CGSize = .zero
+    /// Stretches the stack over a card that is taller than its content. While
+    /// it is off, content that changes moves the stack's own bottom edge, and
+    /// UIKit calls `layoutSubviews`.
+    private lazy var fill = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
 
     init(_ stack: UIStackView) {
         self.stack = stack
         super.init(frame: .zero)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-        // The stack fills a taller card, and keeps its content's height in a
-        // shorter one, so `layoutSubviews` sees the difference.
-        let fill = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         fill.priority = UILayoutPriority(500)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fill,
         ])
     }
 
@@ -143,16 +145,31 @@ final class APSKStackMeasure: UIView {
         )
     }
 
-    private var measured: CGSize = .zero
-
-    /// A label that changes inside the stack changes the stack's own height
-    /// only. This asks SwiftUI to measure the card again.
     override func layoutSubviews() {
         super.layoutSubviews()
         let content = CGSize(width: bounds.width, height: contentSize(width: bounds.width).height)
-        guard abs(content.height - measured.height) > 0.5 || content.width != measured.width else { return }
-        measured = content
+        if content.width == measured.width, abs(content.height - measured.height) < 0.5 {
+            fill.isActive = bounds.height > content.height + 0.5
+        } else {
+            measured = content
+            fill.isActive = false
+            measureCardAgain()
+            setNeedsLayout()
+        }
+    }
+
+    /// SwiftUI keeps a card's size while the card still fits its content, so
+    /// the view that hosts the card is told as well.
+    private func measureCardAgain() {
         invalidateIntrinsicContentSize()
+        var view = superview
+        while let host = view {
+            if host.next is UIViewController {
+                host.invalidateIntrinsicContentSize()
+                return
+            }
+            view = host.superview
+        }
     }
 }
 #else
