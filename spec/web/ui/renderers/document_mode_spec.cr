@@ -53,5 +53,22 @@ describe UI::Web::Renderer do
       doc = renderer.render_document(UI::Label.new("Bonjour"), title: "Demo", lang: "fr")
       doc.should contain(%(<html lang="fr">))
     end
+
+    it "carries the hint style and limit script of an editor inside a swipe row, only while one is there" do
+      notes = UI::TextArea.new("Add care notes")
+      notes.character_limit = 400
+      plain = UI::SwipeActionRow.new(UI::Label.new("Mochi"))
+      renderer = UI::Web::Renderer.new
+      style = "content: attr(aria-placeholder)"
+      script = %(querySelectorAll("[data-ap-grapheme-limit]"))
+
+      doc = renderer.render_document(UI::SwipeActionRow.new(notes), title: "Demo")
+      doc.scan(style).size.should eq(1)
+      doc.scan(script).size.should eq(1)
+
+      doc = renderer.render_document(plain, title: "Demo")
+      doc.should_not contain(style)
+      doc.should_not contain(script)
+    end
   end
 end

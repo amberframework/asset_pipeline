@@ -1277,8 +1277,10 @@ module UI
         end
       end
 
-      @has_editor_hint = false
-      @has_limited_editor = false
+      # Whether the last render held an editor with a hint, or with a limit. The
+      # document then carries the style and the script they share.
+      protected getter? has_editor_hint = false
+      protected getter? has_limited_editor = false
 
       private TEXT_AREA_HINT_CSS = <<-CSS
         [contenteditable][aria-placeholder]:empty::before {
@@ -3689,7 +3691,10 @@ module UI
       private def render_subview(view : UI::View) : String
         sub = Renderer.new
         sub.design_tokens = @design_tokens
-        sub.render(view)
+        html = sub.render(view)
+        @has_editor_hint ||= sub.has_editor_hint?
+        @has_limited_editor ||= sub.has_limited_editor?
+        html
       end
 
       # Monotonic per-renderer counter for action-sheet element IDs.
