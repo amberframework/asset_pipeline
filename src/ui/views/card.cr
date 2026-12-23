@@ -33,6 +33,7 @@ module UI
 
     # A decorative fold inside the card outline. The content keeps its padding.
     property? folded : Bool = false
+    # Runs the card’s primary action when activated.
     property on_tap : Proc(Nil)?
 
     # Creates a card with optional content and a decorative fold.

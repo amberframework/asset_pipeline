@@ -22,10 +22,10 @@
 import SwiftUI
 
 enum CommonModifiers {
-    static func apply<V: View>(_ view: V, overrides: ViewOverrides) -> AnyView {
+    static func apply<V: View>(_ view: V, overrides: ViewOverrides, appliesBackground: Bool = true) -> AnyView {
         var current = AnyView(view)
 
-        if let bg = overrides.backgroundColor {
+        if appliesBackground, let bg = overrides.backgroundColor {
             current = AnyView(current.background(swiftColor(bg)))
         }
         if let fg = overrides.foregroundColor {

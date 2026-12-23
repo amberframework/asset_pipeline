@@ -54,8 +54,8 @@ class UI::Web::Renderer
         button[data-ap-view]{padding:8px 14px;display:inline-flex;align-items:center;gap:8px;justify-content:center;background:var(--ap-ui-second);border:1px solid var(--ap-ui-secondLine);border-radius:10px;color:var(--ap-ui-ink);font:700 14px Interface,sans-serif}
         button[data-ap-style=Prominent]{background:linear-gradient(var(--ap-ui-primary),var(--ap-ui-primaryEnd));color:var(--ap-ui-terminal)}
         button[data-ap-style=Borderless]{background:transparent;border:0;color:var(--ap-ui-link)}
-        button[data-ap-role=Selected],button[data-ap-role=Status]{background:var(--ap-ui-amber);color:var(--ap-ui-waiting)}
-        button[data-ap-role=PositiveStatus]{background:var(--ap-ui-green);color:var(--ap-ui-adopted)}
+        button[data-ap-role=Selected],button[data-ap-role=Status]{background:var(--ap-ui-amber);color:var(--ap-ui-statusInk)}
+        button[data-ap-role=PositiveStatus]{background:var(--ap-ui-green);color:var(--ap-ui-positiveInk)}
         [data-ap-view] input,[data-ap-view] [contenteditable]{background:var(--ap-ui-field)!important;color:var(--ap-ui-ink)!important;border:1px solid var(--ap-ui-fieldLine)!important;border-radius:10px;padding:12px;accent-color:var(--ap-ui-accent)}
         [data-ap-view] svg{vertical-align:middle;margin-right:4px}
         [data-ap-view=Grid]>div>*{height:100%}
@@ -76,7 +76,7 @@ class UI::Web::Renderer
         [data-ap-role=Summary] [data-ap-view=Label]{font-size:14px!important;white-space:nowrap}
         [data-ap-role=Summary] [data-ap-view=Label]:last-child{font:700 22px Display,serif!important}
         [data-ap-role=Summary] [data-ap-role=Status]{color:var(--ap-ui-link)!important}
-        [data-ap-role=Summary] [data-ap-role=PositiveStatus]{color:var(--ap-ui-adopted)!important}
+        [data-ap-role=Summary] [data-ap-role=PositiveStatus]{color:var(--ap-ui-positiveInk)!important}
         [data-ap-role=Sidebar] button{justify-content:flex-start;font-size:14px}
         [data-ap-role=Sidebar] [data-ap-role=Accent]{font-size:12px!important;margin-bottom:16px}
         [data-ap-role=Content]>[data-ap-view=VStack]:has(>[data-ap-view=Spacer]){min-height:calc(100vh - 118px)}
@@ -88,7 +88,7 @@ class UI::Web::Renderer
         [data-ap-role=Caption],[data-ap-role=Accent]{font-size:13px!important}
         [data-ap-role=Warning],[data-ap-role=Success]{padding:12px 16px;border-radius:10px;background:var(--ap-ui-warning);color:var(--ap-ui-error)!important}
         [data-ap-role=Success]{background:var(--ap-ui-green)}
-        [data-ap-role=Success] [data-ap-view=Label]{color:var(--ap-ui-adopted)!important;font-size:13px!important}
+        [data-ap-role=Success] [data-ap-view=Label]{color:var(--ap-ui-positiveInk)!important;font-size:13px!important}
         [data-ap-role=Selected][data-ap-view=Card]{border-color:var(--ap-ui-accent)}
         button[data-ap-role=Status],button[data-ap-role=PositiveStatus]{border-radius:99px;font-size:11px;white-space:nowrap;min-height:24px!important;padding:3px 10px}
         button[data-ap-role=Status]::before,button[data-ap-role=PositiveStatus]::before{content:'●';font-size:9px}
@@ -141,7 +141,7 @@ class UI::Web::Renderer
           [data-ap-role=Navigation] [data-ap-role=Empty]{flex:auto}
         }
         @media(max-width:900px){[data-ap-view=Grid]{grid-template-columns:1fr!important}.am-split-view__sidebar{display:none}}
-      CSS
+        CSS
     end
   end
 

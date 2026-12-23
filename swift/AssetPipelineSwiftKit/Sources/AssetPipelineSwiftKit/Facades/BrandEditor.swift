@@ -158,11 +158,13 @@ final class BrandEditor: APSKPlatformView {
         #endif
     }
     func focus(_ active: Bool) {
+        let focused = active || border.line == "error"
+        guard border.focusActive != focused else { return }
         let fade = CATransition()
         fade.duration = S.time("fast")
         fade.type = .fade
         border.componentLayer.add(fade, forKey: "focus")
-        border.focusActive = active
+        border.focusActive = focused
         border.effects()
         border.redrawComponent()
     }

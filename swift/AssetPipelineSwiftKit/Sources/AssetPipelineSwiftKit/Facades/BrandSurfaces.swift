@@ -348,7 +348,7 @@ final class BrandImage: APSKPlatformView {
         case "Status", "PositiveStatus":
             size = 22
             face = "display"
-            ink = role == "Status" ? "link" : "adopted"
+            ink = role == "Status" ? "link" : "positiveInk"
         case "Brand":
             size = 24
             face = "display"
@@ -377,7 +377,7 @@ final class BrandImage: APSKPlatformView {
             weight = 760
         case "Success":
             size = 13
-            ink = "adopted"
+            ink = "positiveInk"
         case "Warning", "Destructive":
             size = 13
             ink = "error"

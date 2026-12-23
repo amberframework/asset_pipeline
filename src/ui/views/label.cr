@@ -236,6 +236,7 @@ module UI
 
     # Leading template icon and optional emphasized end of the label.
     property glyph : Icon::Glyph?
+    # Appends emphasized text after the main label.
     property emphasis : String?
 
     # Creates a label with an optional leading glyph and trailing emphasis.

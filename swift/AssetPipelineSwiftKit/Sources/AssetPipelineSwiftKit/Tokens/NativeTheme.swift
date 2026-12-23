@@ -54,7 +54,8 @@ struct NativeTheme: Decodable {
     }
 
     func font(display: Bool = false, size: CGFloat? = nil) -> Font {
-        .custom(display ? displayFace : interfaceFace, size: size ?? (display ? displaySize : bodySize),
+        let override = size.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        return .custom(display ? displayFace : interfaceFace, size: override ?? (display ? displaySize : bodySize),
                 relativeTo: display ? .largeTitle : .body)
     }
 

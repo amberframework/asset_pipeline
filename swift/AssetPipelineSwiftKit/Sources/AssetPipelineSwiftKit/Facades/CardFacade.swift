@@ -38,7 +38,7 @@ public class CardFacade: NSObject {
             let plate = shape.fill(fill).overlay(shape.strokeBorder(line))
                 .nativeElevation(theme.shadows(overrides.elevation?.doubleValue ?? 1))
             body = AnyView(body.background(plate))
-            return HostingHelpers.host(CommonModifiers.apply(body, overrides: overrides))
+            return HostingHelpers.host(CommonModifiers.apply(body, overrides: overrides, appliesBackground: false))
         }
 
         // Background material vs outline:

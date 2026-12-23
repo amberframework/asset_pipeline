@@ -545,8 +545,11 @@ module UI
       Detail
     end
 
+    # Returns the visual role used by the active brand.
     getter presentation : Presentation = Presentation::Automatic
+    # Returns the optional spacing step for this layout.
     getter spacing_step : Gap?
+    # Allows the view to fill spare vertical space.
     property? expand_vertical : Bool = false
 
     # Applies the selected role and returns this view for composition.

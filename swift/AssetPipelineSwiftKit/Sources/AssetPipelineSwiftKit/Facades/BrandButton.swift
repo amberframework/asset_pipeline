@@ -27,8 +27,8 @@ final class BrandButton: NativeButton {
         switch faceRole {
         case "primary": return "terminal"
         case "danger": return "white"
-        case "positive": return "adopted"
-        case "status": return "waiting"
+        case "positive": return "positiveInk"
+        case "status": return "statusInk"
         case "secondary": return "ink"
         default:
             return isHighlighted

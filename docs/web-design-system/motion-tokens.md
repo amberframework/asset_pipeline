@@ -21,7 +21,7 @@ gates). The token source is `UI::DesignTokens::MotionScale` in
 | `hold-busy-min` | 300 ms | once busy shows, it stays at least this long |
 | `hold-success` | 1000 ms | the success look before the control rests |
 | `stagger-step` | 30 ms | the delay between siblings in a staggered entrance |
-| `duration-reduced-motion` | 100 ms | the cross-fade every move becomes under Reduce Motion |
+| `duration-reduced-motion` | 150 ms | the cross-fade every move becomes under Reduce Motion |
 | `loop-spin` | 1000 ms | one turn of a spinner (the dot ring); it keeps turning under Reduce Motion |
 | `loop-shimmer` | 1200 ms | one sweep of the skeleton shimmer |
 | `loop-pulse` | 1800 ms | one ring of a pulsing status dot |
@@ -81,7 +81,7 @@ tokens = UI::DesignTokens::Tokens.default.with_brand(CalmBrand.new)
 ### Reduce Motion
 
 `web_tokens.css` ends with a `@media (prefers-reduced-motion: reduce)` block.
-Under it, every spring and the revert window become the 100 ms cross-fade and
+Under it, every spring and the revert window become the 150 ms cross-fade and
 staggered entrances arrive together. Deadlines, holds and the busy delay do
 not change, so the runtime's timers read the same values either way. A
 spinner keeps turning, because it carries meaning; a shimmer or a pulse
@@ -93,7 +93,7 @@ animation, except on owners of a reduced-motion form: controls
 (`data-ap-control`) and what is inside them, effect elements
 (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`). On those, every
 transition and animation runs once, in `--ap-motion-duration-reduced-motion`
-(100 ms). Motion that carries meaning keeps running: a busy control
+(150 ms). Motion that carries meaning keeps running: a busy control
 (`data-ap-state="busy"`, its own `::before` and `::after` spinner) and any
 element marked `data-ap-reduced-motion="continue"` (the element and its
 pseudo-elements, not its contents), which the effect seam writes when every

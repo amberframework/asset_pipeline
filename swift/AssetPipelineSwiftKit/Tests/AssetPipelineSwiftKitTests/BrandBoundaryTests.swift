@@ -91,6 +91,25 @@ import UIKit
             raised: [shadow], floating: [shadow, shadow], overlay: [shadow, shadow, shadow])
     }
 
+    func testThemeUsesTheDefaultSizeForInvalidOverrides() {
+        let current = theme()
+        for size in [CGFloat.zero, -1, .nan, .infinity] {
+            XCTAssertEqual(current.font(size: size), current.font())
+        }
+        XCTAssertNotEqual(current.font(size: 1), current.font())
+    }
+
+    func testErrorRingSurvivesBlurAndOrdinaryFocusClears() throws {
+        for invalid in [false, true] {
+            let field = BrandEditor(try options("TextField", invalid ? #","error":"Required""# : ""), 0)
+            XCTAssertEqual(field.border.focusActive, invalid)
+            field.focus(true)
+            XCTAssertTrue(field.border.focusActive)
+            field.focus(false)
+            XCTAssertEqual(field.border.focusActive, invalid)
+        }
+    }
+
     func testShadowsRejectNonfiniteAndNonpositiveLevels() {
         let theme = theme()
         for level in [-Double.infinity, -1, 0, .infinity, .nan] {
