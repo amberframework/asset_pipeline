@@ -24,6 +24,18 @@
 - #260 splits the `tap-latency (our runner)` check into isolated jobs of at
   most 12 minutes, so other work on the test Mac no longer spoils its timings.
   A branch without this change gets an error status; merge main into it.
+- #268 keeps garbage collections short and between taps, from an app's first
+  one on, for screens that `UI::MountedScreen` patches (macOS).
+  `UI::CollectionAfterRelease` waited until the collector had started a
+  collection by itself, which can be inside a tap; it now estimates when one is
+  near. Its thread also reads the data pages of the program and its macOS
+  libraries before it collects, instead of leaving that to the collector, which
+  reads them with every thread stopped. Collections come somewhat more often.
+  A screen mounted again on every tap can still see one inside a tap.
+- `UI::CollectionAfterRelease` no longer takes a garbage collection it started
+  itself for the collector's own. In an app with a busy run loop, or with an
+  occasional heavy tap among light ones, that made it learn a smaller trigger
+  each time, and collect several times too often.
 
 ## 0.44.2 (2026-12-20)
 
