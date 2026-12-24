@@ -708,6 +708,8 @@ enum APSKFirstFocusWarmUp {
     private static var isTurnScheduled = false
     /// How many turns have run a step that did work (for tests).
     private(set) static var workingTurnCount = 0
+    /// Whether every queued step has run (for tests).
+    static var isIdle: Bool { listOfPendingSteps.isEmpty && !isTurnScheduled }
 
     static func enqueue(_ steps: [() -> Bool]) {
         listOfPendingSteps += steps

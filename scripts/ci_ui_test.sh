@@ -31,6 +31,14 @@ grep -Fx "$REPORT" "$GITHUB_STEP_SUMMARY"
 for REPORT in '' '0 examples, 0 failures, 0 errors, 0 pending'; do
   reject 1 'No examples reported by test-web' bash "$root/scripts/ci_ui_specs.sh" test-web
 done
+REPORT=$'\t Executed 3 tests, with 0 failures\n\t Executed 12 tests, with 2 tests skipped and 0 failures' \
+  bash "$root/scripts/ci_ui_specs.sh" test-swift
+grep -F 'Executed 12 tests, with 2 tests skipped' "$GITHUB_STEP_SUMMARY"
+if grep -F 'Executed 3 tests' "$GITHUB_STEP_SUMMARY"; then exit 1; fi
+REPORT=$'\t Executed 0 tests, with 0 failures' reject 1 'No examples reported by test-swift' \
+  bash "$root/scripts/ci_ui_specs.sh" test-swift
+RESULT=1 REPORT=$'\t Executed 12 tests, with 1 failure' reject 1 'test-swift failed with exit status 1' \
+  bash "$root/scripts/ci_ui_specs.sh" test-swift
 RESULT=2 REPORT='1 example, 1 failure' reject 2 'test-web failed with exit status 2' \
   bash "$root/scripts/ci_ui_specs.sh" test-web
 
