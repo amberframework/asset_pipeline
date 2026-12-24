@@ -16,6 +16,16 @@ private final class FocusableWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
+/// Runs the main run loop until the first-focus preparations queued so far
+/// are done. Their first run in a process can take longer than a fixed wait
+/// on a busy Mac; after ten seconds the test's own assertions report it.
+private func runQueuedWarmUp() {
+    let deadline = Date().addingTimeInterval(10)
+    repeat {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    } while !APSKFirstFocusWarmUp.isIdle && Date() < deadline
+}
+
 private func host(_ view: NSView) -> NSWindow {
     let window = FocusableWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 120),
                                  styleMask: [.titled], backing: .buffered, defer: true)
@@ -260,7 +270,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let responderBefore = window.firstResponder
         // The preparation runs on the main-queue turn after the field
         // enters the window, outside any input event.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        runQueuedWarmUp()
         XCTAssertTrue(field.windowHasFieldEditor, "the field editor is ready before any focus")
         XCTAssertTrue(window.firstResponder === responderBefore, "preparing takes no focus")
         XCTAssertFalse(field.isFocused)
@@ -281,7 +291,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let responderBefore = window.firstResponder
         let subviewsBefore = field.subviews.count
         // The editor, the session and the caret each take a turn of their own.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertTrue(field.fieldEditorHasHadAnEditingSession, "the window's editor ran its first session")
         let editor = window.fieldEditor(false, for: field.textField) as? NSTextView
         XCTAssertTrue(window.firstResponder === responderBefore, "the session takes no focus")
@@ -307,13 +317,13 @@ final class FloatingLabelFieldTests: XCTestCase {
         let other = NSTextField(string: "typing")
         let window = host(other)
         defer { window.close() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertTrue(window.makeFirstResponder(other))
         let editor = window.firstResponder
         let field = makeField()
         field.frame = NSRect(x: 20, y: 40, width: 240, height: APSKFloatingLabelField.totalHeight)
         window.contentView?.addSubview(field)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertTrue(window.firstResponder === editor, "the other control keeps the focus")
         XCTAssertFalse(field.fieldEditorHasHadAnEditingSession, "no session runs in an editor in use")
         XCTAssertEqual(other.currentEditor()?.string, "typing", "the other control's editing is not touched")
@@ -323,7 +333,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let field = makeField(secure: true)
         let window = host(field)
         defer { window.close() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertTrue(field.fieldEditorHasHadAnEditingSession, "the secure field's editor ran its first session")
         XCTAssertTrue(window.makeFirstResponder(field.textField))
         XCTAssertTrue(field.isFocused)
@@ -337,7 +347,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         // Two fields' worth of steps queued in one turn, as a mount does.
         APSKFirstFocusWarmUp.enqueue([mark(true), mark(false), mark(true)])
         APSKFirstFocusWarmUp.enqueue([mark(true), mark(false), mark(false), mark(true)])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertEqual(turnOfStep.count, 7, "every step ran")
         let first = turnOfStep[0]
         // A step that did nothing shares the turn of the next step.
@@ -346,14 +356,14 @@ final class FloatingLabelFieldTests: XCTestCase {
 
     func testEnteringAWindowMakesTheProcessCaretOnceWithoutFocusOrLeftoverViews() throws {
         guard #available(macOS 14.0, *) else { throw XCTSkip("NSTextInsertionIndicator arrived in macOS 14") }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         APSKFloatingLabelField.insertionIndicatorWarmUpCount = 0
         let field = makeField()
         let subviewsBefore = field.subviews.count
         let window = host(field)
         defer { window.close() }
         let responderBefore = window.firstResponder
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertEqual(APSKFloatingLabelField.insertionIndicatorWarmUpCount, 1, "this field's chain made the caret")
         XCTAssertTrue(window.firstResponder === responderBefore, "making it takes no focus")
         XCTAssertFalse(field.isFocused)
@@ -361,14 +371,14 @@ final class FloatingLabelFieldTests: XCTestCase {
         let second = makeField()
         second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
         window.contentView?.addSubview(second)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertEqual(APSKFloatingLabelField.insertionIndicatorWarmUpCount, 1, "once per process")
         XCTAssertTrue(window.makeFirstResponder(field.textField))
         XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
     }
 
     func testEnteringAWindowAsksForTheAutoFillLibraryOnceWithoutFocus() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         let countBefore = APSKFloatingLabelField.autoFillSupportWarmUpCount
         let openBefore = APSKFloatingLabelField.openLibrary
         var listOfOpenedPaths: [String] = []
@@ -382,7 +392,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let window = host(field)
         defer { window.close() }
         let responderBefore = window.firstResponder
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertEqual(listOfOpenedPaths, [APSKFloatingLabelField.autoFillSupportPath],
                        "this field's chain asked for the AutoFill library, once")
         XCTAssertTrue(window.firstResponder === responderBefore, "loading it takes no focus")
@@ -390,7 +400,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let second = makeField()
         second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
         window.contentView?.addSubview(second)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        runQueuedWarmUp()
         XCTAssertFalse(field.prepareAutoFillSupport(), "once per process")
         XCTAssertEqual(listOfOpenedPaths.count, 1, "a second field asks for nothing")
         XCTAssertTrue(window.makeFirstResponder(field.textField))
@@ -415,7 +425,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         let second = makeField()
         second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
         window.contentView?.addSubview(second)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        runQueuedWarmUp()
         XCTAssertTrue(second.windowHasFieldEditor)
         XCTAssertFalse(second.prepareFieldEditor(), "the window's editor already exists")
     }

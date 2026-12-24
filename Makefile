@@ -30,6 +30,8 @@
 #   test-swift-motion — builds AssetPipelineSwiftKit (with the generated
 #                    Tokens/AssetPipelineMotion.swift) for the macOS and iOS
 #                    Simulator slices.
+#   test-swift     — runs AssetPipelineSwiftKit's own tests on this Mac. The
+#                    tests that put a window on screen need AP_WINDOW_TESTS=1.
 #   test-latency-ios / test-latency-android — placeholders; see
 #                    spec/native_macos/latency/README.md.
 #   dependencies   — installs Mica and Beryl into lib/ from shard.lock with
@@ -91,7 +93,7 @@ SWIFT_BUILD_FLAGS ?=
 
 .PHONY: dependencies check-objc-msgsend-bindings test-web test-macos test-ios test-android test-all lint clean-bridges \
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
-	test-latency-web test-latency-web-surfaces test-swift-motion
+	test-latency-web test-latency-web-surfaces test-swift-motion test-swift
 
 test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
@@ -159,8 +161,11 @@ test-latency-web: $(LOCKED_SHARDS_STAMP)
 test-latency-web-surfaces: $(LOCKED_SHARDS_STAMP)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_surfaces_pages_lane.rb $(WEB_LATENCY_FLAGS)
 
-# --- Swift motion tokens -----------------------------------------------
+# --- Swift package -----------------------------------------------------
 SWIFTKIT_DIR := swift/AssetPipelineSwiftKit
+
+test-swift:
+	cd $(SWIFTKIT_DIR) && swift test --force-resolved-versions $(SWIFT_BUILD_FLAGS)
 
 test-swift-motion:
 	cd $(SWIFTKIT_DIR) && swift build -c release --product AssetPipelineSwiftKit $(SWIFT_BUILD_FLAGS)

@@ -11,7 +11,8 @@ make "$@" SHARDS=shards CRYSTAL=crystal 2>&1 | tee "$log" || {
   echo "$target failed with exit status $status" >&2
   exit "$status"
 }
-if ! grep -E '^[1-9][0-9]* examples?,' "$log" >> "$GITHUB_STEP_SUMMARY"; then
+# The last line stands: the Swift tests report each class before the total.
+if ! grep -E '^[1-9][0-9]* examples?,|^[[:space:]]*Executed [1-9][0-9]* tests?,' "$log" | tail -1 >> "$GITHUB_STEP_SUMMARY"; then
   echo "No examples reported by $target" >&2
   exit 1
 fi
