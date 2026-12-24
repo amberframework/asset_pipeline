@@ -34,6 +34,12 @@ private func apply(_ transform: CATransform3D, to point: CGPoint, around anchor:
 
 final class ControlShapeEffectsTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // Full motion, whatever this Mac is set to (GitHub's Macs reduce it).
+        APSKEffectEnvironment.reduceMotionOverride = false
+    }
+
     override func tearDown() {
         APSKEffectEnvironment.reduceMotionOverride = nil
         super.tearDown()
