@@ -98,6 +98,8 @@ final class OverlayMotionCostTests: XCTestCase {
                                                       NSTextField(labelWithString: "Gamma content")],
                                            openIndex: nil, openChangeToken: 0, toggleToken: 0)
         view.reduceMotionOverride = reduceMotion
+        // Spare height goes below the last view: the accordion keeps its own height.
+        view.setContentHuggingPriority(.required, for: .vertical)
         return view
     }
 
@@ -170,6 +172,7 @@ final class OverlayMotionCostTests: XCTestCase {
         card.orientation = .vertical
         card.alignment = .leading
         card.wantsLayer = true
+        card.setHuggingPriority(.required, for: .vertical)
         let view = accordion()
         card.addArrangedSubview(view)
         view.widthAnchor.constraint(equalToConstant: 300).isActive = true

@@ -31,7 +31,9 @@
 #                    Tokens/AssetPipelineMotion.swift) for the macOS and iOS
 #                    Simulator slices.
 #   test-swift     — runs AssetPipelineSwiftKit's own tests on this Mac. The
-#                    tests that put a window on screen need AP_WINDOW_TESTS=1.
+#                    tests that put a window on screen need AP_WINDOW_TESTS=1;
+#                    the reference pictures need AP_PICTURE_TESTS=1 and
+#                    GitHub's macos-26 image, which made them.
 #   test-latency-ios / test-latency-android — placeholders; see
 #                    spec/native_macos/latency/README.md.
 #   dependencies   — installs Mica and Beryl into lib/ from shard.lock with
