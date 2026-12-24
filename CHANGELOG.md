@@ -31,6 +31,18 @@
 - #272 removes a large oval of glass that lay over the content of tab views,
   split view sidebars, sheets, popovers and toolbar hosts on iOS 26 and
   macOS 26. The system draws their bars and backgrounds there.
+- #268 keeps garbage collections short and between taps, from an app's first
+  one on, for screens that `UI::MountedScreen` patches (macOS).
+  `UI::CollectionAfterRelease` waited until the collector had started a
+  collection by itself, which can be inside a tap; it now estimates when one is
+  near. Its thread also reads the data pages of the program and its macOS
+  libraries before it collects, instead of leaving that to the collector, which
+  reads them with every thread stopped. Collections come somewhat more often.
+  A screen mounted again on every tap can still see one inside a tap.
+- `UI::CollectionAfterRelease` no longer takes a garbage collection it started
+  itself for the collector's own. In an app with a busy run loop, or with an
+  occasional heavy tap among light ones, that made it learn a smaller trigger
+  each time, and collect several times too often.
 
 ## 0.44.2 (2026-12-20)
 
