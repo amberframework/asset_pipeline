@@ -1,4 +1,5 @@
-# Temporary branch: only the Swift package job, to measure it once.
+# Temporary branch: only the Swift package job. It records the reference
+# pictures on GitHub's Mac, prints them, then runs every test against them twice.
 name: Cross-platform UI initiative CI
 on:
   workflow_dispatch:
@@ -8,17 +9,22 @@ jobs:
   test-swift:
     name: Swift package tests (macOS)
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      AP_WINDOW_TESTS: "1"
+      AP_PICTURE_TESTS: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-      - name: Run the tests of AssetPipelineSwiftKit
-        env:
-          AP_WINDOW_TESTS: "1"
-          AP_PICTURE_TESTS: "1"
-        run: bash scripts/ci_ui_specs.sh test-swift
-      - name: Print the pictures this Mac drew
-        if: always()
+      - name: Record the reference pictures
         run: |
-          for p in "${TMPDIR%/}"/SnapshotTests/*.png; do echo "PIC $(basename "$p") $(base64 < "$p" | tr -d '\n')"; done
+          cd swift/AssetPipelineSwiftKit
+          rm Tests/AssetPipelineSwiftKitTests/SnapshotTests/__Snapshots__/SnapshotTests/*.png
+          RECORD_SNAPSHOTS=1 swift test --force-resolved-versions --filter SnapshotTests || echo "a recording run ends red"
+          for p in Tests/AssetPipelineSwiftKitTests/SnapshotTests/__Snapshots__/SnapshotTests/*.png; do echo "PIC $(basename "$p") $(base64 < "$p" | tr -d '\n')"; done
+      - name: First full run
+        run: bash scripts/ci_ui_specs.sh test-swift
+      - name: Second full run
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci_ui_specs.sh test-swift
