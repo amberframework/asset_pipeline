@@ -17,3 +17,7 @@ jobs:
         env:
           AP_WINDOW_TESTS: "1"
         run: bash scripts/ci_ui_specs.sh test-swift
+      - name: Print the pictures this Mac drew
+        if: always()
+        run: |
+          for p in "${TMPDIR%/}"/SnapshotTests/*.png; do echo "PIC $(basename "$p") $(base64 < "$p" | tr -d '\n')"; done
