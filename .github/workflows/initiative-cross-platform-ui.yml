@@ -16,6 +16,7 @@ jobs:
       - name: Run the tests of AssetPipelineSwiftKit
         env:
           AP_WINDOW_TESTS: "1"
+          AP_PICTURE_TESTS: "1"
         run: bash scripts/ci_ui_specs.sh test-swift
       - name: Print the pictures this Mac drew
         if: always()
