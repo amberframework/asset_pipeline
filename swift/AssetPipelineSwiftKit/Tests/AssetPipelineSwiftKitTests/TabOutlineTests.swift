@@ -56,7 +56,7 @@ final class TabOutlineTests: XCTestCase {
         for kind in [APSKTabOutline.Kind.angled, .rounded, .notched] {
             let path = APSKTabOutline.path(kind: kind, size: .zero, yDown: true)
             XCTAssertEqual(path.boundingBoxOfPath.width, 0, "\(kind)")
-            XCTAssertFalse(path.contains(.zero), "\(kind)")
+            XCTAssertEqual(path.boundingBoxOfPath.height, 0, "\(kind)")
         }
     }
 
