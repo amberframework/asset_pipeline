@@ -29,6 +29,8 @@ the hosted jobs. Check Linux lint and Linux web separately.
 - Expect convention lint to report zero diagnostics. Check the Linux and macOS
   web suites and the native macOS suite for positive example counts, zero
   failures and zero errors. Record pending counts separately.
+- Expect `Swift package tests (macOS)` to report every test of
+  AssetPipelineSwiftKit with zero failures. Record skipped tests separately.
 - Android and iOS native spec jobs are placeholders with zero examples.
   The iOS simulator build and visual audit are separate, required jobs.
 - Confirm that the web pages, macOS executable and iOS simulator app built
