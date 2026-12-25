@@ -1140,10 +1140,12 @@ private func screenColor(_ image: NSBitmapImageRep, at point: NSPoint, in window
     return rgb(image.colorAt(x: Int(point.x * scale), y: Int((window.frame.height - point.y) * scale))!)
 }
 
-/// The first capture of *window* that *settled* accepts, or the last one
-/// after 3 seconds: a busy Mac can still be fading long after the fade's
-/// own duration.
+/// The first capture of *window* that *settled* accepts, taken half a second
+/// from now at the earliest, so a state that does not last is caught, and 3
+/// seconds later at the latest: a busy Mac can still be fading long after
+/// the fade's own duration.
 private func captureOnce(_ window: NSWindow, with capture: (NSWindow) -> CGImage?, settled: (NSBitmapImageRep) -> Bool) throws -> NSBitmapImageRep {
+    pumpMainRunloop(0.5)
     let end = Date().addingTimeInterval(3)
     while true {
         pumpMainRunloop(0.05)
