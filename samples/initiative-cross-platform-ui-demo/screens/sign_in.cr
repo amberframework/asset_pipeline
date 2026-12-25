@@ -30,6 +30,10 @@ module InitiativeDemo
         root.root_fill = true
         inset = 16.0
         content_width = InitiativeDemo.phone_width(content_width, margins: 2 * inset)
+      {% elsif flag?(:macos) %}
+        # The controls keep 340 pt inside the root's padding.
+        root.minimum_width = content_width + 2 * inset
+        root.maximum_width = content_width + 2 * inset
       {% else %}
         root.minimum_width = content_width
         root.maximum_width = content_width
@@ -112,6 +116,11 @@ module InitiativeDemo
 
       # Social auth divider + row.
       divider = UI::Divider.new(:horizontal)
+      {% if flag?(:ios) || flag?(:macos) %}
+        # A native divider has no width of its own in a centered column.
+        divider.minimum_width = content_width
+        divider.maximum_width = content_width
+      {% end %}
       or_label = UI::Label.new("or continue with")
       or_label.font = UI::Font.new(size: 13.0, weight: :regular)
       or_label.text_color_role = UI::LabelRole::Tertiary

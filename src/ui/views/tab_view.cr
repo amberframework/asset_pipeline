@@ -51,6 +51,7 @@ module UI
     # default :system_resolved (SwiftUI's `.toolbarBackground(.bar, for:)`
     # handles tab-bar chrome; AppleSemantic does NOT suppress that). To
     # apply a custom material, set this to a non-default semantic role.
+    # Applies before iOS 26 and macOS 26; from 26 on the system draws it.
     property material_semantic : Symbol? = nil
 
     def initialize(@tabs : Array(Tab) = [] of Tab, @selected_index : Int32 = 0)

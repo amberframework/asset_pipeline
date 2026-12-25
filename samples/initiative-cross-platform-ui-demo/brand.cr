@@ -64,7 +64,7 @@ module InitiativeDemo
   end
 
   # The demo's one set of Tokens, with the demo brand in it. A method, so
-  # each render gets its own copy; that costs one struct allocation. On iOS
+  # each render gets its own copy; that costs a few small objects. On iOS
   # the brand colors it reads are constants that `cascade_init` in
   # ios/bridge.cr computes, by running the app's startup code once.
   def self.brand_tokens : UI::DesignTokens::Tokens

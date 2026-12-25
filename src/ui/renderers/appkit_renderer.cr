@@ -3207,7 +3207,7 @@
           stack = alloc_init("NSStackView")
           LibObjCBridge.objc_send_long(stack, sel("setOrientation:"), 0_i64)
           LibObjCBridge.objc_send_1d(stack, sel("setSpacing:"), 6.0)
-          LibObjCBridge.objc_send_long(stack, sel("setAlignment:"), 9_i64)
+          LibObjCBridge.objc_send_long(stack, sel("setAlignment:"), 10_i64) # NSLayoutAttributeCenterY
 
           outer_handle = ObjC.owned(stack, label: "NSStackView[path-control]")
           outer_native = NativeView.new(outer_handle)
@@ -3216,7 +3216,7 @@
             segment = alloc_init("NSStackView")
             LibObjCBridge.objc_send_long(segment, sel("setOrientation:"), 0_i64)
             LibObjCBridge.objc_send_1d(segment, sel("setSpacing:"), 4.0)
-            LibObjCBridge.objc_send_long(segment, sel("setAlignment:"), 9_i64)
+            LibObjCBridge.objc_send_long(segment, sel("setAlignment:"), 10_i64) # NSLayoutAttributeCenterY
 
             segment_handle = ObjC.owned(segment, label: "NSStackView[path-control-segment]")
             segment_native = NativeView.new(segment_handle)

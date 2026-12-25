@@ -11,8 +11,7 @@ module InitiativeDemo
       root = UI::VStack.new(spacing: 20.0)
       root.alignment = UI::Alignment::Leading
       root.padding = UI::EdgeInsets.new(top: 20.0, trailing: 24.0, bottom: 24.0, leading: 24.0)
-      root.minimum_width = 320.0
-      root.maximum_width = 600.0
+      inner = InitiativeDemo.fit_column(root, 600.0)
       root.accessibility_label = "Settings screen"
       root.test_id = "demo-settings-root"
 
@@ -21,7 +20,7 @@ module InitiativeDemo
       root << header.as(UI::View)
 
       # Toggle row.
-      toggle_row = build_row("Notifications") do
+      toggle_row = build_row("Notifications", inner) do
         t = UI::Toggle.new("", state.notifications_enabled) { |v| state.notifications_enabled = v }
         t.accessibility_label = "Notifications toggle"
         t.test_id = "demo-settings-notifications"
@@ -30,7 +29,7 @@ module InitiativeDemo
       root << toggle_row
 
       # Segmented control row.
-      seg_row = build_row("Appearance") do
+      seg_row = build_row("Appearance", inner) do
         seg = UI::SegmentedControl.new(["Auto", "Light", "Dark"], state.dark_mode_preference) do |idx|
           state.dark_mode_preference = idx
         end
@@ -41,7 +40,7 @@ module InitiativeDemo
       root << seg_row
 
       # Picker row.
-      pick_row = build_row("Locale") do
+      pick_row = build_row("Locale", inner) do
         p = UI::Picker.new(["English (US)", "English (UK)", "Spanish", "Japanese"], 0)
         p.style = UI::PickerStyle::Menu
         p.accessibility_label = "Locale picker"
@@ -55,13 +54,18 @@ module InitiativeDemo
       slide_label.font = UI::Font.new(size: 15.0, weight: :semibold)
       root << slide_label.as(UI::View)
       s = UI::Slider.new(0.0, 1.0, state.volume)
+      {% if flag?(:ios) %}
+        # SwiftUI's slider has no width of its own in a leading-aligned stack.
+        s.minimum_width = inner
+        s.maximum_width = inner
+      {% end %}
       s.on_change = ->(v : Float64) { state.volume = v }
       s.accessibility_label = "Volume slider"
       s.test_id = "demo-settings-volume"
       root << s.as(UI::View)
 
       # Color picker row.
-      cp_row = build_row("Accent color") do
+      cp_row = build_row("Accent color", inner) do
         cp = UI::ColorPicker.new
         cp.selected_color = UI::Color.new(r: 0.30, g: 0.55, b: 0.62)
         cp.accessibility_label = "Accent color picker"
@@ -88,8 +92,8 @@ module InitiativeDemo
       root.as(UI::View)
     end
 
-    private def build_row(label_text : String, &control_block : -> UI::View) : UI::View
-      h = UI::HStack.new(spacing: 12.0)
+    private def build_row(label_text : String, width : Float64, &control_block : -> UI::View) : UI::View
+      h = InitiativeDemo.control_row(width)
       h.alignment = UI::Alignment::Center
       label = UI::Label.new(label_text)
       label.font = UI::Font.new(size: 15.0, weight: :semibold)
