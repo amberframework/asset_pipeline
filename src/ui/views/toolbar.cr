@@ -20,6 +20,7 @@ module UI
     # Phase 5 v2 — Apple semantic material override. nil = HIG-canonical
     # default :system_resolved (SwiftUI's `.toolbarBackground(.bar, for:)`
     # handles toolbar chrome).
+    # Applies before iOS 26 and macOS 26; from 26 on the system draws it.
     property material_semantic : Symbol? = nil
 
     def initialize(@title : String? = nil)
