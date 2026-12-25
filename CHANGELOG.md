@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.44.4 (2026-12-25)
+
+This release repairs native Mac and iPhone views, and the Cascade sample app
+that 0.44.3 shipped with visible faults. An app's code stays the same as with
+0.44.3, and so do Mica 0.10.6 and Beryl 0.2.10.
+
+### In your app
+
+- The prompt of a rounded text or password field starts inside its border on
+  Mac and iPhone, in line with the text a person types (#220).
+- iPhone cards with a stack inside grow to fit it (#221).
+- A large oval of glass no longer lies over the content of tab views, split
+  view sidebars, sheets, popovers and toolbar hosts on iOS 26 and macOS 26
+  (#272). The system draws their bars and backgrounds there.
+- Garbage collections stay short and between taps, from an app's first one on,
+  for screens that `UI::MountedScreen` patches on macOS (#268).
+  `UI::CollectionAfterRelease` waited until the collector had started a
+  collection by itself, which can be inside a tap; it now estimates when one is
+  near. Its thread also reads the data pages of the program and its macOS
+  libraries before it collects. Collections come somewhat more often. A screen
+  mounted again on every tap can still see one inside a tap.
+- `UI::CollectionAfterRelease` no longer takes a garbage collection it started
+  itself for the collector's own. That made it collect several times too often
+  in an app with a busy run loop.
+- The floating label field compiles on an Intel Mac (#280).
+
+### In the Cascade sample app
+
+- On iPhone, the Sign in button and the other brand-colored controls are
+  visible again, the dashboard shows its cards, the app has a launch screen,
+  and every screen fits the phone's width (#221).
+- On the Mac, the path control lies on one line and paragraphs show in full (#221).
+
+### Upgrading
+
+Set asset_pipeline to `version: 0.44.4` (or the release commit) in your
+`shard.yml`, then run `minecart update asset_pipeline`. An iPhone app that draws a view before Crystal's startup code has run
+can still show invisible brand colors; the sample's `ios/bridge.cr` shows the
+order that works (#224).
+
 ## 0.44.3 (2026-12-23)
 
 An app that depends on asset_pipeline downloads much less. The package tree
