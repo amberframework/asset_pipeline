@@ -23,6 +23,13 @@ public class StepperFacade: NSObject {
                     step: step)
         )
 
+        if let name = overrides.labelIcon, let icon = APSKIconName(rawValue: name) {
+            let stepper = content
+            content = AnyView(HStack {
+                APSKControlGlyph(icon)
+                stepper
+            })
+        }
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(DoubleHost(storage: storage, content: content))
     }

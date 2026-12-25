@@ -65,7 +65,10 @@ struct SliderDoubleHost: View {
 
     var body: some View {
         let slider: AnyView
-        if let step = overrides.step, step.doubleValue > 0 {
+        if let name = overrides.knobIcon, let icon = APSKIconName(rawValue: name) {
+            slider = AnyView(GlyphSlider(value: $storage.value, range: minimum...maximum,
+                                         step: overrides.step?.doubleValue ?? 0, icon: icon))
+        } else if let step = overrides.step, step.doubleValue > 0 {
             slider = AnyView(
                 Slider(
                     value: $storage.value,
