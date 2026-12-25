@@ -24,8 +24,13 @@ import AppKit
 
 final class SnapshotTests: XCTestCase {
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // Text and controls draw differently on another macOS and at another
+        // screen scale, so the references hold for the Mac that made them:
+        // GitHub's macos-26 image, where the release check sets this.
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["AP_PICTURE_TESTS"] == "1",
+                          "the reference pictures are for GitHub's macos-26 image; set AP_PICTURE_TESTS=1 there")
         APSKRuntime.clearBrandTint()
         // Toggle this to `true` once when you want to regenerate baselines
         // (also pass `isRecording = true` per call).
@@ -46,7 +51,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "default_button_macos")
+        assertSnapshot(of: view, as: Self.picture, named: "default_button_macos")
         #endif
     }
 
@@ -66,7 +71,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "default_button_ios")
+        assertSnapshot(of: view, as: Self.picture, named: "default_button_ios")
         #endif
     }
 
@@ -87,7 +92,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "background_override_ios")
+        assertSnapshot(of: view, as: Self.picture, named: "background_override_ios")
         #endif
     }
 
@@ -104,7 +109,7 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 160, height: 48)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "corner_radius_zero_ios")
+        assertSnapshot(of: view, as: Self.picture, named: "corner_radius_zero_ios")
         #endif
     }
 
@@ -119,17 +124,25 @@ final class SnapshotTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 240, height: 160)
         layoutForSnapshot(view)
         #if canImport(AppKit)
-        assertSnapshot(of: view, as: .image, named: "glass_default_ios26")
+        assertSnapshot(of: view, as: Self.picture, named: "glass_default_ios26")
         #endif
     }
 
     // MARK: - Helpers
+
+    #if canImport(AppKit)
+    /// One pixel in a thousand may differ (a changed corner is more), and a
+    /// color by an amount the eye cannot tell apart.
+    private static let picture = Snapshotting<NSView, NSImage>.image(precision: 0.999, perceptualPrecision: 0.98)
+    #endif
 
     /// Force the hosting view through a layout pass so its content is
     /// drawn before snapshot capture. Without this, the bitmap caches a
     /// zero-content state and the baseline PNG is blank.
     private func layoutForSnapshot(_ view: APSKPlatformView) {
         #if canImport(AppKit)
+        // The light appearance, whatever this Mac shows.
+        view.appearance = NSAppearance(named: .aqua)
         // NSHostingView needs an explicit layout pass after sizing.
         view.layoutSubtreeIfNeeded()
         view.needsDisplay = true

@@ -146,6 +146,20 @@ jobs:
           MACOS_MINIMUM: "26.0"
         run: bash scripts/ci_ui_capture_spec.sh
 
+  test-swift:
+    name: Swift package tests (macOS)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - name: Run the tests of AssetPipelineSwiftKit
+        env:
+          AP_WINDOW_TESTS: "1"
+          AP_PICTURE_TESTS: "1"
+        run: bash scripts/ci_ui_specs.sh test-swift
+
   test-ios:
     name: iOS native specs (placeholder, 0 examples)
     needs: macos-decision
@@ -310,7 +324,7 @@ jobs:
 
   macos:
     name: macOS
-    needs: [macos-decision, test-web-macos, test-macos, test-ios, build-web, build-macos, build-ios, audit-web, audit-macos, audit-ios]
+    needs: [macos-decision, test-web-macos, test-macos, test-swift, test-ios, build-web, build-macos, build-ios, audit-web, audit-macos, audit-ios]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

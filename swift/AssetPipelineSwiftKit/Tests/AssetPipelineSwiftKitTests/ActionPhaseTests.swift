@@ -83,14 +83,18 @@ final class ActionPhaseTests: XCTestCase {
         let phase = APSKActionPhaseState()
         phase.runsActions = true
         XCTAssertTrue(phase.begin())
-        pumpMainRunloop(0.06)
+        // The main thread is held past the first timer's deadline (80 ms), so
+        // that timer is due and has not run when the second action begins.
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(phase.phase, .pending)
         phase.finish(.changed, message: nil)
         XCTAssertTrue(phase.begin())
-        // 50 ms after the second begin, the first timer's deadline has passed.
-        pumpMainRunloop(0.05)
-        XCTAssertEqual(phase.phase, .pending)
-        pumpMainRunloop(0.08)
+        let started = Date()
+        while phase.phase == .pending && Date().timeIntervalSince(started) < 1.0 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
         XCTAssertEqual(phase.phase, .busy)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.079, "busy came from the second action's own timer")
     }
 
     func testAControlRenderedDuringAnActionShowsBusyThenTheOutcome() {
