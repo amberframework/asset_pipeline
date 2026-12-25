@@ -209,8 +209,11 @@ final class EffectStateHooksTests: XCTestCase {
         let phase = APSKActionPhaseState()
         phase.runsActions = true
         XCTAssertTrue(phase.begin())
-        while phase.phase != .busy { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) }
-        let busyAt = Date()
+        var busyAt = Date()
+        while phase.phase != .busy {
+            busyAt = Date() // before busy starts, so a busy Mac cannot shorten the measured floor
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
         phase.finish(.success, message: nil)
         XCTAssertEqual(phase.phase, .busy, "an outcome 0 ms into busy waits for the floor")
         while phase.phase == .busy && Date().timeIntervalSince(busyAt) < 1 {

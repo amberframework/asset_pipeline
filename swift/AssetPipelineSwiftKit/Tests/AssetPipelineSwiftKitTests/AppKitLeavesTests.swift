@@ -1041,24 +1041,29 @@ final class AppKitLeavesTests: XCTestCase {
             let well = try XCTUnwrap(view.well)
             let swatch = NSView(frame: NSRect(x: 180, y: 40, width: 16, height: 16))
             swatch.wantsLayer = true
-            swatch.effectiveAppearance.performAsCurrentDrawingAppearance { swatch.layer?.backgroundColor = NSColor.systemRed.cgColor }
             window.contentView?.addSubview(swatch)
+            // In the window first: before that, the swatch has the Mac's own
+            // appearance, and light and dark have different system reds.
+            swatch.effectiveAppearance.performAsCurrentDrawingAppearance { swatch.layer?.backgroundColor = NSColor.systemRed.cgColor }
             state.actionPhase.runsActions = true
             well.toggle.state = .on
             view.flipped(well.toggle)
             XCTAssertFalse(well.showsError)
             state.actionPhase.finish(.failure, message: "Could not save")
             state.apskSetValueProgrammatically(false)
-            pumpMainRunloop(0.5)
-            XCTAssertTrue(well.showsError)
-            XCTAssertFalse(view.look.errorLine.isHidden, "the message still shows underneath")
-            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
             // The ring, just outside the track along its top edge.
             // The system red as this screen draws it (the swatch), so the
             // display's color profile drops out.
-            let ring = screenColor(image, at: well.convert(NSPoint(x: well.bounds.midX, y: 1), to: nil), in: window)
-            let red = screenColor(image, at: NSPoint(x: swatch.frame.midX, y: swatch.frame.midY), in: window)
-            XCTAssertLessThan(distance(ring, red), 0.04, "\(appearance.rawValue): ring \(ring) is not the system red \(red)")
+            func ringAndRed(_ image: NSBitmapImageRep) -> (ring: RGB, red: RGB) {
+                (screenColor(image, at: well.convert(NSPoint(x: well.bounds.midX, y: 1), to: nil), in: window),
+                 screenColor(image, at: NSPoint(x: swatch.frame.midX, y: swatch.frame.midY), in: window))
+            }
+            let image = try captureOnce(window, with: capture) { let c = ringAndRed($0); return distance(c.ring, c.red) < 0.02 }
+            XCTAssertTrue(well.showsError)
+            XCTAssertFalse(view.look.errorLine.isHidden, "the message still shows underneath")
+            let (ring, red) = ringAndRed(image)
+            // Light and dark system red are 0.04 apart on screen.
+            XCTAssertLessThan(distance(ring, red), 0.02, "\(appearance.rawValue): ring \(ring) is not the system red \(red)")
             // The off track (knob at the leading end) over the tint reads red:
             // red leads green and blue.
             let trackPoint = NSPoint(x: well.bounds.maxX - APSKAppKitSwitchWell.markOutset - 8, y: well.bounds.midY)
@@ -1068,9 +1073,8 @@ final class AppKitLeavesTests: XCTestCase {
             well.toggle.state = .on
             view.flipped(well.toggle)
             XCTAssertFalse(well.showsError)
-            pumpMainRunloop(0.5)
-            let cleared = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
-            let ringAfter = screenColor(cleared, at: well.convert(NSPoint(x: well.bounds.midX, y: 1), to: nil), in: window)
+            let cleared = try captureOnce(window, with: capture) { distance(ringAndRed($0).ring, red) > 0.2 }
+            let ringAfter = ringAndRed(cleared).ring
             XCTAssertGreaterThan(distance(ringAfter, red), 0.2, "\(appearance.rawValue): the ring \(ringAfter) still reads red after the next flip")
             window.orderOut(nil)
         }
@@ -1134,6 +1138,20 @@ private func distance(_ a: RGB, _ b: RGB) -> CGFloat {
 private func screenColor(_ image: NSBitmapImageRep, at point: NSPoint, in window: NSWindow) -> RGB {
     let scale = CGFloat(image.pixelsWide) / window.frame.width
     return rgb(image.colorAt(x: Int(point.x * scale), y: Int((window.frame.height - point.y) * scale))!)
+}
+
+/// The first capture of *window* that *settled* accepts, taken half a second
+/// from now at the earliest, so a state that does not last is caught, and 3
+/// seconds later at the latest: a busy Mac can still be fading long after
+/// the fade's own duration.
+private func captureOnce(_ window: NSWindow, with capture: (NSWindow) -> CGImage?, settled: (NSBitmapImageRep) -> Bool) throws -> NSBitmapImageRep {
+    pumpMainRunloop(0.5)
+    let end = Date().addingTimeInterval(3)
+    while true {
+        pumpMainRunloop(0.05)
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+        if settled(image) || Date() >= end { return image }
+    }
 }
 
 /// The mean per-channel difference over *frame* (window coordinates)
