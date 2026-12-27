@@ -5,6 +5,10 @@ repository: https://github.com/amberframework/asset_pipeline
 crystal: ">= 1.20.0, < 2.0"
 license: MIT
 
+targets:
+  webmcp_sample:
+    main: server.cr
+
 dependencies:
   amber:
     github: amberframework/amber
