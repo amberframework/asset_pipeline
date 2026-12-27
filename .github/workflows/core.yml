@@ -159,6 +159,7 @@ jobs:
         run: |
           bash scripts/install_archives_test.sh
           ruby scripts/ci_archive_workflow_test.rb
+          ruby scripts/archive_jobs_test.rb
 
       - &install-linux-tools
         name: Install verified crystal-alpha and Minecart
