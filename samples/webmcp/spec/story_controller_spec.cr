@@ -91,31 +91,37 @@ describe StoryController do
       end
     end
 
-    context "just past the boundary of the 64-byte budget" do
+    context "just past the boundary of the declared body length" do
       it "refuses a preview one byte over the document budget" do
         request = lookup_request(editor_headers, "{ }".ljust(65), "/stories/preview")
         result = dispatch(request)
         result.status.should eq(HTTP::Status::BAD_REQUEST)
-        result.body.should_not contain("Review chapter one")
+        result.body.should eq("Request parameters exceed the max_document_body_bytes limit of 64.")
       end
-    end
 
-    it "refuses a preview with no declared length" do
-      request = lookup_request(editor_headers, "{ }", "/stories/preview")
-      request.headers.delete("Content-Length")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      it "refuses a preview with no declared length" do
+        request = lookup_request(editor_headers, "{ }", "/stories/preview")
+        request.headers.delete("Content-Length")
+        result = dispatch(request)
+        result.status.should eq(HTTP::Status::BAD_REQUEST)
+        result.body.should be_empty
+      end
     end
 
     it "checks access when the caller overrides the default" do
       request = lookup_request(editor_headers, %({"story_id":254}), "/stories/preview")
-      dispatch(request).status.should eq(HTTP::Status::FORBIDDEN)
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::FORBIDDEN)
+      result.body.should be_empty
     end
 
     it "accepts an explicit maximum ID and checks access at zero" do
       request = lookup_request(editor_headers, %({"story_id":255}), "/stories/preview")
       dispatch(request).status.should eq(HTTP::Status::OK)
       first = lookup_request(editor_headers, %({"story_id":0}), "/stories/preview")
-      dispatch(first).status.should eq(HTTP::Status::FORBIDDEN)
+      result = dispatch(first)
+      result.status.should eq(HTTP::Status::FORBIDDEN)
+      result.body.should be_empty
     end
 
     it "requires the masked token even when the input has no fields" do
@@ -126,33 +132,93 @@ describe StoryController do
 
     it "refuses the two-byte object below the sample's minimum" do
       request = lookup_request(editor_headers, "{}", "/stories/preview")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
       request.params["_json"]?.should be_nil
     end
 
     it "refuses a missing body even when all fields have defaults" do
-      dispatch(lookup_request(editor_headers, "", "/stories/preview")).status.should eq(HTTP::Status::BAD_REQUEST)
+      request = lookup_request(editor_headers, "", "/stories/preview")
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      if request.params.responds_to?(:json_as)
+        result.body.should eq("The JSON request body is empty.")
+      else
+        result.body.should be_empty
+      end
     end
 
     it "refuses an ID one below the UInt8 minimum instead of applying the default" do
       request = lookup_request(editor_headers, %({"story_id":-1}), "/stories/preview")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
       request.params["_json"]?.should eq(%({"story_id":-1}))
     end
 
     it "refuses an ID one above the UInt8 maximum" do
       request = lookup_request(editor_headers, %({"story_id":256}), "/stories/preview")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
     end
 
     it "refuses a null ID instead of applying the default" do
       request = lookup_request(editor_headers, %({"story_id":null}), "/stories/preview")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
+    end
+  end
+
+  {"/stories/preview", "/stories/find"}.each do |path|
+    it "refuses a short stream at #{path} after the final byte" do
+      request = lookup_request(editor_headers, "{}", path)
+      request.headers["Content-Length"] = "3"
+      body = request.body
+      raise "Missing story stream" unless body.is_a?(StoryBody)
+      body.exhausted?.should be_false
+      result = dispatch(request)
+      body.exhausted?.should be_true
+      body.pos.should eq(2)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
+    end
+
+    {"€", "éé"}.each do |text|
+      it "reads the #{text.bytesize}-byte short Unicode input at #{path} just once" do
+        request = lookup_request(editor_headers, text, path)
+        body = request.body
+        raise "Missing story stream" unless body.is_a?(StoryBody)
+        body.pos.should eq(0)
+        body.exhausted?.should be_false
+        result = dispatch(request)
+        body.pos.should eq(text.bytesize)
+        body.exhausted?.should be_true
+        result.status.should eq(HTTP::Status::BAD_REQUEST)
+        if request.params.responds_to?(:json_as)
+          result.body.should eq("Invalid JSON request document.")
+        else
+          result.body.should be_empty
+        end
+      end
     end
   end
 
   describe "#find" do
     context "just past the boundary of a required story ID" do
+      it "refuses every permitted body length when the ID is absent" do
+        (3_u8..64_u8).each do |size|
+          document = "{\t}".ljust(size)
+          request = lookup_request(editor_headers, document)
+          result = dispatch(request)
+          result.status.should eq(HTTP::Status::BAD_REQUEST)
+          result.body.should be_empty
+          assert_empty_document(request, document)
+        end
+      end
+
       it "refuses a cached empty object because the story ID is required" do
         request = lookup_request(editor_headers, "{ }")
         result = dispatch(request)

@@ -159,8 +159,10 @@ to read the original bytes on Amber beta.26. An empty object contributes
 zero fields to the parsed parameters, including `_json`.
 The [earlier reader](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/router/parsers/json.cr)
 kept the document under `_json` for bodies longer than two characters.
-The sample checks that parameter first so both readers can serve a request
-whose input stream has reached EOF.
+The sample checks that parameter first. Amber introduced the shared
+document cache with the [typed `params.json_as` reader](https://github.com/amberframework/amber/commit/c3ef02b894c6e3f3862b6896df1e1db8479d7da7).
+On earlier versions a second read would touch the exhausted stream, so a
+missing parameter ends the request with HTTP 400.
 
 The preview tool sends `{ }` for a story with an omitted ID. The sample
 accepts a fixed-length body of 3 through 64 bytes, including valid JSON
@@ -178,15 +180,15 @@ uses the complete document so a quoted ID or extra field still fails validation.
 
 ```crystal
 private def cached_document : String?
-  length = request.content_length
-  return unless length && length >= 3_u8
-
-  document = request.params["_json"]? || request.read_document_body
-  document if document.bytesize == length
+  params = request.params
+  StoryDocument.read(request, params["_json"]?, params.responds_to?(:json_as))
 end
 ```
 
-Each action returns HTTP 400 when the helper returns nil. The sample
+The [document reader](../samples/webmcp/src/story_document.cr) selects one
+source using the declared body length, the parameter and the presence of
+Amber’s document cache. Each action returns HTTP 400 when the helper
+returns nil. The sample
 accepts the browser's fixed-length `application/json` POST, up to 64 bytes
 (`settings.params.max_document_body_bytes`). The route has no path parameters
 and rejects query strings because those parameters take precedence over JSON.

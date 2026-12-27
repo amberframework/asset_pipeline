@@ -1,5 +1,6 @@
 require "amber"
 require "../../../../src/asset_pipeline/web_mcp"
+require "../story_document"
 require "../story_lookup"
 require "../story_preview"
 require "../story_summary"
@@ -67,16 +68,10 @@ class StoryController < Amber::Controller::Base
   end
 
   private def cached_document : String?
-    # The preview tool sends three bytes for an empty object, even when
-    # the current Amber reader also accepts a two-byte document.
-    length = request.content_length
-    return unless length && length >= 3_u8
-
-    # Earlier Amber versions kept the document in _json. An empty object
-    # now has zero fields, and the request still holds the bytes read by CSRF.
-    document = request.params["_json"]? || request.read_document_body
-    # A submitted _json field can shadow the document with a shorter value.
-    document if document.bytesize == length
+    # Amber added params.json_as and the shared document cache together
+    # in c3ef02b8. On earlier versions another read would touch the stream.
+    params = request.params
+    StoryDocument.read(request, params["_json"]?, params.responds_to?(:json_as))
   end
 
   private def read_story(story_id : UInt8) : String

@@ -2,7 +2,7 @@ require "./src/controllers/story_controller"
 require "./src/require_editor"
 
 Amber::Server.configure do |settings|
-  settings.params.max_document_body_bytes = 64
+  settings.params.max_document_body_bytes = typeof(settings.params.max_document_body_bytes).new(StoryDocument::MAXIMUM_BYTES)
 
   pipeline :web do
     plug Amber::Pipe::Session.new
