@@ -5,6 +5,7 @@ module StoryDocument
   MINIMUM_BYTES =  3_u8
   MAXIMUM_BYTES = 64_u8
 
+  # Identifies the single available copy to check or refuses the read.
   enum Source : UInt8
     Refuse
     Parameter
@@ -18,10 +19,12 @@ module StoryDocument
     has_document_cache ? Source::Request : Source::Refuse
   end
 
-  # Returns a complete document or nil. A shorter _json field stays refused
-  # even when a second source could supply an entire document.
+  # Returns exactly the declared bytes or nil. The sample requires a single
+  # decimal Content-Length field (RFC 9110 section 8.6).
   def self.read(request : HTTP::Request, parameter : String?, has_document_cache : Bool) : String?
-    length = request.headers["Content-Length"]?.try &.to_u8?
+    header = request.headers["Content-Length"]?
+    return unless header && header.matches?(/\A[0-9]+\z/)
+    length = header.to_u8?
     document = case source(length, !parameter.nil?, has_document_cache)
                in .refuse?    then return
                in .parameter? then parameter

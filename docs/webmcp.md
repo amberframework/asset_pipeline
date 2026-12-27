@@ -187,8 +187,9 @@ end
 
 The [document reader](../samples/webmcp/src/story_document.cr) selects one
 source using the declared body length, the parameter and the presence of
-Amber’s document cache. Each action returns HTTP 400 when the helper
-returns nil. The sample
+Amber's document cache. The sample requires a single decimal
+`Content-Length` field and a document with exactly that many bytes.
+Each action returns HTTP 400 when the helper returns nil. The sample
 accepts the browser's fixed-length `application/json` POST, up to 64 bytes
 (`settings.params.max_document_body_bytes`). The route has no path parameters
 and rejects query strings because those parameters take precedence over JSON.

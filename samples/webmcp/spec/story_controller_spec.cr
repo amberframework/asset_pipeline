@@ -173,6 +173,37 @@ describe StoryController do
   end
 
   {"/stories/preview", "/stories/find"}.each do |path|
+    it "rejects the first extra byte of a complete story at #{path}" do
+      document = %({"story_id":255} )
+      request = lookup_request(editor_headers, document, path)
+      request.headers["Content-Length"] = "16"
+      body = request.body
+      raise "Missing story stream" unless body.is_a?(StoryBody)
+      body.exhausted?.should be_false
+      body.pos.should eq(0)
+      result = dispatch(request)
+      body.exhausted?.should be_true
+      body.pos.should eq(17)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
+    end
+
+    it "refuses a four-byte object declared as three at #{path}" do
+      request = lookup_request(editor_headers, "{  }", path)
+      request.headers["Content-Length"] = "3"
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should be_empty
+    end
+
+    it "enforces the budget at byte 65 even with 64 declared at #{path}" do
+      request = lookup_request(editor_headers, "{ }".ljust(65), path)
+      request.headers["Content-Length"] = "64"
+      result = dispatch(request)
+      result.status.should eq(HTTP::Status::BAD_REQUEST)
+      result.body.should eq("Request parameters exceed the max_document_body_bytes limit of 64.")
+    end
+
     it "refuses a short stream at #{path} after the final byte" do
       request = lookup_request(editor_headers, "{}", path)
       request.headers["Content-Length"] = "3"
