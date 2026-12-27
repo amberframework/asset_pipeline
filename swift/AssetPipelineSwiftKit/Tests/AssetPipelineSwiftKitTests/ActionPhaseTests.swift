@@ -88,8 +88,8 @@ final class ActionPhaseTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.1)
         XCTAssertEqual(phase.phase, .pending)
         phase.finish(.changed, message: nil)
+        let started = Date() // before the timer starts, so a busy Mac cannot shorten the measured wait
         XCTAssertTrue(phase.begin())
-        let started = Date()
         while phase.phase == .pending && Date().timeIntervalSince(started) < 1.0 {
             RunLoop.main.run(until: Date().addingTimeInterval(0.001))
         }
