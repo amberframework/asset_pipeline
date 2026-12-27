@@ -153,16 +153,22 @@ end
 [CSRF](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/pipes/csrf.cr#L53-L55)
 looks up `context.params["_csrf"]?` before checking `X-CSRF-TOKEN`. Even
 with the header present, that lookup can consume the request stream.
-Amber's [JSON parser](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/router/parsers/json.cr)
-reads through the configured document limit and caches the original JSON
-under `_json`. Decode that string into the strict input type. Reading
-`request.body` again can give the action an empty stream.
+When the request is an empty JSON object, use
+[`request.read_document_body`](https://github.com/amberframework/amber/blob/0ebea9c8314bcfc6a166840e43715888d6c68099/src/amber/router/request.cr#L173-L179)
+to read the original bytes on Amber beta.26. An empty object contributes
+zero fields to the parsed parameters, including `_json`.
+The [earlier reader](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/router/parsers/json.cr)
+kept the document under `_json` for bodies longer than two characters.
+The sample checks that parameter first. Amber introduced the shared
+document cache with the [typed `params.json_as` reader](https://github.com/amberframework/amber/commit/c3ef02b894c6e3f3862b6896df1e1db8479d7da7).
+On earlier versions a second read would touch the exhausted stream, so a
+missing parameter ends the request with HTTP 400.
 
-This Amber version only caches documents longer than two characters.
-For a tool with no required fields, the module sends an empty object as
-`{ }` so Amber caches all three bytes. A caller that posts directly to
-the sample must use the same spacing or other valid JSON whitespace.
-A missing body still returns HTTP 400.
+The preview tool sends `{ }` for a story with an omitted ID. The sample
+accepts a fixed-length body of 3 through 64 bytes, including valid JSON
+whitespace. The three-byte object previews story 255. The same object
+returns HTTP 400 for lookup, which requires an ID. A missing body, `{}`
+or a body of 65 bytes returns HTTP 400 on either route.
 
 Crystal's JSON decoder applies a non-nil field's default to an explicit
 `null` as well as an omitted field. The preview action checks Amber's cached
@@ -173,21 +179,17 @@ The [story action](../samples/webmcp/src/controllers/story_controller.cr)
 uses the complete document so a quoted ID or extra field still fails validation.
 
 ```crystal
-def find : String
-  document = request.params["_json"]?
-  return refuse(:bad_request) unless document && document.bytesize == request.content_length
-
-  query = StoryLookup.from_json(document)
-  return refuse(:forbidden) unless query.story_id == 255_u8
-
-  response.content_type = "application/json"
-  StorySummary.new(query.story_id, "Review chapter one").to_json
-rescue JSON::ParseException
-  refuse(:bad_request)
+private def cached_document : String?
+  params = request.params
+  StoryDocument.read(request, params["_json"]?, params.responds_to?(:json_as))
 end
 ```
 
-Here `refuse` sets the HTTP status and returns an empty string. The sample
+The [document reader](../samples/webmcp/src/story_document.cr) selects one
+source using the declared body length, the parameter and the presence of
+Amber's document cache. The sample requires a single decimal
+`Content-Length` field and a document with exactly that many bytes.
+Each action returns HTTP 400 when the helper returns nil. The sample
 accepts the browser's fixed-length `application/json` POST, up to 64 bytes
 (`settings.params.max_document_body_bytes`). The route has no path parameters
 and rejects query strings because those parameters take precedence over JSON.

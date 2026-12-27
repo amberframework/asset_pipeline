@@ -1,5 +1,6 @@
 require "amber"
 require "../../../../src/asset_pipeline/web_mcp"
+require "../story_document"
 require "../story_lookup"
 require "../story_preview"
 require "../story_summary"
@@ -67,9 +68,10 @@ class StoryController < Amber::Controller::Base
   end
 
   private def cached_document : String?
-    document = request.params["_json"]?
-    # A JSON field named _json can replace the cache entry with a shorter value.
-    document if document && document.bytesize == request.content_length
+    # Amber added params.json_as and the shared document cache together
+    # in c3ef02b8. On earlier versions another read would touch the stream.
+    params = request.params
+    StoryDocument.read(request, params["_json"]?, params.responds_to?(:json_as))
   end
 
   private def read_story(story_id : UInt8) : String
