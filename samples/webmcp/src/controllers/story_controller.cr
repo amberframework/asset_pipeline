@@ -67,9 +67,16 @@ class StoryController < Amber::Controller::Base
   end
 
   private def cached_document : String?
-    document = request.params["_json"]?
-    # A JSON field named _json can replace the cache entry with a shorter value.
-    document if document && document.bytesize == request.content_length
+    # The preview tool sends three bytes for an empty object, even when
+    # the current Amber reader also accepts a two-byte document.
+    length = request.content_length
+    return unless length && length >= 3_u8
+
+    # Earlier Amber versions kept the document in _json. An empty object
+    # now has zero fields, and the request still holds the bytes read by CSRF.
+    document = request.params["_json"]? || request.read_document_body
+    # A submitted _json field can shadow the document with a shorter value.
+    document if document.bytesize == length
   end
 
   private def read_story(story_id : UInt8) : String

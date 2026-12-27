@@ -30,6 +30,15 @@ private def lookup_request(headers : HTTP::Headers, document : String = %({"stor
   HTTP::Request.new("POST", path, headers, StoryBody.new(document))
 end
 
+# Checks the exact bytes retained by either Amber reader after CSRF consumed the stream.
+private def assert_empty_document(request : HTTP::Request, expected : String) : Nil
+  if original = request.params["_json"]?
+    original.should eq(expected)
+  else
+    request.read_document_body.should eq(expected)
+  end
+end
+
 describe StoryController do
   describe "loopback access" do
     it "refuses a neighboring Host before starting an editor session" do
@@ -55,12 +64,46 @@ describe StoryController do
   end
 
   describe "#preview" do
-    it "decodes the default story from the smallest empty object Amber caches" do
+    context "at the boundary of the three-byte minimum" do
+      it "decodes the default story from the smallest accepted empty object" do
+        request = lookup_request(editor_headers, "{ }", "/stories/preview")
+        body = request.body
+        raise "Missing story stream" unless body.is_a?(StoryBody)
+        body.pos.should eq(0)
+        body.exhausted?.should be_false
+        result = dispatch(request)
+        body.pos.should eq(3)
+        body.exhausted?.should be_true
+        assert_empty_document(request, "{ }")
+        result.status.should eq(HTTP::Status::OK)
+        result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+      end
+    end
+
+    it "keeps the original bytes and the default story at every accepted body length" do
+      (3_u8..64_u8).each do |size|
+        document = "{\t}".ljust(size)
+        request = lookup_request(editor_headers, document, "/stories/preview")
+        result = dispatch(request)
+        result.status.should eq(HTTP::Status::OK)
+        result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+        assert_empty_document(request, document)
+      end
+    end
+
+    context "just past the boundary of the 64-byte budget" do
+      it "refuses a preview one byte over the document budget" do
+        request = lookup_request(editor_headers, "{ }".ljust(65), "/stories/preview")
+        result = dispatch(request)
+        result.status.should eq(HTTP::Status::BAD_REQUEST)
+        result.body.should_not contain("Review chapter one")
+      end
+    end
+
+    it "refuses a preview with no declared length" do
       request = lookup_request(editor_headers, "{ }", "/stories/preview")
-      result = dispatch(request)
-      request.params["_json"]?.should eq("{ }")
-      result.status.should eq(HTTP::Status::OK)
-      result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+      request.headers.delete("Content-Length")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
     end
 
     it "checks access when the caller overrides the default" do
@@ -81,10 +124,10 @@ describe StoryController do
       dispatch(lookup_request(headers, "{ }", "/stories/preview")).status.should eq(HTTP::Status::FORBIDDEN)
     end
 
-    it "refuses the two-byte object that Amber leaves uncached" do
+    it "refuses the two-byte object below the sample's minimum" do
       request = lookup_request(editor_headers, "{}", "/stories/preview")
       dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
-      request.params["_json"]?.should eq(nil)
+      request.params["_json"]?.should be_nil
     end
 
     it "refuses a missing body even when all fields have defaults" do
@@ -109,26 +152,32 @@ describe StoryController do
   end
 
   describe "#find" do
-    it "refuses a cached empty object because the story ID is required" do
-      request = lookup_request(editor_headers, "{ }")
-      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
-      request.params["_json"]?.should eq("{ }")
+    context "just past the boundary of a required story ID" do
+      it "refuses a cached empty object because the story ID is required" do
+        request = lookup_request(editor_headers, "{ }")
+        result = dispatch(request)
+        result.status.should eq(HTTP::Status::BAD_REQUEST)
+        result.body.should be_empty
+        assert_empty_document(request, "{ }")
+      end
     end
 
-    it "uses the original story ID after Amber CSRF exhausts the stream" do
-      document = %({"story_id":255}).ljust(64)
-      request = lookup_request(editor_headers, document)
-      body = request.body
-      raise "Missing story stream" unless body.is_a?(StoryBody)
-      body.pos.should eq(0)
-      body.exhausted?.should be_false
+    context "at the boundary of the 64-byte budget" do
+      it "uses the original story ID after Amber CSRF exhausts the stream" do
+        document = %({"story_id":255}).ljust(64)
+        request = lookup_request(editor_headers, document)
+        body = request.body
+        raise "Missing story stream" unless body.is_a?(StoryBody)
+        body.pos.should eq(0)
+        body.exhausted?.should be_false
 
-      result = dispatch(request)
-      body.exhausted?.should be_true
-      body.pos.should eq(document.bytesize)
-      request.params["_json"]?.should eq(document)
-      result.status.should eq(HTTP::Status::OK)
-      result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+        result = dispatch(request)
+        body.exhausted?.should be_true
+        body.pos.should eq(document.bytesize)
+        request.params["_json"]?.should eq(document)
+        result.status.should eq(HTTP::Status::OK)
+        result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+      end
     end
 
     it "refuses a missing token" do
