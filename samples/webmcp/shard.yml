@@ -8,4 +8,4 @@ license: MIT
 dependencies:
   amber:
     github: amberframework/amber
-    commit: a845d274d6f7812361c40036d38035ad5de1fa08
+    commit: 09854e075a0730fcf19fcf3b23e747064a49a58d

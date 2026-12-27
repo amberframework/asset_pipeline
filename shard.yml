@@ -19,7 +19,7 @@ dependencies:
     version: "0.10.6"
   beryl:
     github: amberframework/beryl
-    version: "0.2.10"
+    version: "0.2.14"
 
 # Assistant docs Minecart installs into an application. apple-hig installs as
 # text and links each picture to Apple's page.
