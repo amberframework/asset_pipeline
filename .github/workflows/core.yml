@@ -117,6 +117,12 @@ jobs:
       - name: Run the complete web suite
         run: make test-web CRYSTAL=crystal SHARDS=shards
 
+      # This positive control expects upstream Digest::SHA256 to import OpenSSL.
+      # The release compiler implements it in Beryl. Keep the web suite above on alpha.
+      - name: Install stock Crystal for the OpenSSL linkage control
+        if: matrix.crystal_version == '1.22.3-incremental-12'
+        run: bash scripts/ci_crystal.sh 1.22.3
+
       - name: Check that the default require links no PCRE2, OpenSSL SHA-256, libbrotli or libz
         env:
           CRYSTAL: crystal
@@ -150,7 +156,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Exercise the archive selection and refusal boundaries
-        run: bash scripts/install_archives_test.sh
+        run: |
+          bash scripts/install_archives_test.sh
+          ruby scripts/ci_archive_workflow_test.rb
 
       - &install-linux-tools
         name: Install verified crystal-alpha and Minecart
