@@ -112,7 +112,7 @@ describe StoryDocument do
 
     context "just past the boundary of the header's storage type" do
       it "refuses 256 and malformed lengths before accessing the body" do
-        {"256", "18446744073709551616", "-1", "+3", " 3 ", " 3", "3 ", "3\t", "3\n", "3x", "3,3", "３", ""}.each do |header|
+        {"256", "18446744073709551616", "-1", "+3", " 3 ", " 3", "3 ", "3\t", "3x", "3,3", "３", ""}.each do |header|
           body = StoryBody.new("{ }")
           request = HTTP::Request.new("POST", "/", HTTP::Headers.new, body)
           request.headers["Content-Length"] = header
@@ -121,6 +121,16 @@ describe StoryDocument do
           body.exhausted?.should be_false
           body.pos.should eq(0)
         end
+      end
+
+      it "refuses a newline while constructing the header" do
+        body = StoryBody.new("{ }")
+        request = HTTP::Request.new("POST", "/", HTTP::Headers.new, body)
+        expect_raises(ArgumentError, "Header content contains invalid character '\\n'") do
+          request.headers["Content-Length"] = "3\n"
+        end
+        body.exhausted?.should be_false
+        body.pos.should eq(0)
       end
     end
 
