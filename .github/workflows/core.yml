@@ -21,14 +21,8 @@ concurrency:
 
 # Every action is pinned by full commit SHA, and every compiler is an exact
 # Crystal release whose archive is checked against its sha256 before it runs.
-# Mica and Beryl install from the committed shard.lock with --frozen. Stock
-# shards (the web, Windows and tap-latency jobs) installs exactly the commit
-# each lock entry names but does not read its checksum. The lock-checksums job
-# installs with Minecart (shards-alpha), itself pinned by version and sha256;
-# Minecart checks every sha256-v2 checksum in shard.lock and fails on a
-# mismatch, and the job proves that by running it on a copy of the lock with
-# one checksum altered. To move to a new Crystal or Minecart release, update
-# the version and its archive hash together.
+# The stock floor and Windows build use upstream shards. Primary jobs use
+# the verified release pair. The checksum job also tests an altered lock.
 
 jobs:
   # macOS runs only at release time (tags, release/** branches, manual runs)
@@ -103,14 +97,19 @@ jobs:
           - os: ubuntu-24.04
             crystal_version: 1.19.0
           - os: ubuntu-24.04
-            crystal_version: 1.22.3
+            crystal_version: 1.22.3-incremental-12
 
     steps: &web-steps
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal ${{ matrix.crystal_version }} (sha256-verified)
+      - name: Install the declared stock floor
+        if: matrix.crystal_version == '1.19.0'
         run: bash scripts/ci_crystal.sh "${{ matrix.crystal_version }}"
+
+      - name: Install verified crystal-alpha and Minecart
+        if: matrix.crystal_version == '1.22.3-incremental-12'
+        run: bash scripts/install_archives.sh
 
       - name: Install Mica and Beryl from shard.lock
         run: make dependencies SHARDS=shards
@@ -139,50 +138,28 @@ jobs:
           - os: macos-latest
             crystal_version: 1.19.0
           - os: macos-latest
-            crystal_version: 1.22.3
+            crystal_version: 1.22.3-incremental-12
 
     steps: *web-steps
 
   lock-checksums:
     name: shard.lock checksums (Minecart, --frozen)
     runs-on: ubuntu-24.04
-    env: &verified-linux-tools
-      # The x86_64 Linux bottle of the amberframework/amber_cli tap's minecart
-      # formula, revision 5 (source tag v2025.11.25.10, commit
-      # 3f64555a923f8e9f6a61b99d99d81b607a2ff7c4); the formula names this sha256.
-      MINECART_VERSION: 2025.11.25.10_5
-      MINECART_BOTTLE: minecart-2025.11.25.10_5.x86_64_linux.bottle.3.tar.gz
-      MINECART_SHA256: 3cfe857550e333a71e21a18e65af9bf92e90821d4d0a3c350142b45d973c933e
-
     steps:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal and shards (sha256-verified)
-        run: bash scripts/ci_crystal.sh
+      - name: Exercise the archive selection and refusal boundaries
+        run: bash scripts/install_archives_test.sh
 
-      - &install-linux-minecart
-        name: Install Minecart (sha256-verified)
-        run: |
-          set -euo pipefail
-          bottle="$RUNNER_TEMP/$MINECART_BOTTLE"
-          curl -fsSL --retry 3 -o "$bottle" \
-            "https://github.com/amberframework/homebrew-amber_cli/releases/download/minecart-$MINECART_VERSION/$MINECART_BOTTLE"
-          echo "$MINECART_SHA256  $bottle" | shasum -a 256 -c -
-          tar -xzf "$bottle" -C "$RUNNER_TEMP"
-          # The bottle names Homebrew's loader as its interpreter and needs only
-          # libc, libm and libgcc_s, so it runs through the system loader.
-          {
-            echo '#!/bin/sh'
-            echo "exec /lib64/ld-linux-x86-64.so.2 $RUNNER_TEMP/minecart/$MINECART_VERSION/libexec/minecart \"\$@\""
-          } > "$RUNNER_TEMP/minecart-run"
-          chmod +x "$RUNNER_TEMP/minecart-run"
-          "$RUNNER_TEMP/minecart-run" --version
+      - &install-linux-tools
+        name: Install verified crystal-alpha and Minecart
+        run: bash scripts/install_archives.sh
 
       - name: Install Mica and Beryl with Minecart, checking every checksum
         env:
           CRYSTAL: crystal
-        run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
+        run: make dependencies SHARDS=minecart
 
       - name: Prove a wrong checksum fails the install
         env:
@@ -194,7 +171,7 @@ jobs:
           cp shard.yml shard.lock "$tampered/"
           ruby scripts/alter_lock_checksum.rb "$tampered/shard.lock" beryl
           cd "$tampered"
-          if "$RUNNER_TEMP/minecart-run" install --frozen; then
+          if minecart install --frozen; then
             echo "Minecart accepted a shard.lock whose beryl checksum was altered" >&2
             exit 1
           fi
@@ -207,58 +184,16 @@ jobs:
     name: WebMCP (headless Chrome)
     runs-on: ubuntu-24.04
     timeout-minutes: 14
-    env: *verified-linux-tools
     steps:
       - name: Check out the library
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
         with:
           persist-credentials: false
 
-      - name: Install crystal-alpha and LLVM 21 from verified archives
-        env:
-          ALPHA_VERSION: 1.22.3-incremental-10
-          ALPHA_SHA256: 07df945fd39a777dd93dfd3a1c514ea2f206ebd33d27cdfd3fe9d8367f57fb9e
-          LLVM_PACKAGE: libllvm21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
-          LLVM_SHA256: f1f058fff19f9d711c32b9efe5cd473dd2f0e7d5338d082fa5a25858322048cd
-          PATCHELF_PACKAGE: patchelf_0.18.0-1.1build1_amd64.deb
-          PATCHELF_SHA256: 962a43e33cd56061522554898557a038ccbb8aa4e1e0f421b2d6f6adf1f80c60
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          release="agent-crystal-$ALPHA_VERSION"
-          curl -fsSL --retry 3 -o alpha.tar.gz \
-            "https://github.com/crimson-knight/homebrew-agent-crystal/releases/download/$release/$release.x86_64_linux.bottle.1.tar.gz"
-          echo "$ALPHA_SHA256  alpha.tar.gz" | sha256sum -c -
-          curl -fsSL --retry 3 -o llvm.deb \
-            "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-21/$LLVM_PACKAGE"
-          echo "$LLVM_SHA256  llvm.deb" | sha256sum -c -
-          curl -fsSL --retry 3 -o patchelf.deb \
-            "https://archive.ubuntu.com/ubuntu/pool/universe/p/patchelf/$PATCHELF_PACKAGE"
-          echo "$PATCHELF_SHA256  patchelf.deb" | sha256sum -c -
-          tar -xzf alpha.tar.gz
-          dpkg-deb -x llvm.deb llvm
-          dpkg-deb -x patchelf.deb patchelf
-          # Codegen workers re-execute /proc/self/exe. Relocate the bottle
-          # so that path names the compiler itself even in child processes.
-          root="$RUNNER_TEMP/agent-crystal/$ALPHA_VERSION"
-          patchelf/usr/bin/patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 \
-            --set-rpath "$RUNNER_TEMP/llvm/usr/lib/x86_64-linux-gnu" "$root/libexec/agent-crystal-bin"
-          mkdir alpha-bin
-          cat > alpha-bin/crystal-alpha <<EOF
-          #!/bin/sh
-          export CRYSTAL_PATH="lib:$root/share/agent-crystal/src"
-          export CRYSTAL_LIBRARY_PATH="$root/libexec/gc/lib"
-          exec "$root/libexec/agent-crystal-bin" "\$@"
-          EOF
-          chmod +x alpha-bin/crystal-alpha
-          alpha-bin/crystal-alpha --version
-          echo "$RUNNER_TEMP/alpha-bin" >> "$GITHUB_PATH"
-          echo "CRYSTAL=crystal-alpha" >> "$GITHUB_ENV"
-
-      - *install-linux-minecart
+      - *install-linux-tools
 
       - name: Install locked library dependencies
-        run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
+        run: make dependencies SHARDS=minecart
 
       - name: Exercise the default compiler for WebMCP compile-error specs
         run: |
@@ -269,7 +204,7 @@ jobs:
         working-directory: samples/webmcp
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/minecart-run" install --frozen
+          minecart install --frozen
           /usr/bin/time -v crystal-alpha spec -Dwithout_mt
           /usr/bin/time -v crystal-alpha build -Dwithout_mt server.cr -o "$RUNNER_TEMP/story-sample"
 
