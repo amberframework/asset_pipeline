@@ -7,7 +7,8 @@ require "open3"
 abort "usage: ruby scripts/check_package.rb INSTALLED_DIRECTORY" unless ARGV.size == 1
 installed = File.realpath(ARGV.first)
 source = File.expand_path("..", __dir__)
-roots = %w[docs examples fixtures samples spec scripts spikes output .github]
+# Apps build with scripts/ (the native bridge) and read docs/ (the design system), so both stay.
+roots = %w[examples fixtures samples spec spikes output .github]
 rule = File.join(source, ".minecart-exclude")
 abort "package rule mismatch" unless File.file?(rule) && !File.symlink?(rule) && File.readlines(rule, chomp: true) == roots
 roots.each do |root|
