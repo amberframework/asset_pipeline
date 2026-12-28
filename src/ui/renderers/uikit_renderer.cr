@@ -334,9 +334,7 @@
       # invariant in `Populator.populate_button` skips every setter whose
       # backing property is still at its type default.
       #
-      # See `docs/initiative-cross-platform-ui/handoff/phase-03-stopped-early-2026-05-20.md`
-      # for the architectural decision context and the prior ~230-line
-      # UIButton implementation this replaces.
+      # This replaces the prior ~230-line UIButton implementation.
       # -----------------------------------------------------------------
       def visit(view : UI::Button)
         # 1. Allocate a fresh APSKButtonOverrides instance and populate it

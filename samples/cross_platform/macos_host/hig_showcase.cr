@@ -16,6 +16,7 @@
 # Build: see samples/cross_platform/macos_host/Makefile.
 
 require "json"
+require "./backdrop_file"
 require "../../../src/ui"
 require "../../../src/ui/validation_scenes"
 require "../../../src/ui/probes"
@@ -28,24 +29,8 @@ require "../../../src/ui/probes"
   def resolved_backdrop_path(slug : String, appearance : String) : String?
     return nil unless File.exists?(WORKLIST_PATH)
 
-    pages = JSON.parse(File.read(WORKLIST_PATH))["pages"].as_a?
-    return nil unless pages
-
-    page = pages.find do |page_json|
-      page_json["slug"]?.try(&.as_s?) == slug
-    end
-    return nil unless page
-
-    stem = page["backdrop"]?.try(&.as_s?)
-    return nil unless stem
-
-    macos_candidate = File.join(BACKDROPS_DIR, "#{stem}-macos-#{appearance}.png")
-    return macos_candidate if File.exists?(macos_candidate)
-
-    shared_candidate = File.join(BACKDROPS_DIR, "#{stem}-#{appearance}.png")
-    return shared_candidate if File.exists?(shared_candidate)
-
-    nil
+    worklist = BackdropFile::Worklist.from_json(File.read(WORKLIST_PATH))
+    BackdropFile.path_for(slug, appearance, worklist, BACKDROPS_DIR)
   end
 
   # ---------------------------------------------------------------------------

@@ -12,8 +12,8 @@ module UI
     # The output is deterministic: same input bytes → same output bytes.
     # Canonical CSS custom-property prefix is `--ap-*`. The previously-shipped
     # `--amber-*` alias block is NOT emitted in this phase or any later
-    # phase — the prefix change to `--ap-*` is total (see implementation.md
-    # §4.1 and the Architect's note in handoff/phase-01-architect-scope-deferral-2026-05-20.md).
+    # phase — the prefix change to `--ap-*` is total (see
+    # `docs/initiative-cross-platform-ui/phases/phase-01-design-token-foundation/implementation.md` §4.1).
     #
     # Output structure:
     #   :root { …light tokens… }

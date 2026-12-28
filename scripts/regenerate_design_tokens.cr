@@ -12,8 +12,7 @@ require "../src/ui/design_tokens/generators/apple_theme_colors"
 # `git diff --exit-code` to detect drift between the Crystal source of truth
 # and the committed dist files.
 #
-# Android XML generator is deferred per
-# `docs/initiative-cross-platform-ui/handoff/phase-01-architect-scope-deferral-2026-05-20.md`.
+# The Android XML generator is deferred.
 # Phase 6.12A adds an explicit per-target status report at the bottom so
 # the deferral is visible at the call site instead of buried in a comment.
 

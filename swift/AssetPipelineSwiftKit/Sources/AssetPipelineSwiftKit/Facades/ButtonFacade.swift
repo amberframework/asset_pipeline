@@ -222,7 +222,6 @@ private struct APSKButtonHost: View {
             // SYSTEM_ACCENT / `Tokens.default`), the stock
             // `.borderedProminent` chain runs unchanged so Voyager
             // continues to render with the macOS system accent.
-            // See `handoff/phase-06.12c-probe-findings.md` for evidence.
             #if os(macOS)
             if let activeTint = APSKRuntime.brandTint {
                 content = AnyView(

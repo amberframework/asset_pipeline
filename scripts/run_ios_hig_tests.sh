@@ -26,6 +26,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 IOS_DIR="$PROJECT_ROOT/samples/cross_platform/ios_host"
 WORKLIST="$PROJECT_ROOT/.claude/skills/apple-platform-guide/validation/worklist.json"
+BACKDROPS_DIR="$PROJECT_ROOT/.claude/skills/apple-platform-guide/validation/backdrops"
 SCREENSHOT_DIR="$PROJECT_ROOT/.claude/skills/apple-platform-guide/validation/screenshots"
 XCRESULT_DIR="$IOS_DIR/build/xcresults"
 
@@ -55,16 +56,30 @@ DESTINATION_POLL_DELAY="${DESTINATION_POLL_DELAY:-2}"
 # Preflight
 # ---------------------------------------------------------------------------
 
+command -v jq >/dev/null 2>&1 || fail "jq required (brew install jq)"
+[[ -f "$WORKLIST" ]] || fail "Worklist not found: $WORKLIST"
+
+if [[ -n "$ONLY_SLUG" ]]; then
+    SLUGS="$ONLY_SLUG"
+else
+    SLUGS="$(jq -r '.pages[] | select((.role == "component") or ((.status == "implemented") and (.ui_view != null) and (.validation_state != "skipped"))) | .slug' "$WORKLIST")"
+fi
+
+# The backdrop PNGs are build output. A run that includes a page with a backdrop
+# stops here until they exist. Some backdrops have only one appearance, so a
+# missing appearance of a generated set still means no backdrop.
+if [[ -z "${HIG_BACKDROP_PATH:-}" ]] && ! compgen -G "$BACKDROPS_DIR/*.png" >/dev/null; then
+    PAGES_WITH_BACKDROP="$(jq -r --arg slugs "$SLUGS" '.pages[] | select(.backdrop) | select(.slug | IN($slugs | split("\n")[])) | .slug' "$WORKLIST")"
+    [[ -z "$PAGES_WITH_BACKDROP" ]] || fail "no backdrops in $BACKDROPS_DIR; run: python3 $BACKDROPS_DIR/generate_backdrops.py"
+fi
+
 command -v xcodegen >/dev/null 2>&1 || {
     info "xcodegen not found; installing via brew..."
     command -v brew >/dev/null 2>&1 || fail "Homebrew required to auto-install xcodegen"
     brew install xcodegen
 }
 
-command -v jq >/dev/null 2>&1 || fail "jq required (brew install jq)"
 command -v xcodebuild >/dev/null 2>&1 || fail "xcodebuild required (install Xcode)"
-
-[[ -f "$WORKLIST" ]] || fail "Worklist not found: $WORKLIST"
 
 mkdir -p "$SCREENSHOT_DIR" "$XCRESULT_DIR"
 
@@ -255,17 +270,7 @@ info "Generating Xcode project..."
 ok "CrystalHIGHost.xcodeproj generated"
 
 # ---------------------------------------------------------------------------
-# 3. Collect slugs
-# ---------------------------------------------------------------------------
-
-if [[ -n "$ONLY_SLUG" ]]; then
-    SLUGS="$ONLY_SLUG"
-else
-    SLUGS="$(jq -r '.pages[] | select((.role == "component") or ((.status == "implemented") and (.ui_view != null) and (.validation_state != "skipped"))) | .slug' "$WORKLIST")"
-fi
-
-# ---------------------------------------------------------------------------
-# 4. Run tests per slug + extract screenshots
+# 3. Run tests per slug + extract screenshots
 # ---------------------------------------------------------------------------
 
 # Resolve a real iOS 26 simulator once and make sure xcodebuild can see it
@@ -277,8 +282,6 @@ ensure_simulator_ready
 # Two appearances per slug (iteration-16 acceptance bar). TEST_RUNNER_*
 # is the prefix xcodebuild forwards into the test-host process env.
 APPEARANCES=("light" "dark")
-
-BACKDROPS_DIR="$PROJECT_ROOT/.claude/skills/apple-platform-guide/validation/backdrops"
 
 for slug in $SLUGS; do
     for appearance in "${APPEARANCES[@]}"; do

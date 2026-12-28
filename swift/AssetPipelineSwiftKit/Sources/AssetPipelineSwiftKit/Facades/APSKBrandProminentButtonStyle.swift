@@ -6,8 +6,7 @@
 //   *system* accent color exclusively. Setting `.tint(brandColor)` on
 //   the button (or in the environment) is silently ignored — the
 //   background fill always resolves to the system accent. Confirmed
-//   empirically in `docs/initiative-cross-platform-ui/handoff/
-//   phase-06.12c-probe-findings.md`.
+//   by rendering the button with a custom tint.
 //
 //   iOS does not exhibit this divergence: `.tint(...) +
 //   .buttonStyle(.borderedProminent)` correctly recolors the prominent

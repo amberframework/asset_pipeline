@@ -35,12 +35,9 @@ module CrystalHIGHost::Bridge
     # (and the other probe class variables) returns the zero-init
     # value (nil) instead of "none", and `UI::Label.new(nil).text`
     # later crashes at field load (KERN_INVALID_ADDRESS at 0x4).
-    # Root cause is documented in
-    # docs/initiative-cross-platform-ui/handoff/phase-03-remediation-9-bx3-bx8-rootcause.md;
-    # this is the smallest fix Codex approved at Pre-fix Checkpoint 3.
     # The broader Crystal-iOS class-variable / class-constant init
     # gap (STDERR, Float::Printer::Dragonbox, arbitrary user class
-    # vars) is acknowledged as out-of-scope here — see same doc.
+    # vars) is out of scope here.
     UI::Probes::DismissProbe.reset
     UI::Probes::ToggleProbe.reset
     UI::Probes::SliderProbe.reset

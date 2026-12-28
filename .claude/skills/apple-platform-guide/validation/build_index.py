@@ -139,6 +139,10 @@ def render_hig_ref(row) -> str:
     ref = hig_ref_path(row)
     if ref:
         return f"<a href='{ref}'><img class='small' src='{ref}'></a>"
+    if row.get("hig_ref_image"):
+        # Apple's pictures are not in this repository; its page shows them.
+        page = f"https://developer.apple.com/design/human-interface-guidelines/{row['slug']}"
+        return f"<a href='{page}'>Apple's page</a>"
     return "<span class='missing'>no HIG ref</span>"
 
 

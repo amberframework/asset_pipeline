@@ -114,8 +114,7 @@ final class APSKHostingWindowSentinel: UIView {
 /// subview WITHOUT registering the controller as a child VC, the
 /// gesture scheduler never observes the host's responder chain and the
 /// SwiftUI Button's action closure is never invoked. Confirmed via
-/// 11+ XCUITest variants in Rem 2 (see
-/// `handoff/phase-06.10-remediation-2-codex-blocker.md`).
+/// 11+ XCUITest variants.
 ///
 /// Generic parameter is bound to `AnyView` because every call site
 /// wraps its content in an `AnyView` at `HostingHelpers.host` entry.

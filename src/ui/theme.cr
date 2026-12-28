@@ -41,8 +41,7 @@ module UI
   # `UI::DesignTokens::Tokens.default` palette and scales.
   #
   # The Android renderer continues to read brand decisions through this
-  # adapter — its visit-method literal-scrub is deferred to a follow-up phase
-  # per `docs/initiative-cross-platform-ui/handoff/phase-01-architect-scope-deferral-2026-05-20.md`.
+  # adapter — its visit-method literal-scrub is deferred to a follow-up phase.
   class Theme
     # Material Design 3 semantic color roles
     property primary : ThemeColor = ThemeColor.new(r: 0.0, g: 0.478, b: 1.0)

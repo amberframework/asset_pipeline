@@ -18,8 +18,8 @@ module UI::Probes
   # accessor that test code can read directly when the AXTest harness is
   # driving the host as an in-process spec.
   #
-  # See handoff/phase-03-remediation-3-blockers-2026-05-21.md for the
-  # SwiftKit reactive-label gap that limits the probe-mirror tracking path.
+  # The same gap limits the probe-mirror tracking path: a SwiftKit label shows
+  # the new value only after the scene renders again.
   class ProbeStore
     @@instance : ProbeStore?
 
