@@ -4,7 +4,8 @@
 
 - #244 makes `scripts/run_ios_hig_tests.sh` and the macOS HIG showcase stop, and
   name the command to run, when the validation backdrops are not generated.
-  Before, both captured the page without its backdrop.
+  Before, both captured the page without its backdrop. The showcase also stops
+  when the worklist is missing, and both read an empty backdrop name as none.
 - #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
   Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
 - #164 makes AppKit chart colors and design tokens follow a live window

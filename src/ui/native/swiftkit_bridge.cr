@@ -14,7 +14,7 @@
 # Phase 3 ships the Button facade end-to-end. The widget coverage list
 # in implementation.md §6 (35 widgets) is being migrated incrementally:
 # the `fun` declarations for unmigrated widgets are scheduled for the
-# follow-up commits documented in the handoff message. Phase 5's glass
+# follow-up commits. Phase 5's glass
 # material work extends THIS module — it does not introduce a new lib.
 
 {% if flag?(:macos) || flag?(:ios) %}

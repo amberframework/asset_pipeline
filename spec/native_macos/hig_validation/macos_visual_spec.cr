@@ -3,6 +3,7 @@ require "spec"
 require "json"
 require "../support/ax_test_patterns"
 require "../support/window_tests"
+require "../../../samples/cross_platform/macos_host/backdrop_file"
 
 # ---------------------------------------------------------------------------
 # macOS visual-validation harness.
@@ -44,20 +45,6 @@ end
 # Each slug produces TWO captures: light and dark.
 APPEARANCES = ["light", "dark"]
 
-# The backdrop PNGs are build output, not committed: generate_backdrops.py
-# writes them byte for byte. A page that names a backdrop fails until they
-# exist. Some backdrops have only one appearance (lock-screen-amber is dark
-# only), so a missing appearance of a generated set still means no backdrop.
-def backdrop_path_for(page : JSON::Any, appearance : String) : String?
-  stem = page["backdrop"]?.try(&.as_s?)
-  return nil unless stem
-  if Dir.glob(File.join(BACKDROPS_DIR, "*.png")).empty?
-    fail "no backdrops in #{BACKDROPS_DIR}; run: python3 #{File.join(BACKDROPS_DIR, "generate_backdrops.py")}"
-  end
-  candidate = File.join(BACKDROPS_DIR, "#{stem}-#{appearance}.png")
-  File.exists?(candidate) ? candidate : nil
-end
-
 describe "HIG macOS visual validation" do
   unless WindowTests.may_open?
     pending "the HIG showcase: #{WindowTests::PENDING_REASON}"
@@ -80,7 +67,8 @@ describe "HIG macOS visual validation" do
         File.delete(out_path) if File.exists?(out_path)
 
         extra_env = {} of String => String
-        if (bp = backdrop_path_for(page, appearance))
+        # Raises, naming the command, while a page needs a backdrop and none exists.
+        if bp = BackdropFile.path_for(slug, appearance, WORKLIST_PATH, BACKDROPS_DIR)
           extra_env["HIG_BACKDROP_PATH"] = bp
         end
 

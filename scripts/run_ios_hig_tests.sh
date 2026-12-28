@@ -67,9 +67,10 @@ fi
 
 # The backdrop PNGs are build output. A run that includes a page with a backdrop
 # stops here until they exist. Some backdrops have only one appearance, so a
-# missing appearance of a generated set still means no backdrop.
-if [[ -z "${HIG_BACKDROP_PATH:-}" ]] && ! compgen -G "$BACKDROPS_DIR/*.png" >/dev/null; then
-    PAGES_WITH_BACKDROP="$(jq -r --arg slugs "$SLUGS" '.pages[] | select(.backdrop) | select(.slug | IN($slugs | split("\n")[])) | .slug' "$WORKLIST")"
+# missing appearance of a generated set still means no backdrop. An empty
+# backdrop name means no backdrop, and an empty HIG_BACKDROP_PATH counts as unset.
+if [[ -z "${HIG_BACKDROP_PATH:-}" ]] && ! (cd "$BACKDROPS_DIR" && compgen -G "*.png") >/dev/null 2>&1; then
+    PAGES_WITH_BACKDROP="$(jq -r --arg slugs "$SLUGS" '.pages[] | select((.backdrop // "") != "") | select(.slug | IN($slugs | split("\n")[])) | .slug' "$WORKLIST")"
     [[ -z "$PAGES_WITH_BACKDROP" ]] || fail "no backdrops in $BACKDROPS_DIR; run: python3 $BACKDROPS_DIR/generate_backdrops.py"
 fi
 

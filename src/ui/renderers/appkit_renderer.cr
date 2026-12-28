@@ -289,9 +289,7 @@
         # tint before traversing the tree. Re-applying the brand tint on
         # every render entry is what makes
         # `renderer.design_tokens = Tokens.default.with_brand(...)` flip
-        # the rendered button pixel on the next render — the Option B
-        # cascade contract surfaced by the Architect handoff
-        # `phase-03-stopped-early-2026-05-20.md`.
+        # the rendered button pixel on the next render.
         ensure_swiftkit_runtime!
         UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
         reset_traversal

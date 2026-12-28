@@ -26,13 +26,6 @@ require "../../../src/ui/probes"
   WORKLIST_PATH = File.expand_path("../../../.claude/skills/apple-platform-guide/validation/worklist.json", __DIR__)
   BACKDROPS_DIR = File.expand_path("../../../.claude/skills/apple-platform-guide/validation/backdrops", __DIR__)
 
-  def resolved_backdrop_path(slug : String, appearance : String) : String?
-    return nil unless File.exists?(WORKLIST_PATH)
-
-    worklist = BackdropFile::Worklist.from_json(File.read(WORKLIST_PATH))
-    BackdropFile.path_for(slug, appearance, worklist, BACKDROPS_DIR)
-  end
-
   # ---------------------------------------------------------------------------
   # Scene dispatch
   # ---------------------------------------------------------------------------
@@ -4142,10 +4135,10 @@ HTML
 
   screenshot_path = ENV["HIG_SCREENSHOT_PATH"]?
   appearance = ENV["HIG_APPEARANCE"]? || "light"
-  backdrop_path = ENV["HIG_BACKDROP_PATH"]?
-  backdrop_path = resolved_backdrop_path(SLUG, appearance) if (backdrop_path.nil? || backdrop_path.empty?) && screenshot_path && !screenshot_path.empty?
 
   if screenshot_path && !screenshot_path.empty?
+    backdrop_path = BackdropFile.path_for(SLUG, appearance, WORKLIST_PATH, BACKDROPS_DIR, callers_picture: ENV["HIG_BACKDROP_PATH"]?)
+
     # ---------------------------------------------------------------------------
     # Phase 0.1: Live-window capture path.
     # Build a borderless off-screen window, install an optional backdrop layer,

@@ -15,7 +15,7 @@ module UI::Probes
   # does not respond to property mutation after the initial render. A
   # genuine re-paint requires either (a) the rubric's caller to teardown
   # and re-render the slug, or (b) a SwiftKit reactive-property facade
-  # (deferred per phase-03-remediation-3-blockers-2026-05-21.md). This
+  # (deferred: the bridge has no observable object for it yet). This
   # singleton holds the mutated state regardless, so a re-render of the
   # slug picks up the new background. The probe Label `override-state`
   # mirrors the boolean so the rubric can confirm the on_tap fired even

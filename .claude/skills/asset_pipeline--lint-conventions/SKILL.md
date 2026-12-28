@@ -145,7 +145,8 @@ shards AI-docs auto-detection rule, consumers receive the skill
 installed under their `.claude/skills/asset_pipeline--<skill_name>/`
 namespace. Because this skill's source dir is already prefixed with
 `asset_pipeline--` (matching the brief), shards installs it under a
-doubly-prefixed path. See the `phase-10-a-0a-close.md` handoff.
+doubly-prefixed path:
+`.claude/skills/asset_pipeline--asset_pipeline--lint-conventions/`.
 
 ## Why a Crystal runner instead of AmberLSP?
 
