@@ -101,7 +101,7 @@ end
 describe BackdropFile do
   after_all { FileUtils.rm_rf(WORK_ROOT) }
 
-  describe ".decide" do
+  describe "the choice of a picture" do
     it "gives the answers written out by hand" do
       LIST_OF_LITERAL_CASES.each do |stem, appearance, pictures, rule, file_name|
         BackdropFile.decide(stem, appearance, pictures).should eq(BackdropFile::Decision.new(rule, file_name))
