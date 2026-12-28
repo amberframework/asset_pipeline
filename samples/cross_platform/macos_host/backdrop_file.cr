@@ -5,6 +5,7 @@ require "json"
 # `decide` holds the whole choice as a function from values to values.
 # `path_for` reads the worklist and the folder and asks it.
 module BackdropFile
+  # The two reasons for which no backdrop can be looked up.
   class Error < Exception
   end
 
@@ -24,6 +25,7 @@ module BackdropFile
     SharedPictureNext
     AppearanceNotMade
 
+    # The rule as a sentence, for the message of a failed proof.
     def in_plain_words : String
       case self
       in .no_backdrop_named?   then "a page that names no backdrop, or an empty one, is drawn without a backdrop"
@@ -37,6 +39,7 @@ module BackdropFile
 
   # One kind of picture a backdrop can have, with the rule that chooses it.
   record Preference, rule : Rule, separator : String do
+    # The file name of the backdrop *stem* for one *appearance*.
     def file_name(stem : String, appearance : String) : String
       "#{stem}#{separator}#{appearance}.png"
     end

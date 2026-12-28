@@ -17,13 +17,15 @@ private WORKLIST_JSON = <<-JSON
   {"pages": [
     {"slug": "sheets", "role": "component", "backdrop": "sheet"},
     {"slug": "buttons", "role": "component", "backdrop": null},
-    {"slug": "icons", "role": "component", "backdrop": ""}
+    {"slug": "icons", "role": "component", "backdrop": ""},
+    {"slug": "menus", "role": "component"}
   ]}
   JSON
 private NO_NAMED_BACKDROP_JSON = <<-JSON
   {"pages": [
     {"slug": "buttons", "role": "component", "backdrop": null},
     {"slug": "icons", "role": "component", "backdrop": ""},
+    {"slug": "menus", "role": "component"},
     {"slug": "panels", "role": "foundation", "backdrop": "sheet"}
   ]}
   JSON
@@ -102,7 +104,19 @@ describe BackdropFile do
   describe ".decide" do
     it "gives the answers written out by hand" do
       LIST_OF_LITERAL_CASES.each do |stem, appearance, pictures, rule, file_name|
-        check_decision(stem, appearance, pictures, BackdropFile::Decision.new(rule, file_name))
+        BackdropFile.decide(stem, appearance, pictures).should eq(BackdropFile::Decision.new(rule, file_name))
+      end
+    end
+
+    context "at the boundary: one picture of the named backdrop" do
+      it "returns that picture" do
+        BackdropFile.decide("sheet", "light", [LIGHT]).should eq(BackdropFile::Decision.new(Rule::SharedPictureNext, LIGHT))
+      end
+    end
+
+    context "just past the boundary: no picture at all" do
+      it "asks to generate them" do
+        BackdropFile.decide("sheet", "light", NO_PICTURES).should eq(BackdropFile::Decision.new(Rule::NothingGenerated))
       end
     end
 
@@ -137,8 +151,8 @@ describe BackdropFile do
 
     it "returns nil without pictures for a page that needs none" do
       worklist_path, directory = prepare_showcase(WORKLIST_JSON, NO_PICTURES)
-      # No backdrop, an empty backdrop, an empty slug and a slug that is not listed.
-      ["buttons", "icons", "", "maps"].each do |slug|
+      # A null backdrop, an empty one, no such field, an empty slug and one that is not listed.
+      ["buttons", "icons", "menus", "", "maps"].each do |slug|
         BackdropFile.path_for(slug, "light", worklist_path, directory).should be_nil
       end
     end
@@ -148,10 +162,19 @@ describe BackdropFile do
       BackdropFile.path_for("sheets", "light", worklist_path, directory).should be_nil
     end
 
-    it "names the folder and the command when no picture is generated" do
-      worklist_path, directory = prepare_showcase(WORKLIST_JSON, ["generate_backdrops.py"])
-      error = expect_raises(BackdropFile::NotGenerated) { BackdropFile.path_for("sheets", "light", worklist_path, directory) }
-      error.message.should eq(not_generated_message(directory))
+    context "at the boundary: one picture is generated" do
+      it "returns its path" do
+        worklist_path, directory = prepare_showcase(WORKLIST_JSON, [LIGHT])
+        BackdropFile.path_for("sheets", "light", worklist_path, directory).should eq("#{directory}/sheet-light.png")
+      end
+    end
+
+    context "just past the boundary: no picture is generated" do
+      it "names the folder and the command" do
+        worklist_path, directory = prepare_showcase(WORKLIST_JSON, ["generate_backdrops.py"])
+        error = expect_raises(BackdropFile::NotGenerated) { BackdropFile.path_for("sheets", "light", worklist_path, directory) }
+        error.message.should eq(not_generated_message(directory))
+      end
     end
 
     it "names the folder and the command when the folder is missing" do
@@ -186,7 +209,8 @@ describe BackdropFile do
 
     it "reads the worklist this repository ships" do
       directory = fresh_directory("shipped")
-      expect_raises(BackdropFile::NotGenerated) { BackdropFile.path_for("sheets", "light", SHIPPED_WORKLIST, directory) }
+      error = expect_raises(BackdropFile::NotGenerated) { BackdropFile.path_for("sheets", "light", SHIPPED_WORKLIST, directory) }
+      error.message.should eq(not_generated_message(directory))
       File.touch(File.join(directory, "sheet-backdrop-amber-gradient-light.png"))
       BackdropFile.path_for("sheets", "light", SHIPPED_WORKLIST, directory).should eq("#{directory}/sheet-backdrop-amber-gradient-light.png")
     end
@@ -204,6 +228,7 @@ private LIST_OF_SELECTIONS = [
   Selection.new(["--only", "sheets"], WORKLIST_JSON, true),
   Selection.new(["--only", "buttons"], WORKLIST_JSON, false),
   Selection.new(["--only", "icons"], WORKLIST_JSON, false),
+  Selection.new(["--only", "menus"], WORKLIST_JSON, false),
   Selection.new(["--only", "maps"], WORKLIST_JSON, false),
   Selection.new(EVERY_PAGE, NO_NAMED_BACKDROP_JSON, false),
   Selection.new(EVERY_PAGE, EMPTY_WORKLIST_JSON, false),
@@ -240,7 +265,7 @@ describe "scripts/run_ios_hig_tests.sh" do
       end
     end
 
-    cases.should eq(72)
+    cases.should eq(81)
   end
 
   it "stops when the worklist is missing" do
