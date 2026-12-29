@@ -21,11 +21,17 @@ VMs take over, so macOS runs on the exact commit that gets tagged.
    use the pushed release branch at the commit you plan to tag. Choose one
    of the two dispatch commands below.
 
+   The check reads this release's own section of `CHANGELOG.md`, headed
+   `## <version> (<date>)`, and stops when it is missing.
+
    For a coordinated release, set `follows` to one or two space-separated
    `LIB=VERSION@SHA` entries for `grant` or `amber`. Use a newer version
    without the leading `v` and a full lowercase commit SHA for each. Include
    a separate `Released next: LIB VERSION` line for each in the release's
    section of `CHANGELOG.md` before pushing the release commit.
+   The run always tries the companions you name, also when the published ones
+   already work, and stops when a commit carries another version than the one
+   you named.
 
    ```bash
    branch=$(git branch --show-current)

@@ -34,11 +34,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FOLLOWS: ${{ inputs.follows }}
         run: |
-          notes="CHANGELOG.md"
-          if [[ ! -f "$notes" ]]; then
-            echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          if [[ ! -f CHANGELOG.md ]]; then
+            echo "Missing release notes: CHANGELOG.md" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
+          version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
+          notes="$RUNNER_TEMP/release-notes.md"
+          # Only this release's own section counts; an older one may name an older companion.
+          ruby - "$version" "$notes" <<'RUBY' 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          version, notes = ARGV
+          heading = "## #{version} ("
+          sections = File.read("CHANGELOG.md", encoding: "UTF-8").split(/^(?=##[ \t])/)
+          sections.select! { |section| section.start_with?(heading) }
+          abort "Expected one section \"#{heading}\" in CHANGELOG.md, found #{sections.size}" unless sections.size == 1
+          File.write(notes, sections.first)
+          RUBY
           IFS=' ' read -r -a entries <<< "$FOLLOWS"
           if [[ "$FOLLOWS" == *$'\n'* || ${#entries[@]} -gt 2 ]]; then
             echo "Expected up to two space-separated follows entries" | tee -a "$GITHUB_STEP_SUMMARY" >&2

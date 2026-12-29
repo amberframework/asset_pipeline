@@ -14,7 +14,10 @@ class InstallSetWorkflowTest < Minitest::Test
   OTHER = "amber=2.0.0-beta.27@" + "c" * 40
   VERSION = "0.45.0"
   NOTES = "CHANGELOG.md"
-  PATCH_NOTES = "CHANGELOG.md"
+  NEXT = "Released next: grant 0.33.0"
+  CHANGELOG = "# Changelog\n\n## Unreleased\n\n- Later work\n\n## 0.45.0 (2026-12-30)\n\n#{NEXT}\n\n" \
+              "### Fixed\n\n- A crash\n\n## 0.44.3 (2026-12-23)\n\nReleased next: grant 0.32.6\n"
+  SECTION = "## 0.45.0 (2026-12-30)\n\n#{NEXT}\n\n### Fixed\n\n- A crash\n\n"
 
   def workflow
     YAML.safe_load(File.read("#{WORKFLOWS}/install-set.yml"))
@@ -23,7 +26,7 @@ class InstallSetWorkflowTest < Minitest::Test
   def test_reviewed_checker
     file = File.join(__dir__, "check_install_set.rb")
     assert File.file?(file), "Missing #{file}"
-    assert_equal "07ca1697ed3487607191cabd7ab795da22f6f3d6b55c606fcc290310d38bc5f4",
+    assert_equal "ab4e3f5f1bf07c5b71726a4fae81dcfcc80054fe680fed444024dfcd55c9828a",
                  Digest::SHA256.file(file).hexdigest
   end
 
@@ -38,11 +41,21 @@ class InstallSetWorkflowTest < Minitest::Test
 
   def test_complete_workflow
     shell = <<~'BASH'
-      notes="CHANGELOG.md"
-      if [[ ! -f "$notes" ]]; then
-        echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+      if [[ ! -f CHANGELOG.md ]]; then
+        echo "Missing release notes: CHANGELOG.md" | tee -a "$GITHUB_STEP_SUMMARY" >&2
         exit 1
       fi
+      version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
+      notes="$RUNNER_TEMP/release-notes.md"
+      # Only this release's own section counts; an older one may name an older companion.
+      ruby - "$version" "$notes" <<'RUBY' 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" >&2
+      version, notes = ARGV
+      heading = "## #{version} ("
+      sections = File.read("CHANGELOG.md", encoding: "UTF-8").split(/^(?=##[ \t])/)
+      sections.select! { |section| section.start_with?(heading) }
+      abort "Expected one section \"#{heading}\" in CHANGELOG.md, found #{sections.size}" unless sections.size == 1
+      File.write(notes, sections.first)
+      RUBY
       IFS=' ' read -r -a entries <<< "$FOLLOWS"
       if [[ "$FOLLOWS" == *$'\n'* || ${#entries[@]} -gt 2 ]]; then
         echo "Expected up to two space-separated follows entries" | tee -a "$GITHUB_STEP_SUMMARY" >&2
@@ -79,28 +92,32 @@ class InstallSetWorkflowTest < Minitest::Test
     assert_equal expected, workflow
   end
 
-  def run_step(version: VERSION, files: [NOTES], directory: nil, follows: "", code: 0)
+  def run_step(version: VERSION, changelog: CHANGELOG, directory: nil, follows: "", code: 0)
     shell = workflow.fetch("jobs").fetch("install-set").fetch("steps").last.fetch("run")
     Dir.mktmpdir("install set") do |dir|
       Dir.mkdir("#{dir}/scripts")
       File.write("#{dir}/shard.yml", "name: asset_pipeline\nversion: #{version}\n")
-      files.each { |name| File.write("#{dir}/#{name}", "Release notes\n") }
+      File.write("#{dir}/#{NOTES}", changelog) if changelog
       Dir.mkdir("#{dir}/#{directory}") if directory
       File.write("#{dir}/scripts/check_install_set.rb", <<~'RUBY')
         require "json"
         File.write("argv", JSON.generate(ARGV))
+        File.write("section", File.read(ARGV.fetch(5)))
         puts "# Install set report"
         exit Integer(ENV.fetch("CODE"))
       RUBY
+      Dir.mkdir("#{dir}/runner temp")
       summary = "#{dir}/job summary"
       File.write(summary, "Earlier output\n")
       env = {"PATH" => "#{File.dirname(RbConfig.ruby)}:#{ENV.fetch('PATH')}", "GITHUB_SHA" => SHA,
+             "RUNNER_TEMP" => "#{dir}/runner temp",
              "GITHUB_STEP_SUMMARY" => summary, "FOLLOWS" => follows, "CODE" => code.to_s}
       output, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-eo", "pipefail",
                                       "-c", shell, chdir: dir)
       refute File.exist?("#{dir}/injected")
-      argv = File.read("#{dir}/argv") if File.exist?("#{dir}/argv")
-      [status.exitstatus, output, File.read(summary), argv && JSON.parse(argv)]
+      argv = JSON.parse(File.read("#{dir}/argv").sub("#{dir}/runner temp", "TEMP")) if File.exist?("#{dir}/argv")
+      @section = File.exist?("#{dir}/section") ? File.read("#{dir}/section") : nil
+      [status.exitstatus, output, File.read(summary), argv]
     end
   end
 
@@ -108,28 +125,44 @@ class InstallSetWorkflowTest < Minitest::Test
     cases = [[[], 0], [[GRANT], 1], [[OTHER, GRANT], 2], [[GRANT, OTHER], 0],
              [['$(touch${IFS}injected);*'], 2], [["*"], 2], [['a\b'], 2]]
     cases.each do |entries, code|
-      args = ["--library", "asset_pipeline", "--commit", SHA, "--notes", NOTES]
+      args = ["--library", "asset_pipeline", "--commit", SHA, "--notes", "TEMP/release-notes.md"]
       entries.each { |entry| args.push("--follows", entry) }
       assert_equal [code, "", "Earlier output\n# Install set report\n", args],
                    run_step(follows: entries.join(" "), code: code)
+      assert_equal SECTION, @section
     end
   end
 
-  def test_patch_beta
-    args = ["--library", "asset_pipeline", "--commit", SHA, "--notes", PATCH_NOTES]
-    assert_equal [0, "", "Earlier output\n# Install set report\n", args],
-                 run_step(version: "2.0.0-beta.26.1", files: [NOTES, "RELEASE_NOTES_V2_BETA26_1.md"])
+  # The checker gets the section of the version in shard.yml and nothing of its neighbors.
+  def test_section_of_this_release
+    before, after = CHANGELOG.split(SECTION)
+    last = "## 0.44.3 (2026-12-23)\n\nReleased next: grant 0.32.6\n"
+    [[VERSION, CHANGELOG, SECTION], ["0.44.3", CHANGELOG, last], [VERSION, SECTION, SECTION],
+     [VERSION, before + "## 0.45.0 (2026-12-30)\n" + after, "## 0.45.0 (2026-12-30)\n"],
+     [VERSION, before + SECTION + after.sub("## ", "##\t"), SECTION],
+     [VERSION, before + SECTION.sub("A crash", "A crash – really"), SECTION.sub("A crash", "A crash – really")]].each do |version, text, section|
+      assert_equal 0, run_step(version: version, changelog: text).first
+      assert_equal section, @section
+    end
+  end
+
+  def test_missing_or_repeated_section_stops_before_the_checker
+    [["0.46.0", CHANGELOG, 0], ["0.45.00", CHANGELOG, 0], ["0.45.", CHANGELOG, 0], [VERSION, "", 0], [VERSION, CHANGELOG.sub("## 0.45.0", "### 0.45.0"), 0],
+     [VERSION, CHANGELOG.sub("## 0.45.0", " ## 0.45.0"), 0], [VERSION, CHANGELOG.sub("0.45.0 (", "0.45.0-rc.1 ("), 0],
+     [VERSION, CHANGELOG + SECTION, 2]].each do |version, text, found|
+      message = "Expected one section \"## #{version} (\" in CHANGELOG.md, found #{found}\n"
+      assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(version: version, changelog: text)
+    end
   end
 
   def test_missing_notes_stops_before_the_checker
-    message = "Missing release notes: #{PATCH_NOTES}\n"
-    assert_equal [1, message, "Earlier output\n#{message}", nil],
-                 run_step(version: "2.0.0-beta.26.1", files: ["RELEASE_NOTES_V2_BETA26_1.md"])
+    message = "Missing release notes: #{NOTES}\n"
+    assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(changelog: nil)
   end
 
   def test_directory_in_place_of_notes_stops_before_the_checker
     message = "Missing release notes: #{NOTES}\n"
-    assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(files: [], directory: NOTES)
+    assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(changelog: nil, directory: NOTES)
   end
 
   def test_extra_or_multiline_entries_stop_before_the_checker
