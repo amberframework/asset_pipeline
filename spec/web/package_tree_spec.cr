@@ -16,6 +16,12 @@ private PAGE_PICTURE          = /(?:src|srcset)="([^"]+)"|!\[[^\]\n]*\]\(([^)\s]
 private LIST_OF_PICTURE_PAGES = ["README.md", "docs/web-design-system/icons.md"]
 private MANIFEST_LINE         = /\A([0-9a-f]{64})  ([A-Za-z0-9_.@-]+)\z/
 
+# A phase document or a handoff file, named with or without its folder.
+private PHASE_DOCUMENT_NAME = %r{[A-Za-z0-9_./-]*(?:phase-[0-9]|handoff/)[A-Za-z0-9_./-]*\.md\b}
+
+# Code and skills whose comments send a reader to a document.
+private LIST_OF_CODE_PREFIXES = ["src/", "spec/", "scripts/", "swift/", "samples/", ".claude/skills/"]
+
 # Paths whose files moved to the private media repository; .gitignore keeps them out.
 private LIST_OF_MEDIA_ONLY_PREFIXES = [
   ".claude/skills/apple-hig/images/",
@@ -44,6 +50,12 @@ private def hig_image_names_with_hashes : Hash(String, String)
     names_with_hashes[match[2]] = match[1]
   end
   names_with_hashes
+end
+
+# The phase documents that *text* names and *tracked_paths* does not hold.
+private def absent_phase_documents(text : String, tracked_paths : Array(String)) : Array(String)
+  list_of_names = text.scan(PHASE_DOCUMENT_NAME).map { |match| match[0] }
+  list_of_names.reject { |name| tracked_paths.any? { |path| path == name || path.ends_with?("/#{name}") } }
 end
 
 describe "asset_pipeline package tree" do
@@ -87,6 +99,30 @@ describe "asset_pipeline package tree" do
     end
 
     link_count.should be > 0
+  end
+
+  it "finds an absent phase document by its path, by its name alone and after a line break" do
+    tracked_paths = ["docs/initiative-cross-platform-ui/phases/phase-01-design-token-foundation/implementation.md"]
+    absent_phase_documents("see `#{tracked_paths.first}`", tracked_paths).should be_empty
+    absent_phase_documents("see phase-01-design-token-foundation/implementation.md.", tracked_paths).should be_empty
+    absent_phase_documents("no document", tracked_paths).should be_empty
+    # The names are put together here, so that this file itself names no absent document.
+    name = "phase-03-stopped-early" + ".md"
+    absent_phase_documents("See `#{name}`.", tracked_paths).should eq([name])
+    absent_phase_documents("docs/handoff/\n//   #{name}", tracked_paths).should eq([name])
+    absent_phase_documents("handoff/audit" + ".md", tracked_paths).should eq(["handoff/audit" + ".md"])
+  end
+
+  it "names no phase document or handoff file that is not in the repository" do
+    tracked_paths = list_of_tracked_paths
+    list_of_absent_documents = [] of String
+    tracked_paths.each do |path|
+      next unless LIST_OF_CODE_PREFIXES.any? { |prefix| path.starts_with?(prefix) }
+      full_path = File.join(REPOSITORY_ROOT, path)
+      next unless File.file?(full_path)
+      absent_phase_documents(File.read(full_path).scrub, tracked_paths).each { |name| list_of_absent_documents << "#{path}: #{name}" }
+    end
+    list_of_absent_documents.should be_empty
   end
 
   it "links no page to the private media repository" do

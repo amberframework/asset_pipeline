@@ -429,8 +429,8 @@ module Components
 
         # Emits only the canonical `--ap-*` variable. The `--amber-*` alias
         # block was dropped wholesale in Phase 1 of the cross-platform UI
-        # initiative — see implementation.md §4.1 and the Architect's tolerance
-        # call in `docs/initiative-cross-platform-ui/handoff/phase-01-architect-scope-deferral-2026-05-20.md`.
+        # initiative — see
+        # `docs/initiative-cross-platform-ui/phases/phase-01-design-token-foundation/implementation.md` §4.1.
         # Any downstream stylesheet that referenced `--amber-color-*` must be
         # migrated to `--ap-color-*` (and any nested `var(--amber-...)` inside
         # token values is rewritten to `var(--ap-...)` here on the way out).

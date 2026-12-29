@@ -20,8 +20,7 @@ module UI
   # Three generators consume this model:
   #   - `UI::DesignTokens::WebGenerator`   → `dist/web_tokens.css`
   #   - `UI::DesignTokens::AppleGenerator` → `dist/AssetPipelineTokens.swift`
-  #   - `UI::DesignTokens::AndroidGenerator` (deferred, see Architect handoff
-  #     `docs/initiative-cross-platform-ui/handoff/phase-01-architect-scope-deferral-2026-05-20.md`)
+  #   - `UI::DesignTokens::AndroidGenerator` (deferred)
   #
   # ## `copy_with` policy
   #

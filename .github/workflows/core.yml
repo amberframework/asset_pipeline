@@ -117,6 +117,13 @@ jobs:
       - name: Run the complete web suite
         run: make test-web CRYSTAL=crystal SHARDS=shards
 
+      # The Pages workflow builds these docs for a release with the same compiler.
+      - name: Build the API reference
+        if: matrix.crystal_version == '1.22.3-incremental-12' && runner.os == 'Linux'
+        run: |
+          crystal docs -o "$RUNNER_TEMP/api-reference"
+          test -s "$RUNNER_TEMP/api-reference/index.html"
+
       # This positive control expects upstream Digest::SHA256 to import OpenSSL.
       # The release compiler implements it in Beryl. Keep the web suite above on alpha.
       - name: Install stock Crystal for the OpenSSL linkage control

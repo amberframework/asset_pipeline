@@ -32,7 +32,6 @@ module UI
     #                          determines visual" contract.
     #
     # See:
-    #   * `docs/initiative-cross-platform-ui/handoff/phase-05-v2-architecture-2026-05-22.md`
     #   * `docs/initiative-cross-platform-ui/phases/phase-05-glass-material-tokenization/brief.yml`
     #     adapter_cardinality rows 1-3 for the cross-platform consumer-visible
     #     contract.

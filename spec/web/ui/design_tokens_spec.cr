@@ -130,7 +130,7 @@ describe UI::DesignTokens::Tokens do
       # primary family resolves to `Color::SYSTEM_ACCENT` so the platform
       # paints the OS-native accent. Consumers who want an opinionated
       # brand colour subclass `UI::DesignTokens::Brand` and apply it via
-      # `Tokens.default.with_brand(...)`. See `phase-06.12a-cascade-preflight.md`.
+      # `Tokens.default.with_brand(...)`.
       t = UI::DesignTokens::Tokens.default
       t.colors_light.brand_primary.system_accent?.should be_true
       t.colors_dark.brand_primary.system_accent?.should be_true

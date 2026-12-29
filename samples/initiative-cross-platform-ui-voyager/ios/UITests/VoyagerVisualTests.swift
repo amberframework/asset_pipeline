@@ -153,9 +153,7 @@ final class VoyagerVisualTests: XCTestCase {
         // stream: the container's VC parenting succeeds (5 controllers
         // attached to root SwiftUI UIHostingController), the tap reaches
         // `_UIHostingView` (hitTest returns it for dy=0.53..0.56), but
-        // `CallbackBridge.fire` never fires. See
-        // handoff/phase-06.10-remediation-3-codex-blocker.md for the
-        // captured evidence and the proposed next-iteration path.
+        // `CallbackBridge.fire` never fires.
         //
         // The XCUITest below still verifies the AX traversal layer
         // (Item 2 from Rem 2) by waiting for the Sign-in button to

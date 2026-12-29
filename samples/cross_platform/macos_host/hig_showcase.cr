@@ -16,6 +16,7 @@
 # Build: see samples/cross_platform/macos_host/Makefile.
 
 require "json"
+require "./backdrop_file"
 require "../../../src/ui"
 require "../../../src/ui/validation_scenes"
 require "../../../src/ui/probes"
@@ -24,29 +25,6 @@ require "../../../src/ui/probes"
   SLUG          = ENV["HIG_SLUG"]? || ARGV[0]? || "buttons"
   WORKLIST_PATH = File.expand_path("../../../.claude/skills/apple-platform-guide/validation/worklist.json", __DIR__)
   BACKDROPS_DIR = File.expand_path("../../../.claude/skills/apple-platform-guide/validation/backdrops", __DIR__)
-
-  def resolved_backdrop_path(slug : String, appearance : String) : String?
-    return nil unless File.exists?(WORKLIST_PATH)
-
-    pages = JSON.parse(File.read(WORKLIST_PATH))["pages"].as_a?
-    return nil unless pages
-
-    page = pages.find do |page_json|
-      page_json["slug"]?.try(&.as_s?) == slug
-    end
-    return nil unless page
-
-    stem = page["backdrop"]?.try(&.as_s?)
-    return nil unless stem
-
-    macos_candidate = File.join(BACKDROPS_DIR, "#{stem}-macos-#{appearance}.png")
-    return macos_candidate if File.exists?(macos_candidate)
-
-    shared_candidate = File.join(BACKDROPS_DIR, "#{stem}-#{appearance}.png")
-    return shared_candidate if File.exists?(shared_candidate)
-
-    nil
-  end
 
   # ---------------------------------------------------------------------------
   # Scene dispatch
@@ -4157,10 +4135,10 @@ HTML
 
   screenshot_path = ENV["HIG_SCREENSHOT_PATH"]?
   appearance = ENV["HIG_APPEARANCE"]? || "light"
-  backdrop_path = ENV["HIG_BACKDROP_PATH"]?
-  backdrop_path = resolved_backdrop_path(SLUG, appearance) if (backdrop_path.nil? || backdrop_path.empty?) && screenshot_path && !screenshot_path.empty?
 
   if screenshot_path && !screenshot_path.empty?
+    backdrop_path = BackdropFile.path_for(SLUG, appearance, WORKLIST_PATH, BACKDROPS_DIR, callers_picture: ENV["HIG_BACKDROP_PATH"]?)
+
     # ---------------------------------------------------------------------------
     # Phase 0.1: Live-window capture path.
     # Build a borderless off-screen window, install an optional backdrop layer,
