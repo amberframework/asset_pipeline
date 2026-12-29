@@ -21,7 +21,7 @@ following requirements` and stops. To go back, return all three to
 the versions you had. The WebMCP sample pins its own Amber revision.
 
 The manifest now includes a description and repository URL (#159).
-The tracked tree holds **2,044 files (29.489607 MB)**, including development
+The tracked tree holds **2,044 files (29.479057 MB)**, including development
 files. The [limits table](docs/limits.md) links to the code and boundary tests.
 
 #### Installed files and examples
