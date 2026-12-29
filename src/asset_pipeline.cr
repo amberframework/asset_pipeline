@@ -13,7 +13,7 @@ require "./asset_pipeline/platform"
 
 # Top-level shard namespace housing FrontLoader, import maps, framework registry, and the cross-platform UI surface.
 module AssetPipeline
-  VERSION = "0.44.2"
+  VERSION = "0.45.0"
 
   # Initialize the framework registry with built-in framework support
   FrameworkRegistry.register_builtin_frameworks
@@ -87,7 +87,7 @@ module AssetPipeline
     #
     # Set `clear_cache_upon_change` to `false` to disable automatic clearing of the output path before generating new cached files.
     # By default, cache clearing is enabled to prevent accumulation of old cached files.
-    def initialize(@js_source_path : Path = Path.new("src/app/javascript/"), @js_output_path : Path = Path.new("public/assets"), @clear_cache_upon_change : Bool = true, &block)
+    def initialize(@js_source_path : Path = Path.new("src/app/javascript/"), @js_output_path : Path = Path.new("public/assets"), @clear_cache_upon_change : Bool = true, &)
       @js_output_path = @js_output_path.join(Path[""])
       @js_source_path = @js_source_path.join(Path[""])
       yield @import_maps
@@ -122,9 +122,9 @@ module AssetPipeline
       File.write(@js_output_path.join(file_name), file_contents)
 
       <<-STRING
-        <script type="importmap" src="/#{file_name}"></script>
-        #{import_map.preload_module_links}
-      STRING
+          <script type="importmap" src="/#{file_name}"></script>
+          #{import_map.preload_module_links}
+        STRING
     end
 
     # Generates the file hash and appends it to the file name.
@@ -132,7 +132,6 @@ module AssetPipeline
     def generate_file_version_hash(import_map_name : String = "application")
       clear_cache_if_needed
 
-      file_hashes = Hash(String, String).new
       target_import_map = get_import_map(import_map_name)
 
       Dir.glob("#{@js_source_path}/**/*.js").each do |file|
@@ -140,7 +139,7 @@ module AssetPipeline
         file_index = file.index('.') || next
         cached_file_name = file.insert(file_index, "-" + file_hash).gsub(@js_source_path.to_s, @js_output_path.to_s)
 
-        found_index = target_import_map.imports.index { |r| File.basename(r.first_value.to_s, ".js").includes?(File.basename(file, ".js")) }
+        found_index = target_import_map.imports.index { |import_entry| File.basename(import_entry.first_value.to_s, ".js").includes?(File.basename(file, ".js")) }
 
         if !found_index.nil?
           if !File.exists?(cached_file_name)
@@ -244,10 +243,10 @@ module AssetPipeline
       return "" if final_content.strip.empty?
 
       <<-HTML
-      <script type="module">
-      #{final_content}
-      </script>
-      HTML
+        <script type="module">
+        #{final_content}
+        </script>
+        HTML
     end
 
     # Renders a framework-specific initialization script using the framework registry
