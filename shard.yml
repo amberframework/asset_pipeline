@@ -1,5 +1,5 @@
 name: asset_pipeline
-version: 0.44.2
+version: 0.45.0
 description: |
   Web assets, a design system and native UI for Crystal: materials, AppKit and
   UIKit renderers, import maps and hashed static assets.

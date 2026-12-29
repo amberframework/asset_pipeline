@@ -1,52 +1,388 @@
 # Changelog
 
-## Unreleased
+## 0.45.0 (2026-12-30)
 
-- #244 makes `scripts/run_ios_hig_tests.sh` and the macOS HIG showcase stop, and
-  name the command to run, when the validation backdrops are not generated.
-  Before, both captured the page without its backdrop. The showcase also stops
-  when the worklist is missing, and both read an empty backdrop name as none.
-- #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
-  Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
-- #164 makes AppKit chart colors and design tokens follow a live window
-  as it switches between light and dark appearances.
-- #178 makes the CSS parser return `nil` when `scale-N` overflows.
-- #179 treats an oversized stored page field as a cache miss, rejects a
-  Select size of zero, and accepts `method="dialog"` case-insensitively.
-  Numeric `border-N` utilities set widths. As part of #195, element
-  attribute validators and `border-` utilities now reject trailing newlines.
-- #244 cuts the package tree from 691 MB to under 30 MB. Apple's Human
-  Interface Guidelines pictures, screen captures and validation records moved
-  to a private repository. The pictures the README and docs show stay here. The
-  `apple-hig` skill now installs into apps as text, and links each picture to
-  Apple's own page. For people with access, its `fetch_image.sh` downloads a
-  picture with their GitHub login and checks its sha256. The validation backdrops are rebuilt by `generate_backdrops.py`. A web
-  spec fails when the tracked files exceed 30 MB.
-- #163 clarifies how the macOS app host handles Objective-C exceptions.
-  Exit code 4 applies to setup exceptions. Window width and height must be
-  positive and finite on every platform.
-- #260 splits the `tap-latency (our runner)` check into isolated jobs of at
-  most 12 minutes, so other work on the test Mac no longer spoils its timings.
-  A branch without this change gets an error status; merge main into it.
-- #225 starts the prompt of a rounded text or password field inside its
-  border on Mac and iPhone, in line with the text a person types.
-- #226 makes iPhone cards with a stack inside grow to fit it.
-- #274 puts the segments of a path control on one line in a Mac screenshot.
-- #272 removes a large oval of glass that lay over the content of tab views,
-  split view sidebars, sheets, popovers and toolbar hosts on iOS 26 and
-  macOS 26. The system draws their bars and backgrounds there.
-- #268 keeps garbage collections short and between taps, from an app's first
-  one on, for screens that `UI::MountedScreen` patches (macOS).
-  `UI::CollectionAfterRelease` waited until the collector had started a
-  collection by itself, which can be inside a tap; it now estimates when one is
-  near. Its thread also reads the data pages of the program and its macOS
-  libraries before it collects, instead of leaving that to the collector, which
-  reads them with every thread stopped. Collections come somewhat more often.
-  A screen mounted again on every tap can still see one inside a tap.
-- `UI::CollectionAfterRelease` no longer takes a garbage collection it started
-  itself for the collector's own. In an app with a busy run loop, or with an
-  occasional heavy tap among light ones, that made it learn a smaller trigger
-  each time, and collect several times too often.
+Amber V2 pages can now offer typed tools to the browser, and reactive apps can bound requests, connections and component registrations. Native apps get live Mac colors, better fitting controls and fewer interruptions from garbage collection on screens that update in place.
+
+### Upgrading
+
+Asset Pipeline 0.45.0 requires **Beryl 0.2.14** and **Mica 0.10.6** (#297).
+Asset Pipeline 0.44.3 used Beryl 0.2.10 and the same Mica version.
+
+Keep the current `shard.yml` and `shard.lock` together in Git. Set
+`asset_pipeline` to `0.45.0` in `shard.yml`. If you pin Beryl directly,
+set it to `0.2.14` too. In the same update, change each library you use
+from the middle column to the last one.
+
+| Library | Requires Beryl 0.2.10 | Requires Beryl 0.2.14 |
+|---|---|---|
+| Amber | 2.0.0-beta.26 | 2.0.0-beta.26.1 |
+| Grant | 0.32.5 | 0.32.6 |
+| crystal-mysql | 0.22.0 or 0.22.1 | 0.22.2 |
+
+Run one update with the names in your manifest. Omit libraries you
+don't list. Use your own name for the MySQL driver if it differs.
+
+```bash
+minecart update asset_pipeline amber grant mysql beryl
+minecart install --frozen
+```
+
+When requirements conflict, Minecart reports
+`Unable to satisfy the following requirements:`, lists the conflicting
+pins and stops with `Failed to resolve dependencies`. Check the Beryl
+versions in that list. The WebMCP sample pins its own Amber revision.
+
+To go back, restore both files from the same Git revision before the
+update. Restore **every changed pin** in `shard.yml`, including your own
+Beryl line, together with the matching `shard.lock`. Then run
+`minecart install --frozen`.
+
+The manifest now includes a description and repository URL (#159).
+The tracked tree holds **2,044 files (about 29.5 MB)**, including development
+files. The [limits table](docs/limits.md) links to the code and boundary tests.
+
+#### Installed files and examples
+
+- Minecart omits `examples/`, `fixtures/`, `samples/`, `spec/`, `spikes/`,
+  `output/` and `.github/` from installed copies (#292). A path under one
+  of these folders in `lib/asset_pipeline` will be absent. Run examples
+  from the release checkout. Runtime code, native build scripts and guides
+  stay installed. Check an install with `ruby scripts/check_package.rb DIR`
+  from the matching commit. Restore a clean install for `development root installed: <path>`
+  or `runtime file mismatch: <path> is <missing, extra or changed>`. Keep
+  the seven entries in `.minecart-exclude` in order to avoid `package rule mismatch`.
+- The retired Amber 1.x app `samples/phase-08-amber-spike/` is gone (#264),
+  including its screen, `compute_screen_html` helper, controllers, templates,
+  configuration and browser proof. Old requires and script paths no longer
+  resolve. Use `samples/webmcp/` for a V2 controller and `samples/initiative-cross-platform-ui-demo/`
+  for shared screens. The old helper was local to the spike.
+  The removed paths under the sample root were
+
+  ```text
+  .gitignore
+  browser_post_proof.py
+  config/application.cr
+  config/routes.cr
+  findings-browser-after-routes-for.png
+  findings-browser-get.png
+  findings-browser-network.json
+  findings-browser-submit.png
+  findings.md
+  shard.lock
+  shard.yml
+  src/controllers/application_controller.cr
+  src/controllers/sign_in_controller.cr
+  src/lib/asset_pipeline_amber_helpers.cr
+  src/screens/sign_in_screen.cr
+  src/spike_app.cr
+  src/views/layouts/application.ecr
+  src/views/sign_in/index.ecr
+  ```
+
+- Pages builds the API reference from the release tag (#158). The generated
+  `docs/` files are gone from Git. These were `404.html`, `index.html`,
+  `index.json`, `search-index.js`, `css/style.css`, `js/doc.js`,
+  `AssetPipeline.html`, `ImportMap.html` and `AssetPipeline/{AssetPipeline,FrontLoader,ImportMap}.html`.
+  Update local links to the output of `crystal-alpha docs -o _site`.
+
+#### Reactive components
+
+Generated IDs now end in a hexadecimal random UInt64 after the millisecond
+timestamp (#190). Treat the whole ID as a string. Decimal suffix parsing
+can fail. Use `ReactiveHandler.component_registered?` to test membership.
+
+Set these keyword arguments on `Components::Reactive::ReactiveHandler.new`
+directly (#252). The integration helper uses the defaults. In error messages
+below, angle brackets stand for the actual value.
+
+| Input | Result outside the limit | What to change |
+|---|---|---|
+| `max_message_bytes` and `max_body_bytes` each default to 65,536. Each accepts UInt32 values from 0 through 2,147,483,646. | A larger UInt32 raises `ArgumentError` with `<option> must be at most 2147483646 bytes, got <value>`. Zero admits only empty payloads. | Size each budget for its encoded bytes. Use a positive limit for JSON. |
+| One complete text or binary WebSocket message, including all fragments | Close 1009, `WebSocket message exceeds <limit> bytes`. In-budget binary data is ignored. | Split work into separate complete messages or raise `max_message_bytes`. Use Crystal 1.22.0+ for reliable delivery when a ping or pong arrives between fragments. Crystal 1.19 can join adjacent fragments, but a control frame can clear the shared buffer. |
+| One final WebSocket control frame, 0–125 bytes | Close 1002, without a reason. | Send a single short ping, pong or close frame. |
+| HTTP action body, declared or read, up to `max_body_bytes` | HTTP 413, `Connection: close` and `{"success":false,"error":"HTTP action body exceeds <limit> bytes"}`. An invalid or conflicting Content-Length gives HTTP 400, `Content-Length must be one unsigned decimal integer`. | Send one correct UInt64 decimal length or omit it. Reduce the body or raise the body limit. |
+| `max_sessions`, 0–65,535, default 1,024 | The handler checks the shared open count even before registration. An extra socket closes with 1013, `Open sessions cannot exceed <limit>`. | Disconnect idle sockets or raise the admission limit. `active_sessions` counts registered IDs only. |
+| `max_components`, 0–65,535, initially 10,000 distinct IDs across handlers | `ReactiveHandler::CapacityError` with `Registered components cannot exceed <limit>` or `max_components <limit> is below the registered count <count>`. | Replace an existing ID, unregister unused components or raise the shared cap. Omitting it preserves the current setting. |
+
+Pass an `HTTP::Server::Context` to `call`. A stand-in of another type no
+longer matches. The `enable_http_fallback` reader and setter still work,
+and the predicate `enable_http_fallback?` is available.
+
+Send a JSON object. A malformed body gets HTTP 400 with the parser message.
+An empty body gives `Expected BeginObject but was EOF at line 1, column 1`.
+Socket parse and validation errors return `type: "error"` with
+`Failed to process message: ` before the reason. The socket stays open.
+
+- Register with `{"type":"register","sessionId":"s","components":["a"]}`.
+  Use a nonempty string and an array of strings, even if empty. Missing
+  fields give `sessionId must be nonempty` or `Missing components`.
+  Re-registering replaces both the ID and subscriptions. The latest socket
+  to claim an ID receives messages for it.
+- Send `{"type":"action","componentId":"a","method":"save","event":null}`.
+  Missing or empty strings give `componentId must be nonempty` or
+  `method must be nonempty` (HTTP 400 on fallback). Omitting `event` on a
+  socket gives `Missing event`. HTTP allows omission. Use `register`,
+  `action` or `ping` on sockets. Other types give `Unknown message type: <type>`.
+
+#### HTML and images
+
+Pass complete attribute values. Remove trailing line feeds from numeric
+strings and tokens (#179, #211). The following failures raise `ArgumentError`
+unless a more specific error is given.
+
+| Input | Accepted value and example | Failure |
+|---|---|---|
+| `id` | Nonempty, free of ASCII whitespace, e.g. `order-1` | `ID cannot be empty` or `ID cannot contain ASCII whitespace` |
+| `tabindex`, `Ol.start`, `Li.value` | Digits with an optional leading minus, e.g. `-1`. No conversion to a machine integer. | `tabindex must be an integer`, `start attribute must be an integer` or `value attribute must be an integer` |
+| `Html.lang` | Empty for unknown, or a complete language tag such as `en-US`, private use or grandfathered syntax | `Invalid language tag format: <value>` |
+| `Td` and `Th` `colspan`, `Col` and `Colgroup` `span` | ASCII digits, 1–1,000. Use `1` for a single column. | `<name> must be a positive integer`, `<name> must be at least 1` or `<name> must be at most 1000` |
+| `Td` and `Th` `rowspan` | ASCII digits, 0–65,534. Use `0` for the rest of the row group. | `rowspan must be a non-negative integer` or `rowspan must be at most 65534` |
+| `Textarea` `rows` and `cols` | Digits, 1–2,147,483,647. Use `1` for the minimum. | `<name> must be a positive integer`, `<name> must be at least 1` or `Invalid Int32: <inspected value>` on overflow |
+| `Select.size` | Positive digits of any length. Use `1` or omit the attribute. | `size must be a positive integer` for malformed text, `size must be at least 1` for all zeros |
+| `Progress.max` | Positive finite Float64, including exponents, e.g. `1e2` | `max must be greater than zero` for nonpositive numbers, `max must be a number` for malformed or overflowing values |
+| `Progress.value` and `Meter` numbers | Use `0.5`. Progress accepts unsigned Float64 decimals. Meter keeps signed decimal text for `value`, `min`, `max`, `low`, `high` and `optimum`. Neither takes exponents here. | `<name> must be a number` or, for Progress overflow, `Invalid Float64: <inspected value>` |
+| `Script.async` and `defer` | Use the empty string or the attribute's own name in any ASCII case. Omit for false. `Integration.reactive_script_tag` now emits `defer="defer"`. | Strings `true` and `false` give `async is a boolean attribute` or `defer is a boolean attribute` |
+| `Link` with a `preload` token anywhere in `rel` | Set `as` to `fetch`, `font`, `image`, `script`, `style` or `track` in any ASCII case, in either attribute order. Remove preload for other destinations. | `Invalid 'as' value for preload: <value>`, including a blank value when missing at render time |
+| `Link`, `Source`, `Embed` and `Object` MIME `type` | Supply a token pair and valid optional parameters, e.g. `text/plain; charset=utf-8`. | `Invalid MIME type format: <value>` |
+
+`SafeSrcSet` now accepts a URL alone, a positive whole width such as `480w`
+or a positive density such as `.5x` or `1e2x` (#211). Zero and fractional
+widths invalidate the list. `parse` returns `nil`. For `a.png 0w`,
+`parse!` raises `SafeSrcSet::UnsafeSrcSetError` with
+`SafeSrcSet: invalid descriptor "0w" on candidate "a.png 0w" (expected e.g. "2x" or "480w")`.
+
+HTML keyword checks now accept mixed ASCII case for image loading and
+decoding, iframe loading, media preload, track kind, crossorigin, form
+encoding and autocomplete, input and button types and area shapes (#211).
+Empty crossorigin selects anonymous access and empty audio or video preload
+means automatic. Forms accept `get`, `post` and `dialog` in any case (#179).
+
+#### Rendering, scanning and caching
+
+- For an empty external import map, the destination folder must exist
+  and be writable when `render_import_map_as_file` writes the JSON.
+  The working example creates the folder with `Dir.mkdir_p`, uses
+  `Path["spec/test_js"]` as the source and a temporary output path,
+  and sets `clear_cache_upon_change: false`. With the default setting,
+  the first render clears the folder. An empty map has no matching
+  import to recreate it, so the write raises `File::NotFoundError`.
+- Use one complete CSS utility per token (#211). A line feed anywhere,
+  even before a modifier separator, returns `nil`. `border-2` sets a
+  2px width. Numeric suffixes including zero take precedence over colors
+  (#179). Use a named color for color rules. `scale-N` needs unsigned digits
+  that fit Float64. Overflow returns `nil`. Use `scale-100` for 1× (#178).
+- `Skeleton` renders 1–100 placeholders (#210). Int32 counts clamp at
+  either end. Omitted, invalid or out-of-Int32 text produces 3. Split
+  longer lists into sections.
+- `UI::Marquee` clamps copies to 2–1,000 and rounds per copy to 1–1,000
+  (#183). A nonpositive or NaN ratio gives the minimum. A huge positive
+  ratio saturates instead of raising `OverflowError`. Increase the period
+  or item spacing if a capped strip falls short.
+- `UI::DesignTokens::Color.hex` takes 6 or 8 hex digits after an optional
+  `#`. Signs, spaces and other invalid digits raise `ArgumentError` with
+  `Invalid hex color: <value>`. Use `#336699` (#187).
+  `Color.parse_oklch` requires three finite numbers and an optional finite
+  alpha after `/`. Bad counts, split wrappers, NaN and infinity raise
+  `ArgumentError` with `Invalid oklch() literal: <css>`. Use
+  `oklch(0.5 0.1 30 / 0.8)` (#185).
+- `StoredPage.from_bytes` checks the 30-byte header plus seven UInt32
+  field lengths against the actual byte count using a UInt64 sum (#179).
+  A mismatch, even an oversized field, returns `nil` (cache miss).
+  Rebuild the entry from the page instead of rescuing `OverflowError`.
+- `TextScanning.literal_index` now counts negative byte offsets from the
+  end (#192). Before `-bytesize` or past the final possible start it returns
+  `nil`. Use `0` to search the whole string. Dependency and complexity
+  caches keep 100 entries each, external, local and existing-import caches
+  200 each. At 101 or 201 only the oldest entry leaves. Update expectations
+  that assumed two evictions (#192).
+
+#### Web controls and Apple apps
+
+- `UI::Web::Renderer` now puts accessible names on toggle, slider and
+  color inputs, pickers and fallback menus. Layout and test hooks stay
+  on the wrapper. Select the control for `aria-label`. A picker exposes
+  `listbox` (empty `group`) in place of `combobox`, with explicit
+  `aria-selected` on each option. Replace the removed Cascade sample
+  class `InitiativeDemo::WebRenderer` with `UI::Web::Renderer` (#223).
+- AppKit charts and design-token colors follow light and dark changes in
+  a live window. Offscreen rendering still uses `HIG_APPEARANCE` (#164).
+  The [host notes](src/ui/app.cr) clarify that status 4 covers setup
+  exceptions. Main-queue exceptions abort (134), and a timer exception
+  can be swallowed with a later normal return (0). Use positive finite
+  dimensions, including on iOS, or `ArgumentError` reports
+  `UI::App.run: <dimension> must be a finite number of points greater than zero, got <points>` (#163).
+  The README explains how Apple material roles and thickness differ and
+  how to reproduce surface captures on 1× and 2× displays (#162).
+- Rounded text and password prompts line up with typed text on Mac and
+  iPhone. The horizontal inset is 6 points on macOS, 7 on iOS and zero
+  for plain fields (#278, #225). Floating labels compile on Intel Macs
+  with a simpler Swift expression (#278, #281). Path segments line up in
+  Mac captures (#278, #274).
+- iPhone cards now measure embedded stacks at the offered width. A missing,
+  nonpositive or nonfinite width uses natural size. Height changes of at
+  least 0.5 point trigger a new measurement. Fixed heights more than 0.5
+  point too short clip content. Let the card size itself (#278, #226).
+- On iOS and macOS 26 and later, tabs, toolbars, split sidebars, sheets
+  and popovers let the system draw glass. Their material overrides have
+  no effect there. Earlier versions retain material backgrounds where
+  supported (#278, #272). The Swift method
+  `MaterialSemanticResolver.shouldSkipModifier(_:)` is gone. Use
+  `if let material = MaterialSemanticResolver.material(for: key)` to apply
+  known materials. Unknown keys also resolve to `nil`. For the old predicate
+  alone, test for nil, empty or a lowercased `system_resolved` or
+  `systemresolved` key.
+- On patched `UI::MountedScreen` views, macOS estimates the first garbage
+  collection and reads data pages ahead of it. It ignores its own collections
+  when learning the next trigger. Collections may be more frequent. Remounts
+  can still pause during a tap (#275). The three-argument
+  `UI::CollectionAfterRelease::TriggerTracker#observe` no longer compiles.
+  Direct callers must pass `observe(collection_number, bytes_before_collection, last_collection_started_here, estimate, is_collecting_here)`. Use cumulative
+  bytes before the last collection for argument two. The first four arguments
+  are UInt64 and the last is Bool. The estimate is (data bytes + twice live
+  bytes) divided by 3, rounded down. It replaces a learned trigger once the
+  estimate doubles. Apps using the mounted screen need no tracker calls.
+
+#### WebMCP page tools
+
+Require `asset_pipeline/web_mcp` and use `FrontLoader#render_web_mcp`
+to expose [typed tools](docs/webmcp.md) for the current page (#147).
+The module accepts a CSP nonce. Supported browsers post validated JSON
+with the session and CSRF token. Browsers without registration support
+skip it. Keep ordinary controls available.
+
+- Use unique names of 1–128 ASCII letters, digits, periods, underscores
+  or hyphens, a nonempty description and a root-relative endpoint such
+  as `/stories/find`. Begin with one slash. Exclude backslashes, fragments,
+  ASCII controls, space and DEL. `ArgumentError` reports
+  `Invalid WebMCP tool name or description`, `WebMCP requires a root-relative endpoint`
+  or `Duplicate WebMCP tool name`. An empty list returns `""`.
+- Declare concrete `JSON::Serializable` inputs with plain fields. Use
+  strings, booleans, numbers, dense arrays, nested records and nullable
+  versions of those types. Other unions, polymorphic types, converters and
+  rooted fields fail compilation with `Unsupported WebMCP field type <type>`
+  or `WebMCP requires a plain JSON field for <type>.<field>`.
+  Keep keys unique per object. Rename `_method` and `_csrf` at any depth
+  and `_json` at the root. Break cycles with an ID. These mistakes raise
+  `ArgumentError` with `Duplicate WebMCP input key: <key>`,
+  `Reserved Amber request parameter: <key>` or `Recursive WebMCP input: <type>`.
+- Count the tools array and tool object in the 99-container JSON limit.
+  Level 100 raises `JSON::Error` with `Nesting of 100 is too deep`.
+  Flatten nested input records. Integers through 32 bits use their type's
+  range. Wider integers and Float32/Float64 use ±9,007,199,254,740,991,
+  with zero as the unsigned minimum. Send larger identifiers as strings.
+- The browser throws `TypeError` with `Invalid WebMCP input` for out-of-range,
+  nonfinite or mistyped values, fractional integers, ill-formed strings,
+  sparse arrays, missing required keys or extra enumerable string keys on input records. Send only
+  declared fields. Omit defaulted fields and reserve null for nullable ones.
+  A different origin gives `Invalid WebMCP endpoint`. Include `csrf_metatag`
+  to avoid `Missing CSRF token`. Return successful JSON directly. Redirects
+  fail and non-success responses give `WebMCP request failed (<status>)`.
+- In the separate [story sample](samples/webmcp/), open the page on
+  `127.0.0.1` first. Other hosts get 403, a missing editor session gets 401,
+  and a query or a POST type other than `application/json` gets 400.
+  Send one decimal Content-Length matching 3–64 bytes (#296). Missing,
+  mismatched or unavailable documents give 400. Over budget gives 400
+  with `Request parameters exceed the max_document_body_bytes limit of 64.`
+  Lookup needs `{"story_id":255}`. Other UInt8 IDs (0–254) give 403.
+  An out-of-range ID, extra field or explicit null gives 400. Preview
+  accepts `{ }` and defaults to 255 using the retained document. The
+  browser pads `{}` to three bytes. These are sample rules.
+
+#### Samples and release checks
+
+- Cascade starts Crystal before drawing the iPhone view, restores the
+  brand tint and scrollable dashboard and acknowledges sign-in locally
+  (#224). The launch screen uses the full display (#270). Its phone form
+  fits the safe width minus two 16-point margins, capped at 340 points.
+  Dashboard cards share the remaining width around a 12-point gap, up
+  to 160 points each. Detail, settings and tier-three columns shrink
+  to fit the phone and wrap on Mac (#278, #274). Their design widths
+  are 720, 600 and 640 points respectively. The web minimum is 320 px.
+- For visual checks, replace the Mac showcase's `resolved_backdrop_path`
+  with `BackdropFile.path_for(slug, appearance, worklist_path, directory)`.
+  A missing worklist gives `Worklist not found: <path>`. Restore the file.
+  With a named backdrop, no override and zero generated PNGs, both the
+  Mac capture and `scripts/run_ios_hig_tests.sh` stop with
+  `no backdrops in <dir>; run: python3 <dir>/generate_backdrops.py` (#298).
+  The Mac raises `BackdropFile::WorklistMissing` or `BackdropFile::NotGenerated` respectively. The iOS script exits 1.
+  Run the indicated command. An empty name or an unavailable appearance in a
+  generated set leaves the backdrop blank.
+- Cascade captures draw Mac labels once and stabilize the iPhone status
+  bar (#271). Each native screen gets five captures. The first is compared with the
+  baseline and the other four must match the first within the same
+  tolerance. iOS waits 30 seconds for three consecutive drawn frames.
+  A blank launch gets two retries, then `No iOS content for <slug> after 3 launches`.
+  Check startup and the drawn signal. A moving screen uses the tenth
+  picture with a warning. Let animations settle before capture.
+  The Swift test summary accepts a positive test count alongside the
+  Crystal example format. A missing count gives `No examples reported by <target>`.
+  Run the test target that emits the suite total (#286).
+- The tap-latency queue yields between measurements and prioritizes ready
+  work (#240, #265). Merge main if the check reports
+  `this commit's lane cannot run in shards; merge main into the branch`.
+  Each shard has 12 minutes, including 60 seconds of overhead and two
+  passes. Keep a row and the reference group within 330 seconds per pass.
+  A row over budget gives `row <name> needs <seconds> s with its re-run; a shard has room for 660 s`.
+  An oversized reference group gives `the rows others are compared with (<names>) do not fit in one shard`.
+  Provide a nonempty list with unique names to avoid `the lane listed no rows`
+  or `the lane listed a row twice`. A lost reservation or `MAC BUSY` (all
+  crossed gates measured with more than two other cores busy) gets up to
+  three dispatches total, then an error. Rerun on a quiet Mac.
+- CI uses verified release archives (#290), measures Linux web coverage
+  against `.coverage-floor` (#167, #169, #208), builds the API reference
+  on pull requests (#298) and includes the Swift package suite in macOS
+  release checks (#286). The Swift tests now account for motion, window
+  appearance and timer startup (#161, #288).
+- For the CI archive installer, use arm64 macOS or x86_64 or arm64 Linux.
+  Other targets give `unsupported archive platform: <OS>-<arch>`. Linux
+  reports `release archives require glibc 2.38 or newer` on older runtimes.
+  Supply `RUNNER_TEMP`, `GITHUB_PATH` and `GITHUB_ENV` or it exits 1 with
+  `missing <field>`. A download, SHA-256, source commit or version mismatch
+  stops installation. Use the matching pinned archives.
+- Linux coverage currently requires 90.7%. Add tests if coverage falls
+  below the floor (exit 1). Use a floor from 0.0 through 100.0 with
+  one decimal place. Keep line counts within 0–4,294,967,295 and covered
+  lines at or below the total. Invalid data or an empty scope gives
+  `coverage_report: <reason>` (exit 2). Use relative paths inside the
+  project and existing spec files. Bad settings exit 64 before measurement.
+
+## 0.44.3 (2026-12-23)
+
+An app that depends on asset_pipeline downloads much less. The package tree
+drops from 708 MB in 6,527 files (0.44.2) to 29 MB in 1,997 files. The API
+is unchanged from 0.44.2, and so are Mica 0.10.6 and Beryl 0.2.10.
+
+- Apple's Human Interface Guidelines pictures, screen captures and validation
+  records moved out to a private repository (#259, #261, part of #244). The
+  pictures the README and docs show stay in this package.
+- The `apple-hig` skill now installs into apps as `asset_pipeline--apple-hig`.
+  It works as text for everyone, and links each picture to Apple's own page.
+  People with access to the private repository can download a picture with
+  `fetch_image.sh`, which uses their GitHub login and checks the sha256.
+- The phase 8 Amber sample no longer ships its installed shards and binaries (#181).
+- The docs site is built from the released tag again, now with the README's
+  pictures (#158, #261).
+- `spec/web/package_tree_spec.cr` fails when the tracked files exceed 30 MB.
+
+Measured on the standard Amber V2 app (medians of three cold runs of
+`minecart install` over HTTPS). The slim tree was #259's first commit; this
+release adds back 2.3 MB of public pictures:
+
+| | 0.44.2 | Slim tree |
+|---|---:|---:|
+| Received, whole app | 743 MB | 155 MB |
+| `lib/asset_pipeline` | 708 MB | 27 MB |
+| Cold install | 183.5 s (55 to 654) | 37.1 s (29 to 44) |
+
+The times varied with the shared network. The sizes are steady.
+
+### Upgrading
+
+Set asset_pipeline to `version: 0.44.3` (or the release commit) in your
+`shard.yml`, then run `minecart update asset_pipeline`. Your app's code stays
+the same. Minecart installs the `apple-hig` skill on the next install, unless
+you pass `--skip-ai-docs`.
 
 ## 0.44.2 (2026-12-20)
 
