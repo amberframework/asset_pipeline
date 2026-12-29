@@ -16,9 +16,13 @@ minecart update amber grant asset_pipeline
 minecart install --frozen
 ```
 
-With an older Amber or Grant, Minecart reports `Unable to satisfy the
-following requirements` and stops. To go back, return all three to
-the versions you had. The WebMCP sample pins its own Amber revision.
+A MySQL app also moves crystal-mysql to **0.22.2**, because 0.22.0 and 0.22.1
+require Beryl 0.2.10. Change its version in the same step and add the name it
+has in your `shard.yml` (`mysql` in most apps) to the update command.
+
+With an older Amber, Grant or crystal-mysql, Minecart reports `Unable to satisfy the
+following requirements` and stops. To go back, return all of
+them to the versions you had. The WebMCP sample pins its own Amber revision.
 
 The manifest now includes a description and repository URL (#159).
 The tracked tree holds **2,044 files (29.479057 MB)**, including development
