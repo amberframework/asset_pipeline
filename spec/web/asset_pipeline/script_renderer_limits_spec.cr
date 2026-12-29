@@ -151,5 +151,31 @@ describe AssetPipeline::FrontLoader do
         end
       end
     end
+
+    context "with default cache clearing on the first render" do
+      it "removes the destination and cannot write an empty external map" do
+        output = Path.new(File.tempname("front-loader-", nil))
+        Dir.mkdir_p(output)
+        begin
+          map = AssetPipeline::ImportMap.new("empty")
+          loader = AssetPipeline::FrontLoader.new(Path["spec/test_js"], output) do |list_of_maps|
+            list_of_maps << map
+          end
+          filename = "empty-#{Digest::SHA256.hexdigest(map.build_import_map_json)}.json"
+          path = output.join(filename).to_s.inspect_unquoted
+          reason = {% if flag?(:win32) %}
+                     WinError::ERROR_PATH_NOT_FOUND.message
+                   {% else %}
+                     Errno::ENOENT.message
+                   {% end %}
+
+          error = expect_raises(File::NotFoundError) { loader.render_import_map_as_file("empty") }
+          error.message.should eq("Error opening file with mode 'w': '#{path}': #{reason}")
+          Dir.exists?(output).should be_false
+        ensure
+          FileUtils.rm_rf(output)
+        end
+      end
+    end
   end
 end

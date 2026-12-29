@@ -6,23 +6,37 @@ Amber V2 pages can now offer typed tools to the browser, and reactive apps can b
 
 ### Upgrading
 
-0.45.0 needs **Amber 2.0.0-beta.26.1** and **Grant 0.32.6**: all three require
-Beryl 0.2.14 (0.2.10 in 0.44.3) and Mica 0.10.6 (#297). Change the versions of
-those your app uses in `shard.yml` in one step, and Beryl too if you name it
-there. Then update them together and leave out the names your app does not use:
+Asset Pipeline 0.45.0 requires **Beryl 0.2.14** and **Mica 0.10.6** (#297).
+Asset Pipeline 0.44.3 used Beryl 0.2.10 and the same Mica version.
+
+Keep the current `shard.yml` and `shard.lock` together in Git. Set
+`asset_pipeline` to `0.45.0` in `shard.yml`. If you pin Beryl directly,
+set it to `0.2.14` too. In the same update, change each library you use
+from the middle column to the last one.
+
+| Library | Requires Beryl 0.2.10 | Requires Beryl 0.2.14 |
+|---|---|---|
+| Amber | 2.0.0-beta.26 | 2.0.0-beta.26.1 |
+| Grant | 0.32.5 | 0.32.6 |
+| crystal-mysql | 0.22.0 or 0.22.1 | 0.22.2 |
+
+Run one update with the names in your manifest. Omit libraries you
+don't list. Use your own name for the MySQL driver if it differs.
 
 ```bash
-minecart update amber grant asset_pipeline
+minecart update asset_pipeline amber grant mysql beryl
 minecart install --frozen
 ```
 
-A MySQL app also moves crystal-mysql to **0.22.2**, because 0.22.0 and 0.22.1
-require Beryl 0.2.10. Change its version in the same step and add the name it
-has in your `shard.yml` (`mysql` in most apps) to the update command.
+When requirements conflict, Minecart reports
+`Unable to satisfy the following requirements:`, lists the conflicting
+pins and stops with `Failed to resolve dependencies`. Check the Beryl
+versions in that list. The WebMCP sample pins its own Amber revision.
 
-With an older Amber, Grant or crystal-mysql, Minecart reports `Unable to satisfy the
-following requirements` and stops. To go back, return all of
-them to the versions you had. The WebMCP sample pins its own Amber revision.
+To go back, restore both files from the same Git revision before the
+update. Restore **every changed pin** in `shard.yml`, including your own
+Beryl line, together with the matching `shard.lock`. Then run
+`minecart install --frozen`.
 
 The manifest now includes a description and repository URL (#159).
 The tracked tree holds **2,044 files (about 29.5 MB)**, including development
@@ -85,7 +99,7 @@ below, angle brackets stand for the actual value.
 | Input | Result outside the limit | What to change |
 |---|---|---|
 | `max_message_bytes` and `max_body_bytes` each default to 65,536. Each accepts UInt32 values from 0 through 2,147,483,646. | A larger UInt32 raises `ArgumentError` with `<option> must be at most 2147483646 bytes, got <value>`. Zero admits only empty payloads. | Size each budget for its encoded bytes. Use a positive limit for JSON. |
-| One complete text or binary WebSocket message, including all fragments | Close 1009, `WebSocket message exceeds <limit> bytes`. In-budget binary data is ignored. | Split work into separate complete messages or raise `max_message_bytes`. Use Crystal 1.22.0+ for delivery of fragmented messages. |
+| One complete text or binary WebSocket message, including all fragments | Close 1009, `WebSocket message exceeds <limit> bytes`. In-budget binary data is ignored. | Split work into separate complete messages or raise `max_message_bytes`. Use Crystal 1.22.0+ for reliable delivery when a ping or pong arrives between fragments. Crystal 1.19 can join adjacent fragments, but a control frame can clear the shared buffer. |
 | One final WebSocket control frame, 0–125 bytes | Close 1002, without a reason. | Send a single short ping, pong or close frame. |
 | HTTP action body, declared or read, up to `max_body_bytes` | HTTP 413, `Connection: close` and `{"success":false,"error":"HTTP action body exceeds <limit> bytes"}`. An invalid or conflicting Content-Length gives HTTP 400, `Content-Length must be one unsigned decimal integer`. | Send one correct UInt64 decimal length or omit it. Reduce the body or raise the body limit. |
 | `max_sessions`, 0–65,535, default 1,024 | The handler checks the shared open count even before registration. An extra socket closes with 1013, `Open sessions cannot exceed <limit>`. | Disconnect idle sockets or raise the admission limit. `active_sessions` counts registered IDs only. |
@@ -146,6 +160,13 @@ means automatic. Forms accept `get`, `post` and `dialog` in any case (#179).
 
 #### Rendering, scanning and caching
 
+- For an empty external import map, the destination folder must exist
+  and be writable when `render_import_map_as_file` writes the JSON.
+  The working example creates the folder with `Dir.mkdir_p`, uses
+  `Path["spec/test_js"]` as the source and a temporary output path,
+  and sets `clear_cache_upon_change: false`. With the default setting,
+  the first render clears the folder. An empty map has no matching
+  import to recreate it, so the write raises `File::NotFoundError`.
 - Use one complete CSS utility per token (#211). A line feed anywhere,
   even before a modifier separator, returns `nil`. `border-2` sets a
   2px width. Numeric suffixes including zero take precedence over colors
@@ -252,7 +273,7 @@ skip it. Keep ordinary controls available.
   with zero as the unsigned minimum. Send larger identifiers as strings.
 - The browser throws `TypeError` with `Invalid WebMCP input` for out-of-range,
   nonfinite or mistyped values, fractional integers, ill-formed strings,
-  sparse arrays, missing required keys or extra enumerable keys. Send only
+  sparse arrays, missing required keys or extra enumerable string keys on input records. Send only
   declared fields. Omit defaulted fields and reserve null for nullable ones.
   A different origin gives `Invalid WebMCP endpoint`. Include `csrf_metatag`
   to avoid `Missing CSRF token`. Return successful JSON directly. Redirects
