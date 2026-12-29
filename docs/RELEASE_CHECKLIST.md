@@ -16,7 +16,38 @@ VMs take over, so macOS runs on the exact commit that gets tagged.
    file's manual run on the full SHA you will tag
    (`gh run list -R amberframework/asset_pipeline --workflow <file> -e workflow_dispatch -c <full sha>`)
    and confirm it passed. If the commit changes, run them again.
-3. Tag only the commit whose macOS runs passed, as `v<version>`, push the tag,
+3. Check the install set immediately before tagging. The push to `release/**`
+   starts a check with the newest published companions. For a manual check,
+   use the pushed release branch at the commit you plan to tag. Choose one
+   of the two dispatch commands below.
+
+   For a coordinated release, set `follows` to one or two space-separated
+   `LIB=VERSION@SHA` entries for `grant` or `amber`. Use a newer version
+   without the leading `v` and a full lowercase commit SHA for each. Include
+   a separate `Released next: LIB VERSION` line for each in the release's
+   section of `CHANGELOG.md` before pushing the release commit.
+
+   ```bash
+   branch=$(git branch --show-current)
+   sha=$(git rev-parse HEAD)
+
+   # Published companions
+   gh workflow run install-set.yml -R amberframework/asset_pipeline --ref "$branch"
+
+   # Coordinated release
+   gh workflow run install-set.yml -R amberframework/asset_pipeline --ref "$branch" \
+     -f "follows=${follows:?Set follows to the planned companion pins}"
+
+   # Check the run for the full commit SHA
+   gh run list -R amberframework/asset_pipeline --workflow install-set.yml \
+     --commit "$sha" --json headSha,event,conclusion,url
+   ```
+
+   Only a green **Installs beside the newest releases** run on the exact
+   commit admits the tag. Match `headSha` to `$sha` and confirm the run
+   concluded with `success`. Paste the report from the job summary into
+   the release page.
+4. Tag only the commit whose macOS runs passed, as `v<version>`, push the tag,
    and publish the GitHub release `asset_pipeline <version>` with the commit
    hash, the tarball and its sha256.
 

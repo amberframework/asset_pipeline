@@ -15,7 +15,7 @@ def verify_archive_jobs(expected)
       name = "#{File.basename(file)} #{job}"
       raise "more than one installer for #{name}" unless index.size == 1
       first_use = steps.index do |step|
-        step["run"].to_s.match?(/(?:^|\s)(?:make dependencies|minecart install|shards install|crystal(?:-alpha)? (?:spec|build|docs))\b/)
+        step["run"].to_s.match?(/(?:^|\s)(?:make dependencies|minecart install|shards install|ruby scripts\/check_install_set\.rb|crystal(?:-alpha)? (?:spec|build|docs))\b/)
       end
       raise "late install for #{name}" if first_use && first_use < index.first
       actual[name] = true
@@ -40,6 +40,7 @@ verify_archive_jobs([
   'initiative-cross-platform-ui.yml audit-web',
   'initiative-cross-platform-ui.yml audit-macos',
   'initiative-cross-platform-ui.yml audit-ios',
+  'install-set.yml install-set',
   'static_docs.yml build',
   'tap-latency-macos.yml tap-latency-macos',
 ])

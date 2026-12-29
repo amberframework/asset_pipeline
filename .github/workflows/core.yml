@@ -168,6 +168,11 @@ jobs:
           ruby scripts/ci_archive_workflow_test.rb
           ruby scripts/archive_jobs_test.rb
 
+      - name: Test the install set check and its workflow
+        run: |
+          ruby scripts/check_install_set_test.rb
+          ruby scripts/install_set_workflow_test.rb
+
       - &install-linux-tools
         name: Install verified crystal-alpha and Minecart
         run: bash scripts/install_archives.sh
