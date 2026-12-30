@@ -38,11 +38,12 @@ module UI
     # it, iOS shares the spare width among the children, so buttons come out
     # equally wide and a long label can wrap in a row that has room for it.
     #
-    # In a row too narrow for its children they stay inside the row, and iOS
-    # shrinks them: long labels wrap first, or end in "…".
+    # In a row too narrow for its buttons they stay inside the row, and iOS
+    # shrinks them: labels wrap or are cut short.
     #
-    # Only iOS needs it. A row on the Mac, the web and Android keeps natural
-    # widths by itself. `fill_equally` wins over it.
+    # Only the iOS renderer reads it. A row on the web, on Android and on the
+    # Mac (unless its alignment is `Fill`) keeps natural widths by itself.
+    # `fill_equally` wins over it.
     property natural_widths : Bool = false
 
     # Whether every child keeps its natural width. See `natural_widths`.

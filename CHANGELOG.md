@@ -15,8 +15,8 @@
   one height (#303).
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
-  row wider than they need come out equally wide, as before. The Mac, the web
-  and Android already keep natural widths (#303).
+  row wider than they need come out equally wide, as before. Only the iOS
+  renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 
