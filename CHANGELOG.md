@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Before tagging, release maintainers check that the exact Asset Pipeline
+  commit installs, builds and runs with the newest Amber and Grant releases.
+  The [release checklist](docs/RELEASE_CHECKLIST.md) covers coordinated releases.
+
 ## 0.45.0 (2026-12-30)
 
 Amber V2 pages can now offer typed tools to the browser, and reactive apps can bound requests, connections and component registrations. Native apps get live Mac colors, better fitting controls and fewer interruptions from garbage collection on screens that update in place.
