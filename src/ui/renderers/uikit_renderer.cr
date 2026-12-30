@@ -94,6 +94,7 @@
       fun objc_constrain_equal_width(child : Void*, parent : Void*) : Void
       fun objc_pin_child_to_layout_margins(parent : Void*, child : Void*) : Void
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
+      fun ap_stack_keep_natural_widths(stack : Void*, leaves_trailing_space : Int32) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
       fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
@@ -474,6 +475,11 @@
           child.accept(self)
         end
         pop_stack
+
+        if view.natural_widths? && !view.fill_equally?
+          has_spacer = view.children.any?(UI::Spacer)
+          LibObjCBridge.ap_stack_keep_natural_widths(ptr, has_spacer ? 0 : 1)
+        end
 
         push_native(native)
       end

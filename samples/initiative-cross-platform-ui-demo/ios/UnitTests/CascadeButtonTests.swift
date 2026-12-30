@@ -87,35 +87,78 @@ final class CascadeButtonTests: XCTestCase {
         XCTAssertEqual(paintedHeight(tall), paintedHeight(plain), accuracy: 1)
     }
 
-    private func widths(_ titles: [String], row width: CGFloat) -> [CGFloat] {
-        let views = titles.map { button($0, role: $0 == titles[0] ? "primary" : "secondary", minimum: 44, maximum: 44) }
-        let row = UIStackView(arrangedSubviews: views + [UIView()])
-        row.spacing = 12
-        row.alignment = .center
-        show(row, width: width)
-        defer { row.removeFromSuperview() }
-        return views.map(\.frame.width)
+    /// The option behind `UI::HStack#natural_widths`, as the renderer calls it.
+    private func keepNaturalWidths(_ row: UIStackView) {
+        typealias Keep = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
+        let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "ap_stack_keep_natural_widths")!
+        unsafeBitCast(symbol, to: Keep.self)(Unmanaged.passUnretained(row).toOpaque(), 1)
     }
 
-    /// With a spacer after them, buttons keep the width of their own label
-    /// for as long as the row fits, down to the last point.
+    /// The frames of the buttons in a row *width* wide, or as wide as it likes.
+    private func frames(_ titles: [String], row width: CGFloat?, natural: Bool = true) -> [CGRect] {
+        let views = titles.map { button($0, role: $0 == titles[0] ? "primary" : "secondary", minimum: 44, maximum: 44) }
+        let row = UIStackView(arrangedSubviews: views)
+        row.spacing = 12
+        row.alignment = .center
+        if natural { keepNaturalWidths(row) }
+        show(row, width: width)
+        defer { row.removeFromSuperview() }
+        return views.map(\.frame)
+    }
+
+    private let rows = [["Go", "Save"], ["Start route", "Save", "Share"], ["Go", "Download the map"],
+                        ["Download the map", "Go"], ["Save"]]
+
+    private func ownWidths(_ titles: [String]) -> [CGFloat] {
+        titles.map { title in
+            let view = button(title, role: "secondary", minimum: 44, maximum: 44)
+            show(view)
+            defer { view.removeFromSuperview() }
+            return view.frame.width
+        }
+    }
+
+    /// Every button keeps the width of its own label for as long as the row
+    /// fits, down to the last point, 12 points apart from the leading edge.
     func testButtonsKeepTheirLabelWidthWhileTheRowFits() {
-        for titles in [["Go", "Save"], ["Start route", "Save", "Share"], ["Go", "Download the map"],
-                       ["Download the map", "Go"]] {
-            let own = titles.map { title -> CGFloat in
-                let view = button(title, role: "secondary", minimum: 44, maximum: 44)
-                show(view)
-                defer { view.removeFromSuperview() }
-                return view.frame.width
-            }
-            // The spacer has 12 points before it as well.
-            let needed = own.reduce(0, +) + 12 * CGFloat(titles.count)
-            for width in [needed.rounded(.up), 354] {
-                for (got, wanted) in zip(widths(titles, row: width), own) {
-                    XCTAssertEqual(got, wanted, accuracy: 1, "\(titles) in \(width)")
+        for titles in rows {
+            let own = ownWidths(titles)
+            let needed = own.reduce(0, +) + 12 * CGFloat(titles.count - 1)
+            for width in [nil, needed.rounded(.up), needed + 8, 354] as [CGFloat?] {
+                let got = frames(titles, row: width)
+                var edge: CGFloat = 0
+                for (frame, wanted) in zip(got, own) {
+                    XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(titles) in \(String(describing: width))")
+                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(titles) in \(String(describing: width))")
+                    edge = frame.maxX + 12
                 }
             }
-            print("ROW \(titles) own \(own) needs \(needed); 40 less: \(widths(titles, row: needed - 40))")
         }
+    }
+
+    /// A row too narrow for its labels keeps every button inside it, in order.
+    func testARowTooNarrowKeepsItsButtonsInside() {
+        for titles in rows {
+            let needed = ownWidths(titles).reduce(0, +) + 12 * CGFloat(titles.count - 1)
+            for missing in [1, 10, 40] as [CGFloat] {
+                let got = frames(titles, row: needed - missing)
+                print("TOO NARROW by \(missing): \(titles) \(got.map(\.width))")
+                var edge: CGFloat = 0
+                for frame in got {
+                    XCTAssertGreaterThan(frame.width, 0, "\(titles)")
+                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(titles)")
+                    XCTAssertEqual(frame.height, 44, accuracy: 0.5, "\(titles)")
+                    edge = frame.maxX + 12
+                }
+                XCTAssertLessThanOrEqual(edge - 12, needed - missing + 0.5, "\(titles)")
+            }
+        }
+    }
+
+    /// A row that does not ask shares its width, as before.
+    func testARowThatDoesNotAskHasEqualWidths() {
+        let widths = frames(["Go", "Save"], row: 354, natural: false).map(\.width)
+        XCTAssertEqual(widths[0], 171, accuracy: 0.5)
+        XCTAssertEqual(widths[1], 171, accuracy: 0.5)
     }
 }

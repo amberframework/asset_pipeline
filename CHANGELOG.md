@@ -13,6 +13,10 @@
   now drawn at that height, background included. Before, only its touch target
   had that height. A filled and a bordered button can now stand in one row at
   one height (#303).
+- `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
+  own content on iOS, starting at the leading edge. Without it, buttons in a
+  row wider than they need come out equally wide, as before. The Mac, the web
+  and Android already keep natural widths (#303).
 
 ## 0.45.0 (2026-12-30)
 

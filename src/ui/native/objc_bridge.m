@@ -2073,6 +2073,38 @@ void ap_view_forget_fill_width(void *view_pointer) {
 #endif
 }
 
+// Keeps every view of a horizontal stack at the width of its own content
+// (`HStack#natural_widths`). At the default resistance of 750 a hosted SwiftUI
+// button wraps its label in a row that still has room for it. 999 keeps it
+// whole, and still gives way when the row itself is too narrow.
+// *leaves_trailing_space* adds an empty view that takes the spare width.
+void ap_stack_keep_natural_widths(void *stack_pointer, int leaves_trailing_space) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+    (void)leaves_trailing_space;
+#else
+    if (!stack_pointer) return;
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    UIView *last = stack.arrangedSubviews.lastObject;
+    if (!last) return;
+    for (UIView *view in stack.arrangedSubviews) {
+        [view setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+    }
+    if (!leaves_trailing_space) return;
+    UIView *space = [[UIView alloc] init];
+    space.translatesAutoresizingMaskIntoConstraints = NO;
+    // In a row without a width of its own the space is empty.
+    NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
+    empty.priority = 1;
+    empty.active = YES;
+    [stack addArrangedSubview:space];
+    [stack setCustomSpacing:0 afterView:last];
+#if !__has_feature(objc_arc)
+    [space release];
+#endif
+#endif
+}
+
 // Lets a view take the height its stack has left: the weakest vertical
 // hugging and compression resistance, so the stack stretches it to absorb
 // leftover height and may shrink it when the window is small.

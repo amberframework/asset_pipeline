@@ -49,7 +49,7 @@ describe "Voyager state-propagation litmus" do
     # toggle's on_change closure does the same thing).
     coord.push(UI::NavigationCoordinator::Route.new(:settings))
     state.hide_completed = true
-    coord.pop  # back to :todos
+    coord.pop # back to :todos
 
     # Now rebuild the visible route — this is what the host does
     # in its coordinator.on_change handler.
@@ -59,12 +59,12 @@ describe "Voyager state-propagation litmus" do
     html = renderer.render(view)
 
     # The two completed todos must be GONE from the visible list.
-    html.should_not contain "data-testid=\"voyager-todo-row-3\""  # Call dentist (completed)
-    html.should_not contain "data-testid=\"voyager-todo-row-5\""  # Water plants (completed)
+    html.should_not contain "data-testid=\"voyager-todo-row-3\"" # Call dentist (completed)
+    html.should_not contain "data-testid=\"voyager-todo-row-5\"" # Water plants (completed)
     # The 3 open todos remain.
-    html.should contain "data-testid=\"voyager-todo-row-1\""  # Buy groceries
-    html.should contain "data-testid=\"voyager-todo-row-2\""  # quarterly report
-    html.should contain "data-testid=\"voyager-todo-row-4\""  # Read a book
+    html.should contain "data-testid=\"voyager-todo-row-1\"" # Buy groceries
+    html.should contain "data-testid=\"voyager-todo-row-2\"" # quarterly report
+    html.should contain "data-testid=\"voyager-todo-row-4\"" # Read a book
     # Filter banner is now visible.
     html.should contain "Completed items hidden"
     # Phase 6.11 — the chart now shows underlying totals so the user

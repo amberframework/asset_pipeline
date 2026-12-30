@@ -9,15 +9,15 @@ describe UI::CallbackRegistry do
 
   describe ".register" do
     it "returns a unique ID for each registration" do
-      id1 = UI::CallbackRegistry.register(->{ })
-      id2 = UI::CallbackRegistry.register(->{ })
+      id1 = UI::CallbackRegistry.register(-> { })
+      id2 = UI::CallbackRegistry.register(-> { })
       id1.should_not eq(id2)
     end
 
     it "returns monotonically increasing IDs" do
-      id1 = UI::CallbackRegistry.register(->{ })
-      id2 = UI::CallbackRegistry.register(->{ })
-      id3 = UI::CallbackRegistry.register(->{ })
+      id1 = UI::CallbackRegistry.register(-> { })
+      id2 = UI::CallbackRegistry.register(-> { })
+      id3 = UI::CallbackRegistry.register(-> { })
       (id2 > id1).should be_true
       (id3 > id2).should be_true
     end
@@ -39,9 +39,9 @@ describe UI::CallbackRegistry do
 
     it "increments size" do
       UI::CallbackRegistry.size.should eq(0)
-      UI::CallbackRegistry.register(->{ })
+      UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(1)
-      UI::CallbackRegistry.register(->{ })
+      UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(2)
     end
   end
@@ -69,7 +69,7 @@ describe UI::CallbackRegistry do
     end
 
     it "is a safe no-op for an unregistered ID" do
-      id = UI::CallbackRegistry.register(->{ })
+      id = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.unregister(id)
       # Should not raise or crash
       UI::CallbackRegistry.call(id)
@@ -87,7 +87,7 @@ describe UI::CallbackRegistry do
 
   describe ".unregister" do
     it "removes the callback" do
-      id = UI::CallbackRegistry.register(->{ })
+      id = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(1)
       UI::CallbackRegistry.unregister(id)
       UI::CallbackRegistry.size.should eq(0)
@@ -107,25 +107,25 @@ describe UI::CallbackRegistry do
     end
 
     it "is idempotent: double unregister is safe" do
-      id = UI::CallbackRegistry.register(->{ })
+      id = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.unregister(id)
-      UI::CallbackRegistry.unregister(id)  # should not raise
+      UI::CallbackRegistry.unregister(id) # should not raise
       UI::CallbackRegistry.size.should eq(0)
     end
   end
 
   describe ".unregister(ids)" do
     it "removes multiple callbacks at once" do
-      id1 = UI::CallbackRegistry.register(->{ })
-      id2 = UI::CallbackRegistry.register(->{ })
-      id3 = UI::CallbackRegistry.register(->{ })
+      id1 = UI::CallbackRegistry.register(-> { })
+      id2 = UI::CallbackRegistry.register(-> { })
+      id3 = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(3)
       UI::CallbackRegistry.unregister([id1, id3])
       UI::CallbackRegistry.size.should eq(1)
     end
 
     it "handles empty array" do
-      UI::CallbackRegistry.register(->{ })
+      UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.unregister([] of UInt64)
       UI::CallbackRegistry.size.should eq(1)
     end
@@ -137,8 +137,8 @@ describe UI::CallbackRegistry do
     end
 
     it "reflects current count after registrations and unregistrations" do
-      id1 = UI::CallbackRegistry.register(->{ })
-      id2 = UI::CallbackRegistry.register(->{ })
+      id1 = UI::CallbackRegistry.register(-> { })
+      id2 = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(2)
       UI::CallbackRegistry.unregister(id1)
       UI::CallbackRegistry.size.should eq(1)
@@ -149,19 +149,19 @@ describe UI::CallbackRegistry do
 
   describe ".clear" do
     it "removes all callbacks" do
-      UI::CallbackRegistry.register(->{ })
-      UI::CallbackRegistry.register(->{ })
-      UI::CallbackRegistry.register(->{ })
+      UI::CallbackRegistry.register(-> { })
+      UI::CallbackRegistry.register(-> { })
+      UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.size.should eq(3)
       UI::CallbackRegistry.clear
       UI::CallbackRegistry.size.should eq(0)
     end
 
     it "keeps IDs increasing so a stale unregister cannot remove a live callback" do
-      stale_id = UI::CallbackRegistry.register(->{ })
+      stale_id = UI::CallbackRegistry.register(-> { })
       UI::CallbackRegistry.clear
       fired = 0
-      live_id = UI::CallbackRegistry.register(->{ fired += 1; nil })
+      live_id = UI::CallbackRegistry.register(-> { fired += 1; nil })
 
       # A NativeView finalized after the clear still unregisters its old IDs.
       UI::CallbackRegistry.unregister(stale_id)
@@ -202,7 +202,7 @@ describe UI::CallbackRegistry do
     end
 
     it "unregister removes from all typed hashes" do
-      id1 = UI::CallbackRegistry.register(->() { nil })
+      id1 = UI::CallbackRegistry.register(-> { nil })
       id2 = UI::CallbackRegistry.register_bool(->(val : Bool) { nil })
       UI::CallbackRegistry.size.should eq(2)
       UI::CallbackRegistry.unregister(id1)

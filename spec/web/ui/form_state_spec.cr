@@ -177,8 +177,8 @@ describe UI::FormState do
 
       # Stale fire — must NOT update FormState AND must NOT call user handler
       wrapped.call("STALE")
-      fs_a["email"].should eq("live")            # FormState unchanged
-      observed.should eq(["live"])               # user handler did NOT run
+      fs_a["email"].should eq("live") # FormState unchanged
+      observed.should eq(["live"])    # user handler did NOT run
     end
   end
 
@@ -194,7 +194,7 @@ describe UI::FormState do
       sf.on_change = ->(v : String) { observed << v; nil }
 
       wrapped = UI::FormStateRendererHook.wrap_secure_handler(sf).not_nil!
-      wrapped.call("")  # Bridge fires with "" (current limitation)
+      wrapped.call("") # Bridge fires with "" (current limitation)
       fs["password"].should eq("")
       observed.should eq([""])
     end
@@ -216,7 +216,7 @@ describe UI::FormState do
 
       # Stale fire — FormState write + user handler both suppressed
       wrapped.call("STALE_PASSWORD")
-      fs_a["password"].should eq("")     # was registered to "" at wire-time
+      fs_a["password"].should eq("") # was registered to "" at wire-time
       observed.should be_empty
     end
 

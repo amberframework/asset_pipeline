@@ -32,6 +32,24 @@ module UI
       @fill_equally
     end
 
+    # Whether every child keeps the width of its own content, one after the
+    # other from the leading edge, and the row's spare width stays free after
+    # the last child (or goes to the row's `Spacer`, if it has one). Without
+    # it, iOS shares the spare width among the children, so buttons come out
+    # equally wide and a long label can wrap in a row that has room for it.
+    #
+    # In a row too narrow for its children they stay inside the row, and iOS
+    # shrinks them: long labels wrap first, or end in "…".
+    #
+    # Only iOS needs it. A row on the Mac, the web and Android keeps natural
+    # widths by itself. `fill_equally` wins over it.
+    property natural_widths : Bool = false
+
+    # Whether every child keeps its natural width. See `natural_widths`.
+    def natural_widths? : Bool
+      @natural_widths
+    end
+
     # Ordered list of child views
     getter children : Array(View) = [] of View
 
