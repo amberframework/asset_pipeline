@@ -10,6 +10,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: ../audit/Bounds.swift
+      - path: ../audit/NativeLayout.swift
       - path: Sources
     settings:
       GENERATE_INFOPLIST_FILE: YES
@@ -17,6 +19,7 @@ targets:
       # it in a 320 x 480 pt compatibility window between black bars.
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.cascade.CascadeDemo
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
       LIBRARY_SEARCH_PATHS:
         - $(PROJECT_DIR)/build
         - /tmp/crystal-cross-deps/ios-simulator/lib

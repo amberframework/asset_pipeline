@@ -1,0 +1,7 @@
+# Native layout audit
+
+Run `bash samples/initiative-cross-platform-ui-demo/audit/check-mac.sh` at the repository root with the locked dependencies installed. The standalone bounds test runs first. To audit iOS, run the manual Native layout workflow, or pass a built simulator bundle and report filename to `audit/check-ios.sh`. The script creates and removes its own simulator. An incomplete matrix or an overflow fails the check after logging the rows.
+
+The phone test remounts the real SwiftUI and Crystal screens inside one Pro Max simulator with 375 × 667, 402 × 874 and 440 × 956 portrait safe content areas. It runs the large and extra-extra-extra-large standard Dynamic Type categories. A separate 320 × 568 sign-in probe reproduces the old compatibility viewport. AppKit lacks the corresponding iPhone category. The Mac stress case scales explicit label fonts by 23/17 at 900 × 640 and 1440 × 900.
+
+The walker checks visible controls, text views, named views, cards, scroll containers and hosting views. It compares the whole rectangle to both parent and window in converted coordinates. Vertical scroll content can extend through the document height. A horizontal overrun still fails. The check reports raw native frames, including control alignment insets. Inspect small inset violations before treating them as visible clipping. SwiftUI text drawn entirely inside a hosting view has no separate native frame. The audit cannot detect truncation within an otherwise contained frame.

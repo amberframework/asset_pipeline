@@ -1,0 +1,71 @@
+name: Native layout
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native-layout:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      # Use the same pinned cross-build as the release check in #216.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6b9592bde4c66e7bc21ace13b1a1e79cca705aa1
+          path: toolchain
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: bash toolchain/scripts/ci_crystal.sh
+      - run: shards install --frozen
+      - name: Install crystal-alpha from the pinned tap
+        env:
+          AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
+          AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
+        run: |
+          brew tap crimson-knight/agent-crystal
+          tap_dir="$(brew --repo crimson-knight/agent-crystal)"
+          git -C "$tap_dir" fetch --quiet origin "$AGENT_CRYSTAL_TAP_COMMIT"
+          git -C "$tap_dir" checkout --quiet "$AGENT_CRYSTAL_TAP_COMMIT"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$AGENT_CRYSTAL_TAP_COMMIT"
+          brew install crimson-knight/agent-crystal/agent-crystal
+          installed="$(brew list --versions agent-crystal)"
+          echo "$installed"
+          test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
+          crystal-alpha --version
+      - run: brew install xcodegen
+      - run: |
+          export DEMO=samples/initiative-cross-platform-ui-demo
+          ln -s "$GITHUB_WORKSPACE/lib" "$DEMO/lib"
+          bash toolchain/scripts/ci_ui_ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: demo-app
+          path: CascadeDemo.tar
+          if-no-files-found: error
+  verify:
+    needs: native-layout
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: demo-app
+      - run: tar xf CascadeDemo.tar
+      - run: bash samples/initiative-cross-platform-ui-demo/audit/check-ios.sh CascadeDemo.app layout-ios.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-layout
+          path: layout-ios.txt
+          if-no-files-found: error
