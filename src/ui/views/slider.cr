@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../icon"
 require "../action"
 {% if flag?(:macos) || flag?(:ios) %}
   require "../native/swiftkit_bridge"
@@ -41,6 +42,9 @@ module UI
   # `action_builder` is drawn in that style, and setting
   # `SliderStyle::Automatic` on it raises `ArgumentError`.
   class Slider < View
+    # Optional vector thumb for a standard Apple slider, such as `:crystal`.
+    property knob_icon : UI::Icon::Glyph? = nil
+
     include RunsActions
 
     # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).

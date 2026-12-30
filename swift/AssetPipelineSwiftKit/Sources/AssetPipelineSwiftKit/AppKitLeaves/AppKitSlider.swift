@@ -195,7 +195,7 @@ public final class APSKAppKitSliderState: NSObject, APSKSliderValueCarrier {
 
 enum APSKAppKitSliderFactory {
     static func supports(_ overrides: SliderOverrides) -> Bool {
-        overrides.backgroundColor == nil && overrides.cornerRadius == nil
+        overrides.knobIcon == nil && overrides.backgroundColor == nil && overrides.cornerRadius == nil
             && overrides.paddingTop == nil && overrides.paddingLeading == nil
             && overrides.paddingBottom == nil && overrides.paddingTrailing == nil
             && overrides.borderWidth == nil && overrides.borderColor == nil

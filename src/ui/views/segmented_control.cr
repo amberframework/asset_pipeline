@@ -2,11 +2,15 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../icon"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
   # SegmentedControl — Horizontal segmented selector for picking one option from a small set.
   class SegmentedControl < View
+    # One vector per segment in label order, or an empty array for labels alone.
+    property segment_icons : Array(UI::Icon::Glyph) = [] of UI::Icon::Glyph
+
     # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
     def fills_overlay? : Bool
       false

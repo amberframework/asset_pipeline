@@ -86,5 +86,9 @@
 <symbol id="ap-icon-cursor" viewBox="0 0 24 24"><path class="ap-i-body" pathLength="1" d="M5 5l14 5.4-6 2.6-2.6 6z"/><circle class="ap-i-dot" cx="18.6" cy="18.6" r="1.6"/></symbol>
 <symbol id="ap-icon-pin" viewBox="0 0 24 24"><path class="ap-i-body" pathLength="1" d="M9.5 3.5v5.6l-3 3.9h11l-3-3.9V3.5z"/><path class="ap-i-line" pathLength="1" d="M8 3.5h8"/><path class="ap-i-line" pathLength="1" d="M12 13v7.5"/><circle class="ap-i-dot" cx="12" cy="6.6" r="1.25"/></symbol>
 <symbol id="ap-icon-sparkle-filled" viewBox="0 0 24 24"><path class="ap-i-solid" pathLength="1" d="M11 3.5l1.7 5.1 5.1 1.7-5.1 1.7L11 17.1l-1.7-5.1-5.1-1.7 5.1-1.7z"/><circle class="ap-i-dot" cx="18.5" cy="18.5" r="1.7"/></symbol>
+<symbol id="ap-icon-wrench" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M14 3.5C10.8 4.6 9.6 8 11 11L3.7 18.3C2 20 4 22 5.7 20.3L13 13C18 15 22.5 10.5 20.5 6L17 9L14.5 8.5L14 6L17 3C16 2.8 15 3 14 3.5Z"/></symbol>
+<symbol id="ap-icon-hammer" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M4 5L9 3L14 4L21 11L17 15L14 12L15 11L9 5Z"/><path class="ap-i-line" pathLength="1" d="M11 8L3 17L6 20L14 11"/></symbol>
+<symbol id="ap-icon-people" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M9 4C4.5 4 4.5 11 9 11C13.5 11 13.5 4 9 4Z"/><path class="ap-i-line" pathLength="1" d="M2 20C2 11.5 16 11.5 16 20"/><path class="ap-i-line" pathLength="1" d="M15 4C20 4 20 11 15 11"/><path class="ap-i-line" pathLength="1" d="M17 14C20 14.5 22 16 22 20"/></symbol>
+<symbol id="ap-icon-crystal" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M2 9L7 3H17L22 9L12 21Z"/><path class="ap-i-line" pathLength="1" d="M2 9H22"/><path class="ap-i-line" pathLength="1" d="M7 3L9 9L12 21L15 9L17 3"/><path class="ap-i-line" pathLength="1" d="M9 9L12 3L15 9"/></symbol>
 </defs>
 </svg>

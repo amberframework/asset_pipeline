@@ -8,8 +8,8 @@ import XCTest
 final class IconLayerTests: XCTestCase {
 
     func testEveryIconHasElementsAndOneSubpathPerStroke() {
-        XCTAssertEqual(APSKIconName.allCases.count, 60)
-        XCTAssertEqual(APSKIcons.count, 60)
+        XCTAssertEqual(APSKIconName.allCases.count, 64)
+        XCTAssertEqual(APSKIcons.count, 64)
         for name in APSKIconName.allCases {
             let glyph = APSKIcons.glyph(name)
             XCTAssertFalse(glyph.elements.isEmpty, "\(name) has no elements")

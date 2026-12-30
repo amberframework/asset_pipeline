@@ -87,7 +87,19 @@ FileUtils.rm_f(archive)
 run("xcrun", "--sdk", platform[:sdk], "libtool", "-static", "-o", archive, *objects)
 link_flags = [archive]
 
-if options[:swiftkit]
+# The latency runner builds only the dependency-free library. SwiftPM
+# resolves the snapshot test packages and writes a build plan even when no
+# test target is linked. Compile the exact release module in its private
+# build folder when the runner requests a sandboxed build.
+if options[:swiftkit] && options[:swift_build_flags].include?("--disable-sandbox")
+  kit = File.join(SWIFTKIT_PACKAGE, "Sources", "AssetPipelineSwiftKit")
+  archive = File.join(output, SWIFTKIT_ARCHIVE_NAME)
+  run("xcrun", "swiftc", "-swift-version", "5", "-O", "-whole-module-optimization",
+      "-target", triple, "-sdk", sdk_path, "-module-name", "AssetPipelineSwiftKit",
+      "-parse-as-library", "-emit-library", "-static", "-o", archive,
+      "-module-cache-path", File.join(output, "modules"), *Dir[File.join(kit, "**", "*.swift")].sort)
+  link_flags << "-Wl,-force_load,#{archive}"
+elsif options[:swiftkit]
   # Plain `swift`, not `xcrun --sdk`: SDKROOT would point the package
   # manifest build at the target SDK instead of the host.
   swift_build = ["swift", "build", "-c", "release", "--force-resolved-versions",
