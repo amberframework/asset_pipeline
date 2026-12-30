@@ -171,9 +171,11 @@ module UI
         role_str = view.role == :default ? nil : view.role.to_s
         sender.set_string(target, :setRole, role_str)
 
-        # Style: only emit when non-Default. The Swift facade falls back
-        # to SwiftUI's `.automatic` style when role is nil.
-        style_str = case view.style
+        # Style: only emit when the app chose one, so the Swift side can tell
+        # an explicit Default ("default") from no style (nil), where the role
+        # may pick the look (`APSKButtonLook.resolve`).
+        style_str = case view.chosen_style
+                    when UI::ButtonStyle::Default    then "default"
                     when UI::ButtonStyle::Prominent  then "prominent"
                     when UI::ButtonStyle::Tinted     then "tinted"
                     when UI::ButtonStyle::Bordered   then "bordered"

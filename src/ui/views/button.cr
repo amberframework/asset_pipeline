@@ -15,7 +15,7 @@ module UI
   # bezel / fill attributes on macOS. HIG: "Use a consistent style to help
   # people understand which buttons perform primary versus secondary actions."
   #
-  #   Default    — bordered system button. UIButton.Configuration.gray() /
+  #   Default    — bordered system button. SwiftUI's `.bordered` on iOS /
   #                NSBezelStyleRounded. The standard interactive affordance
   #                for most secondary and utility actions.
   #   Prominent  — filled blue (or red when role == :destructive). Primary
@@ -176,16 +176,38 @@ module UI
     property action : Action? = nil
 
     # Semantic role for the button. HIG-standard values:
-    #   :default      — normal/primary action (no special styling)
+    #   :default      — ordinary action (no special styling)
+    #   :primary      — the main action of the screen. Without a style of its
+    #                   own it is filled on iOS, like `ButtonStyle::Prominent`;
+    #                   the other platforms draw it like :default
+    #   :secondary    — an action beside the main one. Without a style of its
+    #                   own it is bordered on iOS and macOS, like
+    #                   `ButtonStyle::Bordered`
     #   :destructive  — action destroys data; renderers color the label red
     #   :cancel       — dismisses a presentation surface; renderers weight
     #                   the label Semibold per HIG
+    #
+    # A style the app sets always wins over the look of the role. Any other
+    # name is drawn like :default.
     property role : Symbol = :default
 
-    # Visual style. See ButtonStyle for full documentation.
-    # Default renders as a system bordered button; override to Prominent for
-    # filled-blue primary CTAs or Borderless for text-link style.
-    property style : ButtonStyle = ButtonStyle::Default
+    # The style the app chose, or `nil` when it chose none and the role may
+    # pick the look (see `role`). An explicit `ButtonStyle::Default` counts as
+    # chosen.
+    getter chosen_style : ButtonStyle? = nil
+
+    # Visual style, `ButtonStyle::Default` when the app chose none. See
+    # ButtonStyle for full documentation. Default renders as a system bordered
+    # button; override to Prominent for filled-blue primary CTAs or Borderless
+    # for text-link style.
+    def style : ButtonStyle
+      @chosen_style || ButtonStyle::Default
+    end
+
+    # Chooses the visual style; `nil` leaves the look to the role again.
+    def style=(new_style : ButtonStyle?) : ButtonStyle?
+      @chosen_style = new_style
+    end
 
     # Leading SF Symbol glyph name (macOS 11+ / iOS 13+). When non-nil the
     # renderers prepend an SF Symbol image to the button. Unknown symbol
@@ -198,16 +220,16 @@ module UI
     # auto-promote; only single-button forms do (see `UI::Form`).
     property type : Type = Type::Button
 
-    def initialize(@label : String, *, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button)
+    def initialize(@label : String, *, @role : Symbol = :default, style @chosen_style : ButtonStyle? = nil, @symbol : String? = nil, @type : Type = Type::Button)
     end
 
     # A button whose tap runs *action* off the main thread; *on_outcome*, when
     # given, runs on the main thread after the button shows the outcome.
-    def initialize(@label : String, *, @action : Action, @on_outcome : Proc(ActionOutcome, Nil)? = nil, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button)
+    def initialize(@label : String, *, @action : Action, @on_outcome : Proc(ActionOutcome, Nil)? = nil, @role : Symbol = :default, style @chosen_style : ButtonStyle? = nil, @symbol : String? = nil, @type : Type = Type::Button)
     end
 
     # Convenience constructor that accepts a tap handler block
-    def initialize(@label : String, *, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button, &block : -> Nil)
+    def initialize(@label : String, *, @role : Symbol = :default, style @chosen_style : ButtonStyle? = nil, @symbol : String? = nil, @type : Type = Type::Button, &block : -> Nil)
       @on_tap = block
     end
 

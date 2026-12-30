@@ -5,6 +5,10 @@
 - Before tagging, release maintainers check that the exact Asset Pipeline
   commit installs, builds and runs with the newest Amber and Grant releases.
   The [release checklist](docs/RELEASE_CHECKLIST.md) covers coordinated releases.
+- On iOS, a button without a style is now a bordered system button, as
+  `UI::ButtonStyle::Default` documents, and one with `role = :primary` is
+  filled. Both were plain text. A style you set still wins over the role; set
+  `UI::ButtonStyle::Borderless` to keep plain text (#303).
 
 ## 0.45.0 (2026-12-30)
 

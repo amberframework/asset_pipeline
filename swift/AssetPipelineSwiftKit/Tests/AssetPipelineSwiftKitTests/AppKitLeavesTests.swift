@@ -652,6 +652,15 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertTrue(APSKAppKitButtonFactory.supports(borderless))
     }
 
+    func testAnExplicitDefaultStyleKeepsTheAppKitButton() {
+        let chosen = ButtonOverrides()
+        chosen.style = "default"
+        XCTAssertTrue(APSKAppKitButtonFactory.supports(chosen))
+        let (view, _) = APSKAppKitButtonFactory.make(label: "Save", overrides: chosen, actionToken: 0)
+        XCTAssertTrue(view.button.isBordered)
+        XCTAssertEqual(view.button.bezelStyle, .push)
+    }
+
     func testButtonSettersRetitleAndDisable() {
         let (view, state) = APSKAppKitButtonFactory.make(label: "Save", overrides: ButtonOverrides(), actionToken: 0)
         state.apskSetLabel("Saved")

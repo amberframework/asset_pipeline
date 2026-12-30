@@ -85,8 +85,8 @@ per style. No Liquid Glass material on the button surface.
 | Knob | Type | Default | Effect |
 |------|------|---------|--------|
 | `label` | `String` | (required) | Button title. Use title-style capitalization per HIG; start with a verb ("Save", "Add to Cart", "Delete"). |
-| `style` | `UI::ButtonStyle` | `ButtonStyle::Default` | Visual shape. Default = gray bordered; Prominent = filled blue; Tinted = translucent accent; Bordered = explicit bordered (same as Default); Borderless = no bezel. See ButtonStyle table below. |
-| `role` | `Symbol` | `:default` | Semantic role: `:default` (no special styling), `:destructive` (system red), `:cancel` (semibold). Applied on top of style in both renderers. |
+| `style` | `UI::ButtonStyle` | none, read as `ButtonStyle::Default` | Visual shape. A style you set always wins over the look of the role. Default = gray bordered; Prominent = filled blue; Tinted = translucent accent; Bordered = explicit bordered (same as Default); Borderless = no bezel. See ButtonStyle table below. |
+| `role` | `Symbol` | `:default` | Semantic role: `:default` (no special styling), `:primary` (without a style: filled on iOS, like Prominent), `:secondary` (without a style: bordered on iOS and macOS), `:destructive` (system red), `:cancel` (semibold). Applied on top of style in both renderers. |
 | `symbol` | `String?` | `nil` | SF Symbol glyph name prepended to the label. Unknown names silently skipped. Example: `"square.and.arrow.up"`, `"trash"`. |
 | `font` | `UI::Font` | `Font.new` (system default) | Title font. The `:cancel` role overrides weight to `:semibold`; other roles use this value verbatim. |
 | `foreground_color` | `UI::Color` | `Color(0.0, 0.478, 1.0)` | Label tint for Default/Bordered/Borderless non-destructive roles. Baked RGBA (not adaptive). Overridden by `systemRedColor` when `role == :destructive`. |
@@ -111,6 +111,9 @@ per style. No Liquid Glass material on the button surface.
 | `:default` | blue label | blue fill + white text | blue-tint fill + blue text | blue link text |
 | `:destructive` | red label | red fill + white text | red background + white text | red link text |
 | `:cancel` | semibold blue label | semibold white text on blue fill | semibold blue on tint | semibold blue link text |
+
+`:primary` and `:secondary` look like `:default` beside a style you set. Without
+one, `:primary` is Prominent on iOS and `:secondary` is Bordered on iOS and macOS.
 
 **Theming**: relevant tokens are `UI::Theme.apple_default.primary` (default
 label tint, currently baked RGBA) and `UI::Theme.apple_default.error` (system
