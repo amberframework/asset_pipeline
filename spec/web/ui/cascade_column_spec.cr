@@ -84,3 +84,24 @@ describe "InitiativeDemo.control_row" do
     end
   end
 end
+
+describe "InitiativeDemo.button_row" do
+  it "gives the phone 44 point buttons and a spacer after them" do
+    save, cancel = UI::Button.new("Save changes"), UI::Button.new("Cancel")
+    row = InitiativeDemo.button_row([save, cancel], 354.0, :phone)
+    {row.minimum_width, row.maximum_width, row.spacing}.should eq({354.0, 354.0, 12.0})
+    row.children[0, 2].should eq([save, cancel])
+    row.children.map(&.class).should eq([UI::Button, UI::Button, UI::Spacer])
+    [save, cancel].each { |button| {button.minimum_height, button.maximum_height}.should eq({44.0, 44.0}) }
+  end
+
+  {InitiativeDemo::ColumnLayout::Mac, InitiativeDemo::ColumnLayout::Web}.each do |layout|
+    it "leaves the buttons alone on #{layout}" do
+      save, cancel = UI::Button.new("Save changes"), UI::Button.new("Cancel")
+      row = InitiativeDemo.button_row([save, cancel], 552.0, layout)
+      row.children.should eq([save, cancel])
+      {row.minimum_width, row.maximum_width, row.spacing}.should eq({nil, nil, 12.0})
+      [save, cancel].each { |button| {button.minimum_height, button.maximum_height}.should eq({nil, nil}) }
+    end
+  end
+end

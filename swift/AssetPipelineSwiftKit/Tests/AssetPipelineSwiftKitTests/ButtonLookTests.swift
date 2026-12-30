@@ -46,6 +46,17 @@ final class ButtonLookTests: XCTestCase {
         XCTAssertEqual(pairs, 84)
     }
 
+    func testOnlyEqualLimitsOnIOSGiveAnExactHeight() {
+        let cases: [(minimum: NSNumber?, maximum: NSNumber?, height: CGFloat?)] = [
+            (nil, nil, nil), (44, nil, nil), (nil, 44, nil),
+            (43, 44, nil), (44, 43, nil), (44, 44, 44),
+        ]
+        for (minimum, maximum, height) in cases {
+            XCTAssertEqual(APSKButtonLook.exactHeight(minimum: minimum, maximum: maximum, platform: .iOS), height)
+            XCTAssertNil(APSKButtonLook.exactHeight(minimum: minimum, maximum: maximum, platform: .macOS))
+        }
+    }
+
     func testTheRunningPlatformIsTheOneBuiltFor() {
         #if os(macOS)
         XCTAssertEqual(APSKButtonPlatform.current, .macOS)

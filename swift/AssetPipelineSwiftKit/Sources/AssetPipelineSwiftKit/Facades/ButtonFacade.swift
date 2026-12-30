@@ -93,6 +93,10 @@ private struct APSKButtonHost: View {
         }
 
         let look = APSKButtonLook.resolve(style: overrides.style, role: overrides.role, platform: .current)
+        let exactHeight = APSKButtonLook.exactHeight(
+            minimum: overrides.minHeight, maximum: overrides.maxHeight, platform: .current)
+        // The label fills the exact height, so the button's background does too.
+        let labelMaxHeight: CGFloat? = exactHeight == nil ? nil : .infinity
 
         // Construct base view. Destructive role uses the SwiftUI role
         // initializer so the system applies its red emphasis treatment.
@@ -117,14 +121,14 @@ private struct APSKButtonHost: View {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
                         APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
-                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                     }
                 )
             } else {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
                         APSKPhasedLabel(actionPhase) { Text(label) }
-                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                     }
                 )
             }
@@ -132,17 +136,21 @@ private struct APSKButtonHost: View {
             base = AnyView(
                 Button(action: action) {
                     APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
-                        .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                        .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                 }
             )
         } else if wantsStretchedProminent {
             base = AnyView(
                 Button(action: action) {
-                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxWidth: .infinity)
+                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxWidth: .infinity, maxHeight: labelMaxHeight)
                 }
             )
         } else {
-            base = AnyView(Button(action: action) { APSKPhasedLabel(actionPhase) { Text(label) } })
+            base = AnyView(
+                Button(action: action) {
+                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxHeight: labelMaxHeight)
+                }
+            )
         }
 
         // BX6 / BX9: apply minHeight/minWidth as exact frame() pins
@@ -151,7 +159,7 @@ private struct APSKButtonHost: View {
         // its content-shape hit-test rect). Use `.contentShape` to also
         // expand the AX hit rect so XCUITest's `frame.size` reads the
         // touch-target floor rather than the natural body-text rect.
-        if let mh = overrides.minHeight {
+        if exactHeight == nil, let mh = overrides.minHeight {
             let mhCG = CGFloat(mh.doubleValue)
             base = AnyView(
                 base.frame(minHeight: mhCG)
@@ -241,9 +249,11 @@ private struct APSKButtonHost: View {
                 )
             }
             #else
+            // `.large` is about 50pt tall, so an exact height takes the
+            // regular size, which fits every height from about 34pt.
             content = AnyView(
                 content
-                    .controlSize(.large)
+                    .controlSize(exactHeight == nil ? .large : .regular)
                     .buttonStyle(.borderedProminent)
             )
             #endif
@@ -267,6 +277,9 @@ private struct APSKButtonHost: View {
             content = AnyView(content.buttonStyle(.borderless))
         case .automatic:
             break
+        }
+        if let exactHeight {
+            content = AnyView(content.frame(height: exactHeight))
         }
 
         if overrides.role == "cancel" {
@@ -330,6 +343,7 @@ private struct APSKButtonHost: View {
         // out on the shadowed overrides so CommonModifiers does not apply
         // a second outer frame that would double-stack.
         shadowed.minHeight = nil
+        if exactHeight != nil { shadowed.maxHeight = nil }
         shadowed.minWidth = nil
         shadowed.fontWeight = overrides.fontWeight
         shadowed.role = overrides.role

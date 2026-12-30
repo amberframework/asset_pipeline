@@ -1,4 +1,7 @@
-// ButtonLook — which look a `UI::Button` gets from its style and its role.
+// ButtonLook — which look a `UI::Button` gets from its style and its role,
+// and whether its background takes an exact height.
+
+import Foundation
 
 /// The platforms whose buttons look different for the same style and role.
 enum APSKButtonPlatform: CaseIterable {
@@ -47,6 +50,15 @@ enum APSKButtonLook: CaseIterable {
         case nil: return lookWithoutStyle(role: role, platform: platform)
         default: return platform.defaultLook
         }
+    }
+
+    /// The height an iOS button is drawn at, background included: the one the
+    /// app gave as both minimum and maximum. Any other pair gives nil, and the
+    /// background keeps the size of its style. On macOS it is always nil,
+    /// because AppKit's button backgrounds have fixed heights.
+    static func exactHeight(minimum: NSNumber?, maximum: NSNumber?, platform: APSKButtonPlatform) -> CGFloat? {
+        guard platform == .iOS, let minimum, let maximum, minimum.doubleValue == maximum.doubleValue else { return nil }
+        return CGFloat(minimum.doubleValue)
     }
 
     private static func lookWithoutStyle(role: String?, platform: APSKButtonPlatform) -> APSKButtonLook {
