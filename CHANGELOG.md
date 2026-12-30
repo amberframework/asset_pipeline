@@ -9,6 +9,10 @@
   `UI::ButtonStyle::Default` documents, and one with `role = :primary` is
   filled. Both were plain text. A style you set still wins over the role; set
   `UI::ButtonStyle::Borderless` to keep plain text (#303).
+- On iOS, a button whose `minimum_height` and `maximum_height` are the same is
+  now drawn at that height, background included. Before, only its touch target
+  had that height. A filled and a bordered button can now stand in one row at
+  one height (#303).
 
 ## 0.45.0 (2026-12-30)
 
