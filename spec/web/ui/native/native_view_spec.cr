@@ -220,7 +220,7 @@ describe UI::NativeView do
     it "is idempotent: double teardown is safe" do
       view = make_view
       view.teardown!
-      view.teardown! # should not raise
+      view.teardown!  # should not raise
       view.torn_down?.should be_true
     end
 

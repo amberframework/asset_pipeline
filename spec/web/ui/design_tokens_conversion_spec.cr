@@ -4,7 +4,7 @@ require "../../../src/ui/design_tokens"
 # Round-trip tolerance per phase-1 implementation.md §3.4.
 ROUND_TRIP_L = 0.001
 ROUND_TRIP_C = 0.001
-ROUND_TRIP_H =   0.5
+ROUND_TRIP_H = 0.5
 
 private def assert_round_trip(name : String, l : Float64, c : Float64, h : Float64)
   r, g, b = UI::DesignTokens::Conversion.oklch_to_srgb(l, c, h)

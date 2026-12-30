@@ -149,7 +149,7 @@ describe UI::NativeHandle do
     it "is idempotent: calling twice is safe" do
       handle = UI::NativeHandle.new(mock_ptr, UI::ReleaseStrategy::Unowned)
       handle.release!
-      handle.release! # should not raise
+      handle.release!  # should not raise
       handle.released?.should be_true
     end
 
