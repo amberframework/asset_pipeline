@@ -2116,7 +2116,9 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
 #if !TARGET_OS_OSX
 // A hosted SwiftUI view that was laid out too narrow keeps reporting that
 // width. This offers each view inside *view* that was laid out before all the
-// width it wants, so it reports the width of its own content again.
+// width it wants, so it reports the width of its own content again. SwiftUI
+// takes over a new label when the view is laid out, so the layout comes first
+// and the view is measured with what it shows now.
 static void ap_measure_at_full_width(UIView *view) {
     if ([view isKindOfClass:[UIStackView class]]) {
         for (UIView *child in view.subviews) ap_measure_at_full_width(child);
@@ -2126,6 +2128,8 @@ static void ap_measure_at_full_width(UIView *view) {
     if (bounds.size.width <= 0) return;
     bounds.size.width = UILayoutFittingExpandedSize.width;
     view.bounds = bounds;
+    [view setNeedsLayout];
+    [view layoutIfNeeded];
     [view invalidateIntrinsicContentSize];
 }
 #endif

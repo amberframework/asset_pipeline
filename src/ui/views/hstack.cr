@@ -38,8 +38,9 @@ module UI
     # it, iOS shares the spare width among the children, so buttons come out
     # equally wide and a long label can wrap in a row that has room for it.
     #
-    # It holds for as long as the row is on the screen: after any change of
-    # its children the row looks like a freshly mounted one.
+    # It holds for as long as the row is on the screen: after any change made
+    # through `UI::MountedScreen` the row looks like a freshly mounted row of
+    # the same children.
     #
     # In a row too narrow for its buttons they stay inside the row, and iOS
     # shrinks them: labels wrap or are cut short.
