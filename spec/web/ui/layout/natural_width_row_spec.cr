@@ -24,15 +24,19 @@ private def row_of(list_of_children : Array(Child), natural : Bool = true) : UI:
   row
 end
 
-# Ways to get the rule wrong; the walk must see each one.
-private enum Fault
-  None
-  NeverAppliedAgain
-  NewChildSkipped
-  OldGapKept
-  SpaceInAnEmptyRow
-  SpacerOverlooked
+module NaturalWidthRowSpec
+  # Ways to get the rule wrong; the walk must see each one.
+  enum Fault
+    None
+    NeverAppliedAgain
+    NewChildSkipped
+    OldGapKept
+    SpaceInAnEmptyRow
+    SpacerOverlooked
+  end
 end
+
+private alias Fault = NaturalWidthRowSpec::Fault
 
 # What a `UIStackView` holds: its views with the settings each one was given
 # last. UIKit gives a view that enters the stack a resistance of 750 and the
