@@ -9,14 +9,18 @@
 #                         — changes the mounted row; 1 when it was kept, 0
 #                           when it was mounted again.
 #
-# A row is written "id,role,style,label;..." with an empty role or style for
-# one that is not set, and "~" for a spacer. A width of 0 lets the row be as
-# wide as it likes.
+# A row is written "id,role,style,label,options;..." with an empty id, role or
+# style for one that is not set, and "~" for a spacer. The options are optional
+# and joined with "+": "disabled", "symbol", "background", "foreground",
+# "radius", "size" (a larger font) and "text" (a `UI::Label`, not a button).
+# A width of 0 lets the row be as wide as it likes.
 
 {% if flag?(:ios) %}
   require "../../../src/ui/mounted_screen"
 
   module CascadeRowHost
+    LARGER_FONT = UI::Font.new(size: 24.0)
+
     @@screen : UI::MountedScreen? = nil
 
     def self.mount(text : String, width : Float64, natural : Bool) : Void*
@@ -43,14 +47,29 @@
 
     private def self.child(text : String) : UI::View
       return UI::Spacer.new if text == "~"
-      id, role, style, label = text.split(',')
+      id, role, style, label, options = "#{text},,".split(',')
+      list_of_options = options.split('+')
+      return text_label(id, label, list_of_options) if list_of_options.includes?("text")
       button = UI::Button.new(label)
-      button.id = id
+      button.id = id unless id.empty?
       button.role = role_named(role)
       button.style = UI::ButtonStyle.parse(style) unless style.empty?
       button.minimum_height = InitiativeDemo::PHONE_BUTTON_HEIGHT
       button.maximum_height = InitiativeDemo::PHONE_BUTTON_HEIGHT
+      button.disabled = list_of_options.includes?("disabled")
+      button.symbol = "star" if list_of_options.includes?("symbol")
+      button.background = UI::Color.new(r: 1.0, g: 0.9, b: 0.6) if list_of_options.includes?("background")
+      button.foreground_color = UI::Color.new(r: 0.6, g: 0.1, b: 0.1) if list_of_options.includes?("foreground")
+      button.corner_radius = 8.0 if list_of_options.includes?("radius")
+      button.font = LARGER_FONT if list_of_options.includes?("size")
       button
+    end
+
+    private def self.text_label(id : String, text : String, list_of_options : Array(String)) : UI::Label
+      label = UI::Label.new(text)
+      label.id = id unless id.empty?
+      label.font = LARGER_FONT if list_of_options.includes?("size")
+      label
     end
 
     private def self.role_named(name : String) : Symbol

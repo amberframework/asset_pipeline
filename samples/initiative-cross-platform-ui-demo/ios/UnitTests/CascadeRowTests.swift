@@ -167,6 +167,87 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testASpacerGoes() { checkChange([[start, spacer, save], [start, save]]) }
 
+    // MARK: Changes in a squeezed row of buttons without ids
+
+    /// Such buttons are matched by their place, so each one stays and takes
+    /// what the new button in its place shows.
+    private let longFirst = ",secondary,,Start route"
+    private let shortSecond = ",secondary,,Save"
+
+    /// Mounts "Start route", "Save", "Share" in a row too narrow for them,
+    /// changes it to *children*, and compares it with a fresh row: with 8
+    /// points to spare, at the exact width, and 10 and 40 points too narrow.
+    private func checkInASqueezedRow(_ children: [String], line: UInt = #line) {
+        checkSqueezed([longFirst, shortSecond, ",secondary,,Share"], children, line: line)
+    }
+
+    /// Changes the squeezed row *before* to *children* and compares it with a
+    /// fresh one, as above.
+    private func checkSqueezed(_ before: [String], _ children: [String], line: UInt = #line) {
+        for child in Set(before + children) { knownWidths[child] = ownWidths([child])[0] }
+        let needed = neededBy(children).rounded(.up)
+        for width in [needed + 8, needed, needed - 10, needed - 40] {
+            XCTAssertGreaterThan(neededBy(before), width, "the first row is not squeezed", line: line)
+            let fresh = mount(children, width: width)
+            let wanted = fresh.arrangedSubviews.map(\.frame)
+            fresh.removeFromSuperview()
+
+            let row = mount(before, width: width)
+            change(to: children, width: width)
+            let got = row.arrangedSubviews.map(\.frame)
+            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
+            for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width)", line: line)
+            }
+            row.removeFromSuperview()
+        }
+    }
+
+    /// Changes the first button to *first*, then the second one to *second*.
+    private func checkInASqueezedRow(first: String, second: String, line: UInt = #line) {
+        checkInASqueezedRow([first, shortSecond], line: line)
+        checkInASqueezedRow([longFirst, second], line: line)
+    }
+
+    func testSqueezedLabel() {
+        checkInASqueezedRow([shortSecond, ",secondary,,Share"])
+        checkInASqueezedRow(first: ",secondary,,Start the route", second: ",secondary,,Send")
+    }
+
+    func testSqueezedRole() {
+        checkInASqueezedRow(first: ",primary,,Start route", second: ",destructive,,Save")
+    }
+
+    func testSqueezedStyle() {
+        checkInASqueezedRow(first: ",secondary,prominent,Start route", second: ",secondary,borderless,Save")
+    }
+
+    func testSqueezedIcon() {
+        checkInASqueezedRow(first: ",secondary,,Start route,symbol", second: ",secondary,,Save,symbol")
+    }
+
+    /// The font is drawn by a label; an iPhone button keeps the system's font.
+    func testSqueezedFontSize() {
+        checkInASqueezedRow(first: ",secondary,,Start route,size", second: ",secondary,,Save,size")
+        checkInASqueezedRow(first: ",,,Start,text+size", second: ",,,Save,text+size")
+    }
+
+    func testSqueezedEnabledState() {
+        checkInASqueezedRow(first: ",secondary,,Start route,disabled", second: ",secondary,,Save,disabled")
+    }
+
+    func testSqueezedColorsAndCorners() {
+        checkInASqueezedRow(first: ",secondary,,Start route,background+radius", second: ",secondary,,Save,foreground")
+    }
+
+    /// A `UI::Label` takes its next text in place too.
+    func testSqueezedText() {
+        let before = [",secondary,,Start route", ",,,One,text", ",secondary,,Share"]
+        checkSqueezed(before, [",secondary,,Start route", ",,,Two,text"])
+    }
+
     // MARK: Rows that do not ask for natural widths
 
     /// Such a row holds its children and nothing else, with UIKit's own
