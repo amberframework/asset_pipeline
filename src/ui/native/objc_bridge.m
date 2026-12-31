@@ -2113,30 +2113,8 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
 #endif
 }
 
-#if !TARGET_OS_OSX
-// A hosted SwiftUI view that was laid out too narrow keeps reporting that
-// width. This offers each view inside *view* that was laid out before all the
-// width it wants, so it reports the width of its own content again. SwiftUI
-// takes over a new label when the view is laid out, so the layout comes first
-// and the view is measured with what it shows now.
-static void ap_measure_at_full_width(UIView *view) {
-    if ([view isKindOfClass:[UIStackView class]]) {
-        for (UIView *child in view.subviews) ap_measure_at_full_width(child);
-        return;
-    }
-    CGRect bounds = view.bounds;
-    if (bounds.size.width <= 0) return;
-    bounds.size.width = UILayoutFittingExpandedSize.width;
-    view.bounds = bounds;
-    [view setNeedsLayout];
-    [view layoutIfNeeded];
-    [view invalidateIntrinsicContentSize];
-}
-#endif
-
 // Gives one arranged view of a horizontal stack its horizontal compression
-// resistance and the space after it (`UI::Layout::NaturalWidthRow`), and
-// measures it again.
+// resistance and the space after it (`UI::Layout::NaturalWidthRow`).
 void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resistance, double space_after) {
 #if TARGET_OS_OSX
     (void)stack_pointer;
@@ -2149,7 +2127,50 @@ void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resist
     [child setContentCompressionResistancePriority:resistance forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *stack = (__bridge UIStackView *)stack_pointer;
     [stack setCustomSpacing:space_after afterView:child];
-    ap_measure_at_full_width(child);
+#endif
+}
+
+#if !TARGET_OS_OSX
+// Lays out each view inside *view* that was laid out before. A hosted SwiftUI
+// view takes over a new label or look only then.
+static void ap_show_changes(UIView *view) {
+    if ([view isKindOfClass:[UIStackView class]]) {
+        for (UIView *child in view.subviews) ap_show_changes(child);
+        return;
+    }
+    if (view.bounds.size.width <= 0) return;
+    [view setNeedsLayout];
+    [view layoutIfNeeded];
+}
+
+// A hosted SwiftUI view that was laid out too narrow keeps reporting that
+// width. This offers each view inside *view* that was laid out before all the
+// width it wants, so it reports the width of its own content again.
+static void ap_measure_at_full_width(UIView *view) {
+    if ([view isKindOfClass:[UIStackView class]]) {
+        for (UIView *child in view.subviews) ap_measure_at_full_width(child);
+        return;
+    }
+    CGRect bounds = view.bounds;
+    if (bounds.size.width <= 0) return;
+    bounds.size.width = UILayoutFittingExpandedSize.width;
+    view.bounds = bounds;
+    [view invalidateIntrinsicContentSize];
+}
+#endif
+
+// Measures every view of a changed horizontal stack again, as at a first
+// mount. All of them show their changes before the first one is measured:
+// laying out one view lays out the whole stack, which would squeeze the views
+// measured before it.
+void ap_stack_measure_children(void *stack_pointer) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+#else
+    if (!stack_pointer) return;
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    ap_show_changes(stack);
+    ap_measure_at_full_width(stack);
     [stack setNeedsLayout];
 #endif
 }

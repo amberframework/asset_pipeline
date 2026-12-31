@@ -96,6 +96,7 @@
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
       fun ap_stack_set_trailing_space(stack : Void*, present : Int32) : Void
       fun ap_stack_place_child(stack : Void*, child : Void*, resistance : Float32, space_after : Float64) : Void
+      fun ap_stack_measure_children(stack : Void*) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
       fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
@@ -4634,6 +4635,7 @@
       def settle_children(container : NativeView, view : UI::HStack) : Nil
         return unless rule = UI::Layout::NaturalWidthRow.of(view)
         rule.arrange(NaturalWidthStackView.new(container))
+        LibObjCBridge.ap_stack_measure_children(container.handle.ptr!)
       end
 
       # :nodoc:
