@@ -33,6 +33,7 @@ module NaturalWidthRowSpec
     OldGapKept
     SpaceInAnEmptyRow
     SpacerOverlooked
+    EqualResistance
   end
 end
 
@@ -81,6 +82,7 @@ private class ModelStack
     if @fault.old_gap_kept? && @placements[child].space_after.zero?
       placement = placement.copy_with(space_after: 0.0)
     end
+    placement = placement.copy_with(resistance: 999_u16) if @fault.equal_resistance?
     @placements[child] = placement
   end
 
@@ -190,12 +192,30 @@ describe UI::Layout::NaturalWidthRow do
     it "keeps every child whole and closes the space after the last one only" do
       Rule.new(1, 12.0, false).list_of_placements.should eq([Rule::Placement.new(999, 0.0)])
       Rule.new(3, 12.0, false).list_of_placements.should eq([
-        Rule::Placement.new(999, 12.0), Rule::Placement.new(999, 12.0), Rule::Placement.new(999, 0.0),
+        Rule::Placement.new(997, 12.0), Rule::Placement.new(998, 12.0), Rule::Placement.new(999, 0.0),
       ])
     end
 
+    {0, 1, 2, 3, 249, 250, 251}.each do |child_count|
+      it "lets the first of #{child_count} children give way first, between 751 and 999" do
+        resistances = Rule.new(child_count.to_u32, 12.0, false).list_of_placements.map(&.resistance)
+        list_of_expected = (0...child_count).map { |index| {1000 - child_count + index, 751}.max }
+        resistances.should eq(list_of_expected)
+      end
+    end
+
+    it "reaches 751 with 249 children, and shares it among the leading ones of a longer row" do
+      {248 => 0, 249 => 1, 250 => 2, 251 => 3}.each do |child_count, at_the_lowest|
+        resistances = Rule.new(child_count.to_u32, 12.0, false).list_of_placements.map(&.resistance)
+        resistances.count(751).should eq(at_the_lowest)
+        resistances.min.should eq(at_the_lowest.zero? ? 752 : 751)
+        resistances.last.should eq(999)
+        resistances.skip(at_the_lowest).each_cons_pair { |first, second| second.should eq(first + 1) }
+      end
+    end
+
     it "gives every child of a row with a spacer the row's own spacing" do
-      Rule.new(2, 8.0, true).list_of_placements.should eq([Rule::Placement.new(999, 8.0)] * 2)
+      Rule.new(2, 8.0, true).list_of_placements.should eq([Rule::Placement.new(998, 8.0), Rule::Placement.new(999, 8.0)])
     end
   end
 

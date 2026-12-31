@@ -16,8 +16,9 @@
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
   row wider than they need come out equally wide, as before. The row keeps to
-  it when `UI::MountedScreen` changes its children. Only the iOS renderer
-  reads it (#303).
+  it when `UI::MountedScreen` changes its children. In a row that is too
+  narrow, the first child gives way first. Only the iOS renderer reads it
+  (#303).
 
 ## 0.45.0 (2026-12-30)
 

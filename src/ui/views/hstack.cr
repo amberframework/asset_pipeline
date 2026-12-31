@@ -42,8 +42,8 @@ module UI
     # through `UI::MountedScreen` the row looks like a freshly mounted row of
     # the same children.
     #
-    # In a row too narrow for its buttons they stay inside the row, and iOS
-    # shrinks them: labels wrap or are cut short.
+    # In a row that is too narrow, the first child gives way first. Its label
+    # wraps or is cut short, and every child stays inside the row.
     #
     # Only the iOS renderer reads it. A row on the web, on Android and on the
     # Mac (unless its alignment is `Fill`) keeps natural widths by itself.
