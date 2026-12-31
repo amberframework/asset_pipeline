@@ -12,11 +12,12 @@
 - On iOS, a button whose `minimum_height` and `maximum_height` are the same is
   now drawn at that height, background included. Before, only its touch target
   had that height. A filled and a bordered button can now stand in one row at
-  one height (#303).
+  one height. The smallest exact height is 34 points (#303).
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
-  row wider than they need come out equally wide, as before. Only the iOS
-  renderer reads it (#303).
+  row wider than they need come out equally wide, as before. The row keeps to
+  it when `UI::MountedScreen` changes its children. Only the iOS renderer
+  reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 

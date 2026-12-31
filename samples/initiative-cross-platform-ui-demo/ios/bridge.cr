@@ -75,3 +75,5 @@
     native.handle.ptr!
   end
 {% end %}
+
+require "./row_host"

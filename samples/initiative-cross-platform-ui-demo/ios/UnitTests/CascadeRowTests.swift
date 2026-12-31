@@ -1,0 +1,227 @@
+import UIKit
+import XCTest
+
+/// Rows of buttons mounted and changed through `UI::MountedScreen`, in a real
+/// window. A changed row is compared with a freshly mounted row of the same
+/// children. The rows are written as `row_host.cr` reads them.
+final class CascadeRowTests: CascadeWindowTestCase {
+    private typealias Mount = @convention(c) (UnsafePointer<CChar>, Double, Int32) -> UnsafeMutableRawPointer
+    private typealias Update = @convention(c) (UnsafePointer<CChar>, Double, Int32) -> Int32
+
+    private func function<T>(_ name: String, as type: T.Type) -> T {
+        unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)!, to: type)
+    }
+
+    private let spacer = "~"
+    private let start = "start,primary,,Start route"
+    private let save = "save,secondary,,Save"
+    private let share = "share,secondary,,Share"
+    private let go = "go,primary,,Go"
+    private let download = "download,secondary,,Download the map"
+
+    /// Mounts a row of *children*, *width* points wide or as wide as it likes.
+    private func mount(_ children: [String], width: CGFloat?, natural: Bool = true) -> UIStackView {
+        let pointer = function("cascade_row_mount", as: Mount.self)(
+            children.joined(separator: ";"), Double(width ?? 0), natural ? 1 : 0)
+        let row = Unmanaged<UIStackView>.fromOpaque(pointer).takeUnretainedValue()
+        show(row)
+        return row
+    }
+
+    /// Changes the mounted row, which has to stay the same native stack.
+    private func change(to children: [String], width: CGFloat?, natural: Bool = true) {
+        let kept = function("cascade_row_update", as: Update.self)(
+            children.joined(separator: ";"), Double(width ?? 0), natural ? 1 : 0)
+        XCTAssertEqual(kept, 1, "the row was mounted again")
+        settle()
+    }
+
+    /// The frames of the row's children, without the empty view after them.
+    private func frames(_ children: [String], width: CGFloat?) -> [CGRect] {
+        let row = mount(children, width: width)
+        defer { row.removeFromSuperview() }
+        return row.arrangedSubviews.prefix(children.count).map(\.frame)
+    }
+
+    private func ownWidths(_ children: [String]) -> [CGFloat] {
+        children.map { $0 == spacer ? 0 : frames([$0], width: nil)[0].width }
+    }
+
+    private func neededWidth(_ children: [String]) -> CGFloat {
+        ownWidths(children).reduce(0, +) + 12 * CGFloat(max(children.count - 1, 0))
+    }
+
+    /// Every button is as wide as its own label, and 12 points separate two
+    /// neighbors, from the leading edge on.
+    private func checkOwnWidths(_ row: UIStackView, _ children: [String], _ message: String) {
+        var edge: CGFloat = 0
+        for (index, (view, own)) in zip(row.arrangedSubviews, ownWidthsOf(children)).enumerated() {
+            if children[index] != spacer {
+                XCTAssertEqual(view.frame.width, own, accuracy: 0.5, "\(message), width of child \(index)")
+            }
+            XCTAssertEqual(view.frame.minX, edge, accuracy: 0.5, "\(message), place of child \(index)")
+            edge = view.frame.maxX + 12
+        }
+    }
+
+    /// Own widths, measured once: a measurement mounts another row.
+    private var knownWidths: [String: CGFloat] = [:]
+    private func ownWidthsOf(_ children: [String]) -> [CGFloat] { children.map { knownWidths[$0] ?? -1 } }
+
+    /// Mounts the first row, checks it, changes it step by step to the last
+    /// one, and compares it with a fresh row of the same children: at a phone's
+    /// width, with 8 points to spare and at the exact width.
+    private func checkChange(_ rows: [[String]], line: UInt = #line) {
+        for child in Set(rows.joined()) { knownWidths[child] = ownWidths([child])[0] }
+        let last = rows.last!
+        let needed = neededWidth(last).rounded(.up)
+        for width in [354, needed + 8, needed] where width > 0 {
+            let fresh = mount(last, width: width)
+            checkOwnWidths(fresh, last, "fresh row in \(width)")
+            let wanted = fresh.arrangedSubviews.map(\.frame)
+            fresh.removeFromSuperview()
+
+            let row = mount(rows[0], width: width)
+            if width >= neededBy(rows[0]) { checkOwnWidths(row, rows[0], "before the change in \(width)") }
+            for next in rows.dropFirst() { change(to: next, width: width) }
+            checkOwnWidths(row, last, "after the change in \(width)")
+            let got = row.arrangedSubviews.map(\.frame)
+            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
+            for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width)", line: line)
+            }
+            row.removeFromSuperview()
+        }
+    }
+
+    private func neededBy(_ children: [String]) -> CGFloat {
+        ownWidthsOf(children).reduce(0, +) + 12 * CGFloat(max(children.count - 1, 0))
+    }
+
+    // MARK: Changes of a natural_widths row
+
+    func testAppendAButton() { checkChange([[start, save], [start, save, share]]) }
+
+    func testAppendALongButton() { checkChange([[go], [go, download]]) }
+
+    func testInsertFirst() { checkChange([[save, share], [start, save, share]]) }
+
+    func testInsertInTheMiddle() { checkChange([[start, share], [start, save, share]]) }
+
+    /// With ids the first button leaves. Without them each button takes the
+    /// label of the next one and the last button leaves.
+    func testRemoveFirst() {
+        checkChange([[start, save, share], [save, share]])
+        checkChange([[",secondary,,Start route", ",secondary,,Save", ",secondary,,Share"],
+                     [",secondary,,Save", ",secondary,,Share"]])
+    }
+
+    func testRemoveLast() { checkChange([[start, save, share], [start, save]]) }
+
+    func testChangeTheRoleOfTheFirst() {
+        checkChange([["a,secondary,,Save changes", "b,secondary,,Cancel"], ["a,primary,,Save changes", "b,secondary,,Cancel"]])
+    }
+
+    func testChangeTheRoleOfTheLast() {
+        checkChange([["a,primary,,Save changes", "b,secondary,,Cancel"], ["a,primary,,Save changes", "b,destructive,,Cancel"]])
+    }
+
+    func testChangeTheStyle() {
+        checkChange([["a,,bordered,Save changes", "b,,bordered,Cancel"], ["a,,prominent,Save changes", "b,,bordered,Cancel"]])
+        checkChange([["a,,bordered,Save changes", "b,,bordered,Cancel"], ["a,,bordered,Save changes", "b,,prominent,Cancel"]])
+    }
+
+    /// The same button gets another label, and another button takes its place.
+    func testChangeTheLabel() {
+        checkChange([[go, "save,secondary,,Save"], [go, "save,secondary,,Download the map"]])
+        checkChange([[go, save], [go, download]])
+    }
+
+    func testReorder() { checkChange([[start, save, share], [share, start, save]]) }
+
+    func testARowThatStartsEmpty() { checkChange([[], [start, save]]) }
+
+    func testARowThatIsEmptiedAndFilledAgain() { checkChange([[start, save], [], [start, save]]) }
+
+    func testASpacerComes() {
+        checkChange([[start, save], [start, spacer, save]])
+        checkChange([[start, save], [start, save, spacer]])
+    }
+
+    func testASpacerGoes() { checkChange([[start, spacer, save], [start, save]]) }
+
+    // MARK: Rows that do not ask for natural widths
+
+    /// Such a row holds its children and nothing else, with UIKit's own
+    /// resistance and spacing, and shares its width equally.
+    func testARowThatDoesNotAskIsLeftAloneBeforeAndAfterChanges() {
+        let changes = [[[go, save], [go, save, share]], [[save, share], [go, save, share]], [[go, save, share], [go, save]],
+                       [[go, save, share], [share, go, save]], [[go, save], ["go,secondary,,Go", save]], [[], [go, save]]]
+        for rows in changes {
+            let last = rows.last!
+            let fresh = mount(last, width: 354, natural: false)
+            let wanted = fresh.arrangedSubviews.map(\.frame)
+            fresh.removeFromSuperview()
+
+            let row = mount(rows[0], width: 354, natural: false)
+            checkLeftAlone(row, rows[0])
+            change(to: last, width: 354, natural: false)
+            checkLeftAlone(row, last)
+            for (frame, fresh) in zip(row.arrangedSubviews.map(\.frame), wanted) {
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "\(rows)")
+                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "\(rows)")
+            }
+            row.removeFromSuperview()
+        }
+    }
+
+    private func checkLeftAlone(_ row: UIStackView, _ children: [String]) {
+        XCTAssertEqual(row.arrangedSubviews.count, children.count, "\(children)")
+        let equal = (354 - 12 * CGFloat(max(children.count - 1, 0))) / CGFloat(max(children.count, 1))
+        for view in row.arrangedSubviews {
+            XCTAssertEqual(view.contentCompressionResistancePriority(for: .horizontal), .defaultHigh, "\(children)")
+            XCTAssertEqual(row.customSpacing(after: view), UIStackView.spacingUseDefault, "\(children)")
+            XCTAssertEqual(view.frame.width, equal, accuracy: 0.5, "\(children)")
+        }
+    }
+
+    // MARK: Fresh rows
+
+    private var rows: [[String]] { [[go, save], [start, save, share], [go, download], [download, go], [save]] }
+
+    /// Every button keeps the width of its own label for as long as the row
+    /// fits, down to the last point, 12 points apart from the leading edge.
+    func testButtonsKeepTheirLabelWidthWhileTheRowFits() {
+        for children in rows {
+            let own = ownWidths(children)
+            let needed = neededWidth(children)
+            for width in [nil, needed.rounded(.up), needed + 8, 354] as [CGFloat?] {
+                var edge: CGFloat = 0
+                for (frame, wanted) in zip(frames(children, width: width), own) {
+                    XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(children) in \(String(describing: width))")
+                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(children) in \(String(describing: width))")
+                    edge = frame.maxX + 12
+                }
+            }
+        }
+    }
+
+    /// A row too narrow for its labels keeps every button inside it, in order.
+    func testARowTooNarrowKeepsItsButtonsInside() {
+        for children in rows {
+            let needed = neededWidth(children)
+            for missing in [1, 10, 40] as [CGFloat] {
+                var edge: CGFloat = 0
+                for frame in frames(children, width: needed - missing) {
+                    XCTAssertGreaterThan(frame.width, 0, "\(children)")
+                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(children)")
+                    XCTAssertEqual(frame.height, 44, accuracy: 0.5, "\(children)")
+                    edge = frame.maxX + 12
+                }
+                XCTAssertLessThanOrEqual(edge - 12, needed - missing + 0.5, "\(children)")
+            }
+        }
+    }
+}

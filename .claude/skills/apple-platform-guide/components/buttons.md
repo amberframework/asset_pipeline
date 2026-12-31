@@ -92,7 +92,7 @@ per style. No Liquid Glass material on the button surface.
 | `foreground_color` | `UI::Color` | `Color(0.0, 0.478, 1.0)` | Label tint for Default/Bordered/Borderless non-destructive roles. Baked RGBA (not adaptive). Overridden by `systemRedColor` when `role == :destructive`. |
 | `disabled` | `Bool` | `false` | When `true`, renderers call `setEnabled:NO`; platform handles grayed-out appearance. |
 | `on_tap` | `Proc(Nil)?` | `nil` | Tap / click handler. Wired via `CrystalActionDispatcher` on both platforms. |
-| `minimum_height`, `maximum_height` | `Float64?` | `nil` | A minimum alone grows the touch target and leaves the background at the size of its style. The same value for both draws the iOS button at that height, background included; use 44 to line up filled and bordered buttons in a row. That height stays the same when the user picks larger text. |
+| `minimum_height`, `maximum_height` | `Float64?` | `nil` | A minimum alone grows the touch target and leaves the background at the size of its style. The same value for both draws the iOS button at that height, background included; the smallest exact height is 34 points, and a smaller value still draws a background of about 34 points. Use 44 to line up filled and bordered buttons in a row. That height stays the same when the user picks larger text. |
 | `accessibility_label` | `String?` | `nil` | VoiceOver label. Set for every button whose visual label does not fully describe the action (icons, abbreviations). |
 
 ### ButtonStyle enum

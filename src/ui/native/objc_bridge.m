@@ -2073,35 +2073,59 @@ void ap_view_forget_fill_width(void *view_pointer) {
 #endif
 }
 
-// Keeps every view of a horizontal stack at the width of its own content
-// (`HStack#natural_widths`). At the default resistance of 750 a hosted SwiftUI
-// button wraps its label in a row that still has room for it. 999 keeps it
-// whole, and still gives way when the row itself is too narrow.
-// *leaves_trailing_space* adds an empty view that takes the spare width.
-void ap_stack_keep_natural_widths(void *stack_pointer, int leaves_trailing_space) {
+// The empty view a `HStack#natural_widths` row keeps after its last child.
+#if !TARGET_OS_OSX
+static char kAPTrailingSpaceKey;
+#endif
+
+// Shows one empty view as the last arranged view of a horizontal stack, where
+// it takes the spare width, or takes it out. A second call changes nothing.
+void ap_stack_set_trailing_space(void *stack_pointer, int present) {
 #if TARGET_OS_OSX
     (void)stack_pointer;
-    (void)leaves_trailing_space;
+    (void)present;
 #else
     if (!stack_pointer) return;
     UIStackView *stack = (__bridge UIStackView *)stack_pointer;
-    UIView *last = stack.arrangedSubviews.lastObject;
-    if (!last) return;
-    for (UIView *view in stack.arrangedSubviews) {
-        [view setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+    UIView *space = objc_getAssociatedObject(stack, &kAPTrailingSpaceKey);
+    if (!present) {
+        if (!space) return;
+        [stack removeArrangedSubview:space];
+        [space removeFromSuperview];
+        objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
     }
-    if (!leaves_trailing_space) return;
-    UIView *space = [[UIView alloc] init];
-    space.translatesAutoresizingMaskIntoConstraints = NO;
-    // In a row without a width of its own the space is empty.
-    NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
-    empty.priority = 1;
-    empty.active = YES;
-    [stack addArrangedSubview:space];
-    [stack setCustomSpacing:0 afterView:last];
+    if (!space) {
+        space = [[UIView alloc] init];
+        space.translatesAutoresizingMaskIntoConstraints = NO;
+        // In a row without a width of its own the space is empty.
+        NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
+        empty.priority = 1;
+        empty.active = YES;
+        objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, space, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 #if !__has_feature(objc_arc)
-    [space release];
+        [space release];
 #endif
+    }
+    if (stack.arrangedSubviews.lastObject == space) return;
+    [stack removeArrangedSubview:space];
+    [stack addArrangedSubview:space];
+#endif
+}
+
+// Gives one arranged view of a horizontal stack its horizontal compression
+// resistance and the space after it (`UI::Layout::NaturalWidthRow`).
+void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resistance, double space_after) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+    (void)child_pointer;
+    (void)resistance;
+    (void)space_after;
+#else
+    if (!stack_pointer || !child_pointer) return;
+    UIView *child = (__bridge UIView *)child_pointer;
+    [child setContentCompressionResistancePriority:resistance forAxis:UILayoutConstraintAxisHorizontal];
+    [(__bridge UIStackView *)stack_pointer setCustomSpacing:space_after afterView:child];
 #endif
 }
 
