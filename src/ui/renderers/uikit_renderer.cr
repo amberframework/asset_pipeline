@@ -4652,7 +4652,7 @@
           LibObjCBridge.ap_stack_set_trailing_space(@row.handle.ptr!, present ? 1 : 0)
         end
 
-        def place_child(index : Int32, placement : UI::Layout::NaturalWidthRow::Placement) : Nil
+        def place_child(index : UInt32, placement : UI::Layout::NaturalWidthRow::Placement) : Nil
           LibObjCBridge.ap_stack_place_child(@row.handle.ptr!, @row.children[index].handle.ptr!,
             placement.resistance.to_f32, placement.space_after)
         end

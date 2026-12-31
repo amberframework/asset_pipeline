@@ -40,7 +40,7 @@ end
 private class ModelStack
   include UI::Layout::NaturalWidthStack
 
-  UIKIT = Rule::Placement.new(750, 12.0)
+  UIKIT = Rule::Placement.new(750_u16, 12.0)
 
   getter list_of_children = [] of Child
   getter? trailing_space : Bool = false
@@ -71,7 +71,7 @@ private class ModelStack
     @trailing_space = present
   end
 
-  def place_child(index : Int32, placement : Rule::Placement) : Nil
+  def place_child(index : UInt32, placement : Rule::Placement) : Nil
     child = @list_of_children[index]
     return if @fault.new_child_skipped? && @is_mounted && @placements[child] == UIKIT
     if @fault.old_gap_kept? && @placements[child].space_after.zero?
@@ -178,17 +178,20 @@ describe UI::Layout::NaturalWidthRow do
     end
   end
 
-  describe "#placement" do
+  describe "#list_of_placements" do
+    it "has nothing to place in an empty row" do
+      Rule.new(0, 12.0, false).list_of_placements.should be_empty
+    end
+
     it "keeps every child whole and closes the space after the last one only" do
-      rule = Rule.new(3, 12.0, false)
-      (0..2).map { |index| rule.placement(index) }.should eq([
+      Rule.new(1, 12.0, false).list_of_placements.should eq([Rule::Placement.new(999, 0.0)])
+      Rule.new(3, 12.0, false).list_of_placements.should eq([
         Rule::Placement.new(999, 12.0), Rule::Placement.new(999, 12.0), Rule::Placement.new(999, 0.0),
       ])
     end
 
     it "gives every child of a row with a spacer the row's own spacing" do
-      rule = Rule.new(2, 8.0, true)
-      (0..1).map { |index| rule.placement(index) }.should eq([Rule::Placement.new(999, 8.0)] * 2)
+      Rule.new(2, 8.0, true).list_of_placements.should eq([Rule::Placement.new(999, 8.0)] * 2)
     end
   end
 

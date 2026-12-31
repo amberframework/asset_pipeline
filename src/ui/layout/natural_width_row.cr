@@ -14,7 +14,7 @@ module UI
       abstract def trailing_space=(present : Bool)
 
       # Gives the child at *index* its resistance and the space after it.
-      abstract def place_child(index : Int32, placement : NaturalWidthRow::Placement) : Nil
+      abstract def place_child(index : UInt32, placement : NaturalWidthRow::Placement) : Nil
     end
 
     # The rule of one row:
@@ -28,22 +28,22 @@ module UI
       # The resistance to being narrower than the content. At UIKit's 750 a
       # hosted SwiftUI button wraps its label in a row that still has room for
       # it. 999 keeps it whole, and still gives way in a row that is too narrow.
-      CHILD_RESISTANCE = 999
+      CHILD_RESISTANCE = 999_u16
 
       # What one child gets.
-      record Placement, resistance : Int32, space_after : Float64
+      record Placement, resistance : UInt16, space_after : Float64
 
-      getter child_count : Int32
+      getter child_count : UInt32
       getter spacing : Float64
       getter? has_a_spacer : Bool
 
-      def initialize(@child_count : Int32, @spacing : Float64, @has_a_spacer : Bool)
+      def initialize(@child_count : UInt32, @spacing : Float64, @has_a_spacer : Bool)
       end
 
       # The rule for *row*, or nil for a row that does not ask for it.
       def self.of(row : UI::HStack) : NaturalWidthRow?
         return unless row.natural_widths? && !row.fill_equally?
-        new(row.children.size, row.spacing, row.children.any?(UI::Spacer))
+        new(row.children.size.to_u32, row.spacing, row.children.any?(UI::Spacer))
       end
 
       # Whether an empty view stands after the last child.
@@ -51,16 +51,18 @@ module UI
         child_count > 0 && !has_a_spacer?
       end
 
-      # What the child at *index* gets.
-      def placement(index : Int32) : Placement
-        stands_before_the_space = has_trailing_space? && index == child_count - 1
-        Placement.new(CHILD_RESISTANCE, stands_before_the_space ? 0.0 : spacing)
+      # What each child gets, from the leading edge.
+      def list_of_placements : Array(Placement)
+        Array.new(child_count) do |index|
+          stands_before_the_space = has_trailing_space? && index + 1 == child_count
+          Placement.new(CHILD_RESISTANCE, stands_before_the_space ? 0.0 : spacing)
+        end
       end
 
       # Places every child of *stack*. Doing it twice changes nothing.
       def arrange(stack : NaturalWidthStack) : Nil
         stack.trailing_space = has_trailing_space?
-        child_count.times { |index| stack.place_child(index, placement(index)) }
+        list_of_placements.each_with_index { |placement, index| stack.place_child(index.to_u32, placement) }
       end
     end
   end
