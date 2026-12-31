@@ -70,29 +70,34 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     /// Mounts the first row, checks it, changes it step by step to the last
     /// one, and compares it with a fresh row of the same children: at a phone's
-    /// width, with 8 points to spare, at the exact width, and too narrow.
+    /// width, with 8 points to spare, at the exact width, and too narrow. All
+    /// of it with ids on the buttons, and again without.
     private func checkChange(_ rows: [[String]], line: UInt = #line) {
+        withIdsAndWithout(rows) { checkChangeOnce($0, line: line) }
+    }
+
+    private func checkChangeOnce(_ rows: [[String]], line: UInt) {
         for child in Set(rows.joined()) { knownWidths[child] = ownWidths([child])[0] }
         let last = rows.last!
         let needed = neededWidth(last).rounded(.up)
         for width in [354, needed + 8, needed] where width > 0 {
             let fresh = mount(last, width: width)
-            checkOwnWidths(fresh, last, "fresh row in \(width)")
+            checkOwnWidths(fresh, last, "fresh row in \(width), buttons \(buttons)")
             let wanted = fresh.arrangedSubviews.map(\.frame)
             let wantedRules = rules(fresh)
             fresh.removeFromSuperview()
 
             let row = mount(rows[0], width: width)
-            if width >= neededBy(rows[0]) { checkOwnWidths(row, rows[0], "before the change in \(width)") }
+            if width >= neededBy(rows[0]) { checkOwnWidths(row, rows[0], "before the change in \(width), buttons \(buttons)") }
             for next in rows.dropFirst() { change(to: next, width: width) }
-            checkOwnWidths(row, last, "after the change in \(width)")
+            checkOwnWidths(row, last, "after the change in \(width), buttons \(buttons)")
             let got = row.arrangedSubviews.map(\.frame)
-            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
-            XCTAssertEqual(rules(row), wantedRules, "resistance and space of each view in \(width)", line: line)
+            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width), buttons \(buttons)", line: line)
+            XCTAssertEqual(rules(row), wantedRules, "resistance and space of each view in \(width), buttons \(buttons)", line: line)
             for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
-                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width)", line: line)
-                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width)", line: line)
-                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width), buttons \(buttons)", line: line)
             }
             row.removeFromSuperview()
         }
@@ -113,6 +118,27 @@ final class CascadeRowTests: CascadeWindowTestCase {
         ownWidthsOf(children).reduce(0, +) + 12 * CGFloat(max(children.count - 1, 0))
     }
 
+    // MARK: Buttons with ids and without
+
+    /// "with ids" or "without ids", for the messages.
+    private var buttons = ""
+
+    /// Runs *check* with an id on every child, and then with none. A child
+    /// with an id is matched by it, so it stays when a neighbor leaves. One
+    /// without is matched by its place, and takes what the new child there
+    /// shows. A spacer has no id.
+    private func withIdsAndWithout(_ rows: [[String]], _ check: ([[String]]) -> Void) {
+        buttons = "with ids"
+        check(rows.map { row in
+            row.enumerated().map { $1.hasPrefix(",") ? "child\($0)\($1)" : $1 }
+        })
+        buttons = "without ids"
+        check(rows.map { row in
+            row.map { $0 == spacer ? $0 : String($0[$0.firstIndex(of: ",")!...]) }
+        })
+        buttons = ""
+    }
+
     // MARK: Changes of a natural_widths row
 
     func testAppendAButton() { checkChange([[start, save], [start, save, share]]) }
@@ -130,8 +156,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// label of the next one and the last button leaves.
     func testRemoveFirst() {
         checkChange([[start, save, share], [save, share]])
-        checkChange([[",secondary,,Start route", ",secondary,,Save", ",secondary,,Share"],
-                     [",secondary,,Save", ",secondary,,Share"]])
+        checkChange([["start,secondary,,Start route", save, share], [save, share]])
     }
 
     func testRemoveLast() { checkChange([[start, save, share], [start, save]]) }
@@ -168,10 +193,10 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testASpacerGoes() { checkChange([[start, spacer, save], [start, save]]) }
 
-    // MARK: Changes in a squeezed row of buttons without ids
+    // MARK: Changes in a squeezed row
 
-    /// Such buttons are matched by their place, so each one stays and takes
-    /// what the new button in its place shows.
+    /// These get an id for their place, or none, so each button stays and
+    /// takes what the new button in its place shows.
     private let longFirst = ",secondary,,Start route"
     private let shortSecond = ",secondary,,Save"
 
@@ -185,17 +210,21 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// Changes the squeezed row *before* to *children* and compares it with a
     /// fresh one, as above.
     private func checkSqueezed(_ before: [String], _ children: [String], line: UInt = #line) {
-        for child in Set(before + children) { knownWidths[child] = ownWidths([child])[0] }
-        let needed = neededBy(children).rounded(.up)
-        XCTAssertGreaterThan(neededBy(before), needed + 8, "the first row is not squeezed", line: line)
-        compareWithAFreshRow([before, children], widths: [needed + 8, needed] + tooNarrow(for: children), line: line)
+        withIdsAndWithout([before, children]) { rows in
+            for child in Set(rows.joined()) { knownWidths[child] = ownWidths([child])[0] }
+            let needed = neededBy(rows[1]).rounded(.up)
+            XCTAssertGreaterThan(neededBy(rows[0]), needed + 8, "the first row is not squeezed", line: line)
+            compareWithAFreshRow(rows, widths: [needed + 8, needed] + tooNarrow(for: rows[1]), line: line)
+        }
     }
 
     /// Changes a row that needs no more than *children* do, so it may still
     /// fit: at the exact width of *children*, and too narrow for them.
     private func checkUntilSqueezed(_ before: [String], _ children: [String], line: UInt = #line) {
-        for child in Set(before + children) { knownWidths[child] = ownWidths([child])[0] }
-        compareWithAFreshRow([before, children], widths: [neededBy(children).rounded(.up)] + tooNarrow(for: children), line: line)
+        withIdsAndWithout([before, children]) { rows in
+            for child in Set(rows.joined()) { knownWidths[child] = ownWidths([child])[0] }
+            compareWithAFreshRow(rows, widths: [neededBy(rows[1]).rounded(.up)] + tooNarrow(for: rows[1]), line: line)
+        }
     }
 
     /// 10, 25 and 40 points less than *children* need.
@@ -215,11 +244,11 @@ final class CascadeRowTests: CascadeWindowTestCase {
             let row = mount(rows[0], width: width)
             for next in rows.dropFirst() { change(to: next, width: width) }
             let got = row.arrangedSubviews.map(\.frame)
-            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
+            XCTAssertEqual(got.count, wanted.count, "views in the row in \(width), buttons \(buttons)", line: line)
             for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
-                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width)", line: line)
-                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width)", line: line)
-                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width)", line: line)
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width), buttons \(buttons)", line: line)
             }
             row.removeFromSuperview()
         }
@@ -286,22 +315,24 @@ final class CascadeRowTests: CascadeWindowTestCase {
     func testARowThatDoesNotAskIsLeftAloneBeforeAndAfterChanges() {
         let changes = [[[go, save], [go, save, share]], [[save, share], [go, save, share]], [[go, save, share], [go, save]],
                        [[go, save, share], [share, go, save]], [[go, save], ["go,secondary,,Go", save]], [[], [go, save]]]
-        for rows in changes {
-            let last = rows.last!
-            let fresh = mount(last, width: 354, natural: false)
-            let wanted = fresh.arrangedSubviews.map(\.frame)
-            fresh.removeFromSuperview()
+        for rows in changes { withIdsAndWithout(rows, checkChangeLeavesAlone) }
+    }
 
-            let row = mount(rows[0], width: 354, natural: false)
-            checkLeftAlone(row, rows[0])
-            change(to: last, width: 354, natural: false)
-            checkLeftAlone(row, last)
-            for (frame, fresh) in zip(row.arrangedSubviews.map(\.frame), wanted) {
-                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "\(rows)")
-                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "\(rows)")
-            }
-            row.removeFromSuperview()
+    private func checkChangeLeavesAlone(_ rows: [[String]]) {
+        let last = rows.last!
+        let fresh = mount(last, width: 354, natural: false)
+        let wanted = fresh.arrangedSubviews.map(\.frame)
+        fresh.removeFromSuperview()
+
+        let row = mount(rows[0], width: 354, natural: false)
+        checkLeftAlone(row, rows[0])
+        change(to: last, width: 354, natural: false)
+        checkLeftAlone(row, last)
+        for (frame, fresh) in zip(row.arrangedSubviews.map(\.frame), wanted) {
+            XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "\(rows)")
+            XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "\(rows)")
         }
+        row.removeFromSuperview()
     }
 
     private func checkLeftAlone(_ row: UIStackView, _ children: [String]) {
