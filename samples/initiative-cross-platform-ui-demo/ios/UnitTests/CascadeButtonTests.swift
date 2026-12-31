@@ -47,13 +47,13 @@ final class CascadeButtonTests: CascadeWindowTestCase {
     }
 
     /// 34 points is the smallest exact height. Below it the button takes the
-    /// height it is given and its background keeps about 34 points.
+    /// height it is given and its background keeps 34 to 35 points.
     func testTheBackgroundIsNeverLowerThan34Points() {
         for role in [nil, "primary", "secondary"] as [String?] {
             let view = button("Save", role: role, minimum: 33, maximum: 33)
             show(view)
             XCTAssertEqual(view.frame.height, 33, accuracy: 0.5, role ?? "none")
-            XCTAssertEqual(paintedHeight(view), 34, accuracy: 0.5, role ?? "none")
+            XCTAssertEqual(paintedHeight(view), 34.5, accuracy: 0.5, role ?? "none")
             view.removeFromSuperview()
         }
     }

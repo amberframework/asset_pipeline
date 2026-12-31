@@ -2113,8 +2113,26 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
 #endif
 }
 
+#if !TARGET_OS_OSX
+// A hosted SwiftUI view that was laid out too narrow keeps reporting that
+// width. This offers each view inside *view* that was laid out before all the
+// width it wants, so it reports the width of its own content again.
+static void ap_measure_at_full_width(UIView *view) {
+    if ([view isKindOfClass:[UIStackView class]]) {
+        for (UIView *child in view.subviews) ap_measure_at_full_width(child);
+        return;
+    }
+    CGRect bounds = view.bounds;
+    if (bounds.size.width <= 0) return;
+    bounds.size.width = UILayoutFittingExpandedSize.width;
+    view.bounds = bounds;
+    [view invalidateIntrinsicContentSize];
+}
+#endif
+
 // Gives one arranged view of a horizontal stack its horizontal compression
-// resistance and the space after it (`UI::Layout::NaturalWidthRow`).
+// resistance and the space after it (`UI::Layout::NaturalWidthRow`), and
+// measures it again.
 void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resistance, double space_after) {
 #if TARGET_OS_OSX
     (void)stack_pointer;
@@ -2125,7 +2143,10 @@ void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resist
     if (!stack_pointer || !child_pointer) return;
     UIView *child = (__bridge UIView *)child_pointer;
     [child setContentCompressionResistancePriority:resistance forAxis:UILayoutConstraintAxisHorizontal];
-    [(__bridge UIStackView *)stack_pointer setCustomSpacing:space_after afterView:child];
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    [stack setCustomSpacing:space_after afterView:child];
+    ap_measure_at_full_width(child);
+    [stack setNeedsLayout];
 #endif
 }
 
