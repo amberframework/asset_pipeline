@@ -2130,6 +2130,38 @@ void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resist
 #endif
 }
 
+#if !TARGET_OS_OSX
+// A hosted SwiftUI view that was laid out too narrow keeps reporting that
+// width until it is offered all the width it wants. This offers it to each
+// view inside *view* that was laid out before, so the view reports the width
+// of its own content again.
+static void ap_measure_at_full_width(UIView *view) {
+    if ([view isKindOfClass:[UIStackView class]]) {
+        for (UIView *child in view.subviews) ap_measure_at_full_width(child);
+        return;
+    }
+    CGRect bounds = view.bounds;
+    if (bounds.size.width <= 0) return;
+    bounds.size.width = UILayoutFittingExpandedSize.width;
+    view.bounds = bounds;
+    [view invalidateIntrinsicContentSize];
+}
+#endif
+
+// Measures every view of a changed horizontal stack again, as at a first
+// mount. A view that keeps its id stays in the stack unchanged when a neighbor
+// leaves, so nothing else makes it report more than its squeezed width.
+void ap_stack_measure_children(void *stack_pointer) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+#else
+    if (!stack_pointer) return;
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    ap_measure_at_full_width(stack);
+    [stack setNeedsLayout];
+#endif
+}
+
 // Lets a view take the height its stack has left: the weakest vertical
 // hugging and compression resistance, so the stack stretches it to absorb
 // leftover height and may shrink it when the window is small.
