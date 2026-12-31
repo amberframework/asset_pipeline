@@ -1,8 +1,10 @@
-# Temporary: runs the iPhone tests of pull request 304 at its head commit.
+# Temporary: runs the iPhone tests of pull request 304 at the commit given as `head`.
 name: Cross-platform UI initiative CI
 
 on:
   workflow_dispatch:
+    inputs:
+      head: { description: Full commit under test, required: true, type: string }
 
 permissions:
   contents: read
@@ -11,7 +13,7 @@ env:
   HOMEBREW_NO_ANALYTICS: "1"
   HOMEBREW_NO_AUTO_UPDATE: "1"
   DEMO: samples/initiative-cross-platform-ui-demo
-  HEAD_UNDER_TEST: b4a2f430fc3ad3617f64a81275484daec9ef085c
+  HEAD_UNDER_TEST: ${{ inputs.head }}
 
 jobs:
   iphone:
@@ -22,25 +24,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: trace, only: "CascadeDemoTests/TraceTests", repeat: 1 }
+          - { part: unit-1, only: "CascadeDemoTests", repeat: 2 }
+          - { part: unit-2, only: "CascadeDemoTests", repeat: 3 }
+          - { part: ui, only: "CascadeDemoUITests", repeat: 1 }
+          - { part: probes, only: "CascadeDemoTests/ProbeRowTests", repeat: 1 }
+          - { part: fault-show, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
+          - { part: fault-equal, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 0
       - name: Only the proof files differ from the head under test
         run: |
-          test "$(git rev-parse HEAD~2)" = "$HEAD_UNDER_TEST"
-          git diff --stat HEAD~2 HEAD
-          test -z "$(git diff --name-only HEAD~2 HEAD -- . ':!.github/workflows/initiative-cross-platform-ui.yml' ':!proof-304')"
+          git merge-base --is-ancestor "$HEAD_UNDER_TEST" HEAD
+          git diff --stat "$HEAD_UNDER_TEST" HEAD
+          test -z "$(git diff --name-only "$HEAD_UNDER_TEST" HEAD -- . ':!.github/workflows/initiative-cross-platform-ui.yml' ':!proof-304')"
       - run: bash scripts/install_archives.sh
       - run: make dependencies SHARDS=shards
       - run: bash scripts/ci_ui_tools.sh xcodegen
-      - name: Add the trace
+      - name: Add the reviewer's probes
+        if: matrix.part == 'probes'
         run: |
-          cp proof-304/TraceTests.swift "$DEMO/ios/UnitTests/"
-          ruby proof-304/modes.rb src/ui/native/objc_bridge.m
+          cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
+          ruby proof-304/nest.rb "$DEMO/ios/row_host.cr"
+      - name: Put the planted fault in
+        if: startsWith(matrix.part, 'fault-')
+        run: |
+          ruby "proof-304/${{ matrix.part }}.rb"
           git diff
+          test -n "$(git diff --name-only)"
       - run: bash scripts/ci_ui_ios.sh
       - name: Build and run the tests
         run: |
@@ -55,7 +68,7 @@ jobs:
               -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/tests" -only-testing:${{ matrix.only }} \
               > "test-$i.log" 2>&1 && code=0 || { code=$?; failed=1; }
             echo "== run $i exit $code"
-            grep -E "error:|Executed|TRACE|TEST |passed \(|failed \(" "test-$i.log" | cut -c1-400 || true
+            grep -E "error:|Executed|PROBE|TEST |passed \(|failed \(" "test-$i.log" | cut -c1-400 || true
           done
           exit $failed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
