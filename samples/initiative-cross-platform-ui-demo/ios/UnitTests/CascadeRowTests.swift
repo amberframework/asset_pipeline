@@ -79,6 +79,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
             let fresh = mount(last, width: width)
             checkOwnWidths(fresh, last, "fresh row in \(width)")
             let wanted = fresh.arrangedSubviews.map(\.frame)
+            let wantedRules = rules(fresh)
             fresh.removeFromSuperview()
 
             let row = mount(rows[0], width: width)
@@ -87,12 +88,23 @@ final class CascadeRowTests: CascadeWindowTestCase {
             checkOwnWidths(row, last, "after the change in \(width)")
             let got = row.arrangedSubviews.map(\.frame)
             XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
+            XCTAssertEqual(rules(row), wantedRules, "resistance and space of each view in \(width)", line: line)
             for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
                 XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width)", line: line)
                 XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width)", line: line)
                 XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width)", line: line)
             }
             row.removeFromSuperview()
+        }
+    }
+
+    /// The resistance of each view in *row* and the space after it. UIKit names
+    /// the row's own spacing by a value of its own, so that one reads as 12.
+    private func rules(_ row: UIStackView) -> [[CGFloat]] {
+        row.arrangedSubviews.map { view in
+            let space = row.customSpacing(after: view)
+            return [CGFloat(view.contentCompressionResistancePriority(for: .horizontal).rawValue),
+                    space == UIStackView.spacingUseDefault ? 12 : space]
         }
     }
 
@@ -108,7 +120,10 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testInsertFirst() { checkChange([[save, share], [start, save, share]]) }
 
-    func testInsertInTheMiddle() { checkChange([[start, share], [start, save, share]]) }
+    func testInsertInTheMiddle() {
+        checkChange([[start, share], [start, save, share]])
+        checkChange([[go, save], [go, download, save]])
+    }
 
     /// With ids the first button leaves. Without them each button takes the
     /// label of the next one and the last button leaves.
