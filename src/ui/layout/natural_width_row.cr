@@ -20,15 +20,22 @@ module UI
     # The rule of one row:
     #
     # - every child keeps the width of its own content;
+    # - in a row that is too narrow, the first child gives way first;
     # - an empty view stands last and takes the spare width, unless the row is
     #   empty or a `UI::Spacer` takes it;
     # - the last child has no space before that empty view, and every other
     #   child has the row's own spacing after it.
     struct NaturalWidthRow
-      # The resistance to being narrower than the content. At UIKit's 750 a
-      # hosted SwiftUI button wraps its label in a row that still has room for
-      # it. 999 keeps it whole, and still gives way in a row that is too narrow.
-      CHILD_RESISTANCE = 999_u16
+      # The last child's resistance to being narrower than its content. 999
+      # still gives way in a row that is too narrow. Each child before it has
+      # one less, so the row alone decides who gives way: among equal children
+      # UIKit takes the widths nearest to the ones they had before a change.
+      HIGHEST_RESISTANCE = 999_u16
+
+      # The leading children share this one in a row of more than 249. At
+      # UIKit's 750 a hosted SwiftUI button wraps its label in a row that still
+      # has room for it.
+      LOWEST_RESISTANCE = 751_u16
 
       # What one child gets.
       record Placement, resistance : UInt16, space_after : Float64
@@ -55,8 +62,16 @@ module UI
       def list_of_placements : Array(Placement)
         Array.new(child_count) do |index|
           stands_before_the_space = has_trailing_space? && index + 1 == child_count
-          Placement.new(CHILD_RESISTANCE, stands_before_the_space ? 0.0 : spacing)
+          Placement.new(resistance_of(index.to_u32), stands_before_the_space ? 0.0 : spacing)
         end
+      end
+
+      # The resistance of the child at *index*: one more than the child before
+      # it, and never below the lowest.
+      private def resistance_of(index : UInt32) : UInt16
+        children_behind = child_count - 1 - index
+        steps_down = Math.min(children_behind, (HIGHEST_RESISTANCE - LOWEST_RESISTANCE).to_u32)
+        HIGHEST_RESISTANCE - steps_down
       end
 
       # Places every child of *stack*. Doing it twice changes nothing.

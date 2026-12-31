@@ -70,7 +70,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     /// Mounts the first row, checks it, changes it step by step to the last
     /// one, and compares it with a fresh row of the same children: at a phone's
-    /// width, with 8 points to spare and at the exact width.
+    /// width, with 8 points to spare, at the exact width, and too narrow.
     private func checkChange(_ rows: [[String]], line: UInt = #line) {
         for child in Set(rows.joined()) { knownWidths[child] = ownWidths([child])[0] }
         let last = rows.last!
@@ -96,6 +96,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
             }
             row.removeFromSuperview()
         }
+        compareWithAFreshRow(rows, widths: tooNarrow(for: last), line: line)
     }
 
     /// The resistance of each view in *row* and the space after it. UIKit names
@@ -176,7 +177,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     /// Mounts "Start route", "Save", "Share" in a row too narrow for them,
     /// changes it to *children*, and compares it with a fresh row: with 8
-    /// points to spare, at the exact width, and 10 and 40 points too narrow.
+    /// points to spare, at the exact width, and 10, 25 and 40 points too narrow.
     private func checkInASqueezedRow(_ children: [String], line: UInt = #line) {
         checkSqueezed([longFirst, shortSecond, ",secondary,,Share"], children, line: line)
     }
@@ -186,14 +187,33 @@ final class CascadeRowTests: CascadeWindowTestCase {
     private func checkSqueezed(_ before: [String], _ children: [String], line: UInt = #line) {
         for child in Set(before + children) { knownWidths[child] = ownWidths([child])[0] }
         let needed = neededBy(children).rounded(.up)
-        for width in [needed + 8, needed, needed - 10, needed - 40] {
-            XCTAssertGreaterThan(neededBy(before), width, "the first row is not squeezed", line: line)
-            let fresh = mount(children, width: width)
+        XCTAssertGreaterThan(neededBy(before), needed + 8, "the first row is not squeezed", line: line)
+        compareWithAFreshRow([before, children], widths: [needed + 8, needed] + tooNarrow(for: children), line: line)
+    }
+
+    /// Changes a row that needs no more than *children* do, so it may still
+    /// fit: at the exact width of *children*, and too narrow for them.
+    private func checkUntilSqueezed(_ before: [String], _ children: [String], line: UInt = #line) {
+        for child in Set(before + children) { knownWidths[child] = ownWidths([child])[0] }
+        compareWithAFreshRow([before, children], widths: [neededBy(children).rounded(.up)] + tooNarrow(for: children), line: line)
+    }
+
+    /// 10, 25 and 40 points less than *children* need.
+    private func tooNarrow(for children: [String]) -> [CGFloat] {
+        [10, 25, 40].map { neededBy(children).rounded(.up) - $0 }
+    }
+
+    /// Changes the first of *rows* step by step to the last one and compares
+    /// the place and size of every view with a fresh row, in each width.
+    private func compareWithAFreshRow(_ rows: [[String]], widths: [CGFloat], line: UInt) {
+        let last = rows.last!
+        for width in widths {
+            let fresh = mount(last, width: width)
             let wanted = fresh.arrangedSubviews.map(\.frame)
             fresh.removeFromSuperview()
 
-            let row = mount(before, width: width)
-            change(to: children, width: width)
+            let row = mount(rows[0], width: width)
+            for next in rows.dropFirst() { change(to: next, width: width) }
             let got = row.arrangedSubviews.map(\.frame)
             XCTAssertEqual(got.count, wanted.count, "views in the row in \(width)", line: line)
             for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
@@ -214,14 +234,24 @@ final class CascadeRowTests: CascadeWindowTestCase {
     func testSqueezedLabel() {
         checkInASqueezedRow([shortSecond, ",secondary,,Share"])
         checkInASqueezedRow(first: ",secondary,,Start the route", second: ",secondary,,Send")
+        let before = [longFirst, shortSecond, ",secondary,,Share"]
+        checkUntilSqueezed(before, [longFirst, ",secondary,,Download the map"])
+        checkUntilSqueezed(before, [shortSecond, longFirst, ",secondary,,Share"])
+    }
+
+    func testSqueezedRowThatStaysTheSame() {
+        let row = [longFirst, shortSecond, ",secondary,,Share"]
+        checkUntilSqueezed(row, row)
     }
 
     func testSqueezedRole() {
         checkInASqueezedRow(first: ",primary,,Start route", second: ",destructive,,Save")
+        checkInASqueezedRow([",destructive,,Start route", shortSecond])
     }
 
     func testSqueezedStyle() {
         checkInASqueezedRow(first: ",secondary,prominent,Start route", second: ",secondary,borderless,Save")
+        checkInASqueezedRow([longFirst, ",secondary,prominent,Save"])
     }
 
     func testSqueezedIcon() {
@@ -246,6 +276,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
     func testSqueezedText() {
         let before = [",secondary,,Start route", ",,,One,text", ",secondary,,Share"]
         checkSqueezed(before, [",secondary,,Start route", ",,,Two,text"])
+        checkSqueezed(before, [",secondary,,Start route", ",,,Two words,text"])
     }
 
     // MARK: Rows that do not ask for natural widths
