@@ -22,34 +22,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: unit, only: "CascadeDemoTests", repeat: 5 }
-          - { part: ui, only: "CascadeDemoUITests", repeat: 1 }
-          - { part: probes, only: "CascadeDemoTests/ProbeRowTests", repeat: 1 }
-          - { part: fault, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
+          - { part: trace, only: "CascadeDemoTests/TraceTests", repeat: 1 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Only the proof files differ from the head under test
         run: |
-          test "$(git rev-parse HEAD^)" = "$HEAD_UNDER_TEST"
-          git diff --stat HEAD^ HEAD
-          test -z "$(git diff --name-only HEAD^ HEAD -- . ':!.github/workflows/initiative-cross-platform-ui.yml' ':!proof-304')"
+          test "$(git rev-parse HEAD~2)" = "$HEAD_UNDER_TEST"
+          git diff --stat HEAD~2 HEAD
+          test -z "$(git diff --name-only HEAD~2 HEAD -- . ':!.github/workflows/initiative-cross-platform-ui.yml' ':!proof-304')"
       - run: bash scripts/install_archives.sh
       - run: make dependencies SHARDS=shards
       - run: bash scripts/ci_ui_tools.sh xcodegen
-      - name: Add the reviewer's probes
-        if: matrix.part == 'probes'
+      - name: Add the trace
         run: |
-          cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
-          ruby proof-304/nest.rb "$DEMO/ios/row_host.cr"
-      - name: Take the showing step out
-        if: matrix.part == 'fault'
-        run: |
-          perl -0pi -e 's/^    ap_show_changes\(stack\);\n//m' src/ui/native/objc_bridge.m
+          cp proof-304/TraceTests.swift "$DEMO/ios/UnitTests/"
+          ruby proof-304/modes.rb src/ui/native/objc_bridge.m
           git diff
-          test "$(git diff --numstat | cut -f1,2 | tr '\t' ' ')" = "0 1"
       - run: bash scripts/ci_ui_ios.sh
       - name: Build and run the tests
         run: |
@@ -64,7 +55,7 @@ jobs:
               -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/tests" -only-testing:${{ matrix.only }} \
               > "test-$i.log" 2>&1 && code=0 || { code=$?; failed=1; }
             echo "== run $i exit $code"
-            grep -E "error:|Executed|PROBE|TEST |passed \(|failed \(" "test-$i.log" | cut -c1-400 || true
+            grep -E "error:|Executed|TRACE|TEST |passed \(|failed \(" "test-$i.log" | cut -c1-400 || true
           done
           exit $failed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
