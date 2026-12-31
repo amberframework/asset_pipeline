@@ -28,7 +28,6 @@ jobs:
           - { part: unit-2, only: "CascadeDemoTests", repeat: 3 }
           - { part: ui, only: "CascadeDemoUITests", repeat: 1 }
           - { part: probes, only: "CascadeDemoTests/ProbeRowTests", repeat: 1 }
-          - { part: fault-show, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
           - { part: fault-equal, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
