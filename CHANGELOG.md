@@ -15,16 +15,16 @@
   one height. The smallest exact height is 34 points (#303).
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
-  row wider than they need come out equally wide, as before. The row keeps to
-  it when `UI::MountedScreen` changes its children: a button inside an
-  overlay, a column, a card, a scroll view or another row has the width of a
-  fresh row, and a scroll view keeps its place and a text field its focus and
-  selection. It is made for one row of buttons and labels that stands by
-  itself; every other view inside such a row is drawn at least as wide and as
-  complete as in a row without it. A `natural_widths` row inside another one
-  shows all its content and may be wider than its children: a row that needs
-  85 points takes 96. In a row that is too narrow, the first child gives way
-  first. Only the iOS renderer reads it (#303).
+  row wider than they need come out equally wide, as before. It is made for a
+  row of buttons and labels. Turn it on for the outer row and leave the rows
+  inside it plain. An inner row that turns it on too shows all its content,
+  and its width is not settled yet (#307). When `UI::MountedScreen` changes
+  the row's buttons or the text of a label, the row looks like a freshly
+  mounted row of the same children: a button inside an overlay, a column, a
+  card, a scroll view or a plain inner row has the width of a fresh row, and a
+  scroll view keeps its place and a text field its focus and selection. In a
+  row that is too narrow, the first child gives way first. Only the iOS
+  renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 
