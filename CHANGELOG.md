@@ -23,9 +23,11 @@
   row's buttons or the text of a label, the row looks like a freshly mounted
   row of the same children: a button directly inside an overlay, a column, a
   card, a scroll view or a plain inner row has the width of a fresh row, and a
-  scroll view keeps its place and a text field its focus and selection. In a
-  row that is too narrow, the first child gives way first. Only the iOS
-  renderer reads it (#303).
+  scroll view keeps its place and a text field its focus and selection. One
+  case is still open (#307): with an overlay inside a plain inner row, a
+  changed row can have other widths than a fresh one once the outer row is
+  narrow. In a row that is too narrow, the first child gives way first. Only
+  the iOS renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 
