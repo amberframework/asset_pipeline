@@ -382,4 +382,134 @@ final class CascadeRowTests: CascadeWindowTestCase {
             }
         }
     }
+
+    // MARK: Every kind of child (STUDY.md of #304)
+
+    /// The hosted views, stacks and scroll views at any depth below *view*,
+    /// each with its name and its frame in *row*.
+    private func framesBelow(_ view: UIView, in row: UIView) -> [(String, CGRect)] {
+        let children = (view as? UIStackView)?.arrangedSubviews ?? view.subviews
+        return children.flatMap { child -> [(String, CGRect)] in
+            let name = String(describing: type(of: child))
+            let counts = name.contains("HostingView") || child is UIStackView || child is UIScrollView
+            let own = counts ? [(String(name.prefix(20)), child.convert(child.bounds, to: row))] : []
+            return own + framesBelow(child, in: row)
+        }
+    }
+
+    /// Compares the row after the changes in *rows* with a fresh row of the
+    /// last children: every view at any depth, within half a point.
+    private func checkAtAnyDepth(_ rows: [[String]], widths: [CGFloat] = [354, 240, 200, 150], line: UInt = #line) {
+        for width in widths {
+            let fresh = mount(rows.last!, width: width)
+            let wanted = framesBelow(fresh, in: fresh)
+            fresh.removeFromSuperview()
+            let row = mount(rows[0], width: width)
+            for children in rows.dropFirst() { change(to: children, width: width) }
+            let got = framesBelow(row, in: row)
+            let place = "\(buttons), \(rows) in \(width)"
+            XCTAssertEqual(got.count, wanted.count, "number of views, \(place)", line: line)
+            for (one, other) in zip(got, wanted) {
+                XCTAssertEqual(one.1.minX, other.1.minX, accuracy: 0.5, "start of \(other.0), \(place)", line: line)
+                XCTAssertEqual(one.1.width, other.1.width, accuracy: 0.5, "width of \(other.0), \(place)", line: line)
+                XCTAssertEqual(one.1.height, other.1.height, accuracy: 0.5, "height of \(other.0), \(place)", line: line)
+            }
+            row.removeFromSuperview()
+        }
+    }
+
+    /// A button inside *kind* of view: a neighbor changes its label, nothing
+    /// changes, a neighbor leaves, comes and moves, and the button's own
+    /// label gets shorter and longer.
+    private func checkAButtonInside(_ kind: String, line: UInt = #line) {
+        let route = "route,,,Route,\(kind)", long = "route,secondary,,Start route,\(kind)", short = "route,secondary,,Go,\(kind)"
+                let changes = [[[route, save], [route, share]], [[route, save], [route, save]], [[route, save, share], [route, save]],
+                       [[save, route], [save, route, share]], [[route, save, share], [share, route, save]],
+                       [[long, save], [short, save]], [[short, save], [long, save]]]
+        for rows in changes { withIdsAndWithout(rows) { checkAtAnyDepth($0, line: line) } }
+    }
+
+    func testAButtonInAnOverlay() { checkAButtonInside("overlay") }
+
+    func testAButtonInAColumn() { checkAButtonInside("column") }
+
+    func testAButtonInACard() { checkAButtonInside("card") }
+
+    func testAButtonInANestedRow() { checkAButtonInside("nest") }
+
+    func testAButtonInANestedNaturalRow() { checkAButtonInside("natnest") }
+
+    func testAButtonInAScrollView() { checkAButtonInside("inscroll") }
+
+    func testATextField() { checkAButtonInside("field") }
+
+    /// "One after the other from the leading edge, and the row's spare width
+    /// stays free after the last child": the nested row ends where its "X"
+    /// ends, and "Save" starts one spacing after it.
+    func testTheOuterRowTakesTheSpareWidth() {
+        withIdsAndWithout([["route,secondary,,Start route,natnest", save], ["route,secondary,,Go,natnest", save]]) { rows in
+            for last in [rows[0], rows[1]] {
+                let row = mount(rows[0], width: 354)
+                if last != rows[0] { change(to: last, width: 354) }
+                let nested = row.arrangedSubviews[0] as! UIStackView
+                let end = nested.arrangedSubviews[1].frame.maxX
+                XCTAssertEqual(nested.frame.width, end, accuracy: 0.5, "nested row, \(buttons), \(last)")
+                XCTAssertEqual(row.arrangedSubviews[1].frame.minX, end + 12, accuracy: 0.5, "Save, \(buttons), \(last)")
+                row.removeFromSuperview()
+            }
+        }
+    }
+
+    private func find<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> Kind? {
+        (view as? Kind) ?? view.subviews.lazy.compactMap { self.find(kind, in: $0) }.first
+    }
+
+    /// An update keeps the place of a scrolling child: at the start, in the
+    /// middle and at the far end; a neighbor changes, or nothing does.
+    private func checkScrollPlace(_ kind: String, line: UInt = #line) {
+                withIdsAndWithout([["route,,,Route,\(kind)", save], ["route,,,Route,\(kind)", share]]) { rows in
+            for after in [rows[0], rows[1]] {
+                let row = mount(rows[0], width: 354)
+                let scroll = find(UIScrollView.self, in: row)!
+                let farEnd = CGPoint(x: max(scroll.contentSize.width - scroll.bounds.width, 0),
+                                     y: max(scroll.contentSize.height - scroll.bounds.height, 0))
+                XCTAssertGreaterThan(farEnd.x + farEnd.y, 90, "the content scrolls", line: line)
+                for part in [0, 0.5, 1] as [CGFloat] {
+                    let place = CGPoint(x: (farEnd.x * part).rounded(), y: (farEnd.y * part).rounded())
+                    scroll.contentOffset = place
+                    settle()
+                    change(to: after, width: 354)
+                    XCTAssertTrue(scroll.window != nil, "kept, \(buttons)", line: line)
+                    XCTAssertEqual(scroll.contentOffset.x, place.x, accuracy: 0.5, "\(buttons), \(after)", line: line)
+                    XCTAssertEqual(scroll.contentOffset.y, place.y, accuracy: 0.5, "\(buttons), \(after)", line: line)
+                    change(to: rows[0], width: 354)
+                }
+                row.removeFromSuperview()
+            }
+        }
+    }
+
+    func testAnUpdateKeepsTheHorizontalScrollPlace() { checkScrollPlace("scroll") }
+
+    func testAnUpdateKeepsTheVerticalScrollPlace() { checkScrollPlace("vscroll") }
+
+    /// A text field keeps the keyboard focus and the selected text.
+    func testAnUpdateKeepsFocusAndSelection() {
+                withIdsAndWithout([["route,,,Route,field", save], ["route,,,Route,field", share]]) { rows in
+            let row = mount(rows[0], width: 354)
+            let field = find(UITextField.self, in: row)!
+            window.makeKey()
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.insertText("Hello")
+            settle()
+            let from = field.position(from: field.beginningOfDocument, offset: 1)!
+            let to = field.position(from: field.beginningOfDocument, offset: 3)!
+            field.selectedTextRange = field.textRange(from: from, to: to)
+            change(to: rows[1], width: 354)
+            XCTAssertTrue(field.isFirstResponder, "focus, \(buttons)")
+            let selected = field.selectedTextRange.map { field.text(in: $0) ?? "" }
+            XCTAssertEqual(selected, "el", "selection, \(buttons)")
+            row.removeFromSuperview()
+        }
+    }
 }
