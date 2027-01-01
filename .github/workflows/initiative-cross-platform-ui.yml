@@ -33,6 +33,7 @@ jobs:
           - { part: fault-show, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
           - { part: fault-reach, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
           - { part: fault-outer, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
+          - { part: design-a, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -51,7 +52,7 @@ jobs:
         run: |
           cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
       - name: Put the planted fault in
-        if: startsWith(matrix.part, 'fault-')
+        if: startsWith(matrix.part, 'fault-') || matrix.part == 'design-a'
         run: |
           ruby "proof-304/${{ matrix.part }}.rb"
           git diff
