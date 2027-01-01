@@ -32,12 +32,14 @@ module UI
       # UIKit takes the widths nearest to the ones they had before a change.
       HIGHEST_RESISTANCE = 999_u16
 
-      # How strongly the row pulls itself to the width of its children: one
-      # more than the 950 of UIKit's own constraint, which makes a row wider.
+      # How strongly a row inside another such row pulls itself to the width of
+      # its children: one more than the 950 of UIKit's own constraint, which
+      # makes a row wider than its children.
       PULL = 951_u16
 
-      # The leading children share this one in a row of more than 48. Every
-      # child resists more than the row pulls, so the pull cuts no child.
+      # The leading children share this one in a row of more than 48, and every
+      # hosted view deeper below the row has at least this one. Each of them
+      # resists more than a row pulls, so the pull cuts none of them.
       LOWEST_RESISTANCE = PULL + 1
 
       # What one child gets.

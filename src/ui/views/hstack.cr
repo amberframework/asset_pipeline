@@ -45,14 +45,15 @@ module UI
     # has the width of a fresh row, and a scroll view keeps its place and a
     # text field its focus and selection.
     #
-    # A `natural_widths` row inside another one comes out wider than its own
-    # children: it takes a part of the spare width, fresh and updated alike.
+    # A `natural_widths` row inside another one is as wide as its own children
+    # and gaps, and the next child starts one spacing after it.
     #
     # In a row that is too narrow, the first child gives way first. Its label
     # wraps or is cut short, and every child stays inside the row.
     #
     # Only the iOS renderer reads it. A row on the web, on Android and on the
-    # Mac (unless its alignment is `Fill`) keeps natural widths by itself.
+    # Mac (unless its alignment is `Fill`) keeps natural widths by itself. On
+    # the Mac a row inside another row takes the outer row's spare width.
     # `fill_equally` wins over it.
     property natural_widths : Bool = false
 
