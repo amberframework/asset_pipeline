@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       head: { description: Full commit under test, required: true, type: string }
+      only: { description: One part to run alone, required: false, type: string, default: "" }
 
 permissions:
   contents: read
@@ -23,17 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: unit-1, only: "CascadeDemoTests", repeat: 2 }
-          - { part: unit-2, only: "CascadeDemoTests", repeat: 3 }
-          - { part: ui, only: "CascadeDemoUITests", repeat: 1 }
-          - { part: probes, only: "CascadeDemoTests/ProbeRowTests", repeat: 1 }
-          - { part: fault-equal, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
-          - { part: fault-measure, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
-          - { part: fault-show, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
-          - { part: fault-reach, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
-          - { part: fault-outer, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
-          - { part: design-a, only: "CascadeDemoTests/CascadeRowTests", repeat: 1 }
+        include: ${{ fromJSON(inputs.only != '' && format('[{{"part":"{0}","only":"CascadeDemoTests/NestProbeTests","repeat":1}}]', inputs.only) || '[{"part":"unit-1","only":"CascadeDemoTests","repeat":2},{"part":"unit-2","only":"CascadeDemoTests","repeat":3},{"part":"ui","only":"CascadeDemoUITests","repeat":1},{"part":"probes","only":"CascadeDemoTests/ProbeRowTests","repeat":1},{"part":"fault-equal","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-measure","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-show","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-reach","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-outer","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"design-a","only":"CascadeDemoTests/CascadeRowTests","repeat":1}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -48,8 +39,9 @@ jobs:
       - run: make dependencies SHARDS=shards
       - run: bash scripts/ci_ui_tools.sh xcodegen
       - name: Add the reviewer's probes
-        if: matrix.part == 'probes'
+        if: matrix.part == 'probes' || matrix.part == 'nest-probe'
         run: |
+          cp proof-304/NestProbeTests.swift "$DEMO/ios/UnitTests/"
           cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
       - name: Put the planted fault in
         if: startsWith(matrix.part, 'fault-') || matrix.part == 'design-a'
