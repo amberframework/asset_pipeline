@@ -58,6 +58,7 @@ jobs:
         run: |
           cp proof-304/NestProbeTests.swift "$DEMO/ios/UnitTests/"
           cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
+          cp proof-304/ContentProbeTests.swift "$DEMO/ios/UnitTests/"
       - name: Put the planted fault in
         if: startsWith(matrix.part, 'fault-')
         run: |
