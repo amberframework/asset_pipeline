@@ -1,6 +1,6 @@
-# Planted fault: a changed row shows its changes and is not measured at full width.
-path = "src/ui/native/objc_bridge.m"
+# Planted fault: the hosted views show their changes and are not measured at full width.
+path = "swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift"
 text = File.read(path)
-step = "    ap_measure_at_full_width(stack);\n"
+step = "    HostingHelpers.measureAtFullWidth(listOfViews)\n"
 abort "no single measuring step" unless text.scan(step).size == 1
 File.write(path, text.sub(step, ""))

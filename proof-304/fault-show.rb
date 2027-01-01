@@ -1,6 +1,6 @@
-# Planted fault: the row is measured before its views show their changes.
-path = "src/ui/native/objc_bridge.m"
+# Planted fault: the hosted views are measured before they show their changes.
+path = "swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift"
 text = File.read(path)
-step = "    ap_show_changes(stack);\n"
+step = "    HostingHelpers.showChanges(of: listOfViews)\n"
 abort "no single showing step" unless text.scan(step).size == 1
 File.write(path, text.sub(step, ""))
