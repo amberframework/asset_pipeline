@@ -377,7 +377,7 @@ class UI::HStack < UI::View
   property spacing : Float64 = 8.0
   property alignment : Alignment = Alignment::Center
   property fill_equally : Bool = false    # every child gets the same width (macOS)
-  property natural_widths : Bool = false  # iOS: children keep their own width from the leading edge; in a row that is too narrow, the first child gives way first
+  property natural_widths : Bool = false  # iOS: children keep their own width from the leading edge; in a row that is too narrow, the first child gives way first; a `natural_widths` row inside another one comes out wider than its own children
   getter children : Array(View) = [] of View
 
   def initialize(@spacing : Float64 = 8.0, @alignment : Alignment = Alignment::Center)

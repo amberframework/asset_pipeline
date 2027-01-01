@@ -40,7 +40,13 @@ module UI
     #
     # It holds for as long as the row is on the screen: after any change made
     # through `UI::MountedScreen` the row looks like a freshly mounted row of
-    # the same children.
+    # the same children. That holds for a child of any kind at any depth: a
+    # button inside an overlay, a column, a card, a scroll view or another row
+    # has the width of a fresh row, and a scroll view keeps its place and a
+    # text field its focus and selection.
+    #
+    # A `natural_widths` row inside another one comes out wider than its own
+    # children: it takes a part of the spare width, fresh and updated alike.
     #
     # In a row that is too narrow, the first child gives way first. Its label
     # wraps or is cut short, and every child stays inside the row.
