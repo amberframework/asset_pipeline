@@ -95,6 +95,7 @@
       fun objc_pin_child_to_layout_margins(parent : Void*, child : Void*) : Void
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
       fun ap_stack_set_trailing_space(stack : Void*, present : Int32) : Void
+      fun ap_stack_pull_to_content(stack : Void*, priority : Float32) : Void
       fun ap_stack_place_child(stack : Void*, child : Void*, resistance : Float32, space_after : Float64) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
@@ -477,6 +478,10 @@
         end
         pop_stack
 
+        # A changed option mounts the row again, so the pull is given once.
+        if UI::Layout::NaturalWidthRow.of(view)
+          LibObjCBridge.ap_stack_pull_to_content(ptr, UI::Layout::NaturalWidthRow::PULL.to_f32)
+        end
         settle_children(native, view)
         push_native(native)
       end

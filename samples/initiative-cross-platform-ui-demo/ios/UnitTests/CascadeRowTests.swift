@@ -423,7 +423,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// label gets shorter and longer.
     private func checkAButtonInside(_ kind: String, line: UInt = #line) {
         let route = "route,,,Route,\(kind)", long = "route,secondary,,Start route,\(kind)", short = "route,secondary,,Go,\(kind)"
-                let changes = [[[route, save], [route, share]], [[route, save], [route, save]], [[route, save, share], [route, save]],
+        let changes = [[[route, save], [route, share]], [[route, save], [route, save]], [[route, save, share], [route, save]],
                        [[save, route], [save, route, share]], [[route, save, share], [share, route, save]],
                        [[long, save], [short, save]], [[short, save], [long, save]]]
         for rows in changes { withIdsAndWithout(rows) { checkAtAnyDepth($0, line: line) } }
@@ -443,20 +443,100 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testATextField() { checkAButtonInside("field") }
 
+    /// A natural row inside another one: where the nested row stands, a
+    /// natural row in a natural row in a natural row, and a natural row in a
+    /// column, an overlay or a card.
+    func testANaturalRowInsideOtherViews() {
+        let changes = [[["route,secondary,,Start route,natnest", save, share], ["route,secondary,,Go,natnest", save]],
+                       [[save, "route,secondary,,Go,natnest", share], [save, "route,secondary,,Start route,natnest", share]],
+                       [[save, "route,secondary,,Start route,natnest"], [share, "route,secondary,,Go,natnest"]]]
+        for rows in changes { withIdsAndWithout(rows) { checkAtAnyDepth($0) } }
+        for kind in ["natnest+natnest", "natnest+column", "natnest+fillcolumn", "natnest+overlay", "natnest+card"] {
+            checkAButtonTwoViewsDeep(kind)
+        }
+    }
+
+    /// Other views inside a natural row that stands in a natural row.
+    func testOtherViewsInsideANestedNaturalRow() {
+        for kind in ["column", "fillcolumn", "overlay", "card", "nest", "inscroll", "field"] {
+            checkAButtonTwoViewsDeep("\(kind)+natnest")
+        }
+    }
+
+    /// The button's label gets shorter and longer, and a neighbor leaves.
+    private func checkAButtonTwoViewsDeep(_ kinds: String, line: UInt = #line) {
+        let long = "route,secondary,,Start route,\(kinds)", short = "route,secondary,,Go,\(kinds)"
+        for rows in [[[long, save], [short, save]], [[short, save], [long, save]], [[long, save, share], [long, share]]] {
+            withIdsAndWithout(rows) { checkAtAnyDepth($0, widths: [354, 200], line: line) }
+        }
+    }
+
+    private let close = "close,,bordered,X"
+
     /// "One after the other from the leading edge, and the row's spare width
-    /// stays free after the last child": the nested row ends where its "X"
-    /// ends, and "Save" starts one spacing after it.
+    /// stays free after the last child": a nested natural row is as wide as
+    /// its children and gaps, and the next child starts one spacing after it.
+    /// In a row that is too narrow the nested row gives way and "Save" stays.
     func testTheOuterRowTakesTheSpareWidth() {
+        let saved = ownWidths([save])[0]
         withIdsAndWithout([["route,secondary,,Start route,natnest", save], ["route,secondary,,Go,natnest", save]]) { rows in
-            for last in [rows[0], rows[1]] {
-                let row = mount(rows[0], width: 354)
-                if last != rows[0] { change(to: last, width: 354) }
-                let nested = row.arrangedSubviews[0] as! UIStackView
-                let end = nested.arrangedSubviews[1].frame.maxX
-                XCTAssertEqual(nested.frame.width, end, accuracy: 0.5, "nested row, \(buttons), \(last)")
-                XCTAssertEqual(row.arrangedSubviews[1].frame.minX, end + 12, accuracy: 0.5, "Save, \(buttons), \(last)")
-                row.removeFromSuperview()
+            for (before, last, label) in [(rows[0], rows[0], "Start route"), (rows[1], rows[1], "Go"),
+                                          (rows[0], rows[1], "Go"), (rows[1], rows[0], "Start route")] {
+                let content = ownWidths(["a,secondary,,\(label)"])[0] + 4 + ownWidths([close])[0]
+                for width in [354, 240, 200, 150] as [CGFloat] {
+                    let row = mount(before, width: width)
+                    change(to: last, width: width)
+                    let nested = row.arrangedSubviews[0], wanted = min(content, width - 12 - saved)
+                    print("PROBE nested \(label) in \(width): \(nested.frame.width), Save at \(row.arrangedSubviews[1].frame.minX)")
+                    XCTAssertEqual(nested.frame.width, wanted, accuracy: 0.5, "nested row in \(width), \(buttons), \(before) to \(last)")
+                    XCTAssertEqual(row.arrangedSubviews[1].frame.minX, wanted + 12, accuracy: 0.5, "Save in \(width), \(buttons), \(before) to \(last)")
+                    row.removeFromSuperview()
+                }
             }
+        }
+    }
+
+    /// The nested row as first, middle and last child, and three rows deep.
+    func testANestedRowIsAsWideAsItsChildrenInEveryPlace() {
+        for label in ["Start route", "Go"] {
+            let nested = "route,secondary,,\(label),natnest", own = ownWidths(["a,secondary,,\(label)"])[0]
+            let other = ownWidths([save])[0], x = ownWidths([close])[0]
+            let deeper = own + 4 + x + 4 + x
+            let cases: [([String], [CGFloat])] = [
+                ([nested, save], [own + 4 + x, other]),
+                ([save, nested, save], [other, own + 4 + x, other]),
+                ([save, nested], [other, own + 4 + x]),
+                (["\(nested)+natnest", save], [deeper, other])]
+            for (children, widths) in cases {
+                var edge: CGFloat = 0
+                for (frame, wanted) in zip(frames(children, width: 354), widths) {
+                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(children)")
+                    XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(children)")
+                    edge = frame.maxX + 12
+                }
+            }
+        }
+    }
+
+    /// The pull of a row without a width of its own cuts nothing: each view
+    /// inside it, and a caption as wide as the row, keeps its own width.
+    func testThePullOfARowCutsNoOtherView() {
+        let go = ownWidths(["a,secondary,,Go"])[0], x = ownWidths([close])[0]
+        let caption = ownWidths([",,,A long caption below,text"])[0]
+        let small = ownWidths([",,,caption,text"])[0]
+        XCTAssertGreaterThan(caption, go + 4 + x + 8, "the caption is the widest")
+        let cases: [(String, CGFloat, Bool)] = [
+            ("column+natnest", max(go, small) + 4 + x, true), ("overlay+natnest", go + 4 + x, true),
+            ("fillcolumn+natnest", caption + 4 + x, true), ("inscroll+natnest", 90 + 4 + x, true),
+            ("card+natnest", ownWidths(["a,secondary,,Go,card"])[0] + 4 + x, true),
+            ("natnest+column", go + 4 + x, true), ("natnest+overlay", go + 4 + x, true),
+            ("natnest+fillcolumn", caption, true), ("natnest+fillcolumn", caption, false)]
+        for (kind, wanted, natural) in cases {
+            let row = mount(["route,secondary,,Go,\(kind)", save], width: natural ? 354 : nil, natural: natural)
+            let frame = row.arrangedSubviews[0].frame
+            print("PROBE \(kind) \(natural): \(frame.width) for \(wanted)")
+            XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(kind), natural \(natural)")
+            row.removeFromSuperview()
         }
     }
 
@@ -467,7 +547,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// An update keeps the place of a scrolling child: at the start, in the
     /// middle and at the far end; a neighbor changes, or nothing does.
     private func checkScrollPlace(_ kind: String, line: UInt = #line) {
-                withIdsAndWithout([["route,,,Route,\(kind)", save], ["route,,,Route,\(kind)", share]]) { rows in
+        withIdsAndWithout([["route,,,Route,\(kind)", save], ["route,,,Route,\(kind)", share]]) { rows in
             for after in [rows[0], rows[1]] {
                 let row = mount(rows[0], width: 354)
                 let scroll = find(UIScrollView.self, in: row)!
@@ -495,7 +575,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     /// A text field keeps the keyboard focus and the selected text.
     func testAnUpdateKeepsFocusAndSelection() {
-                withIdsAndWithout([["route,,,Route,field", save], ["route,,,Route,field", share]]) { rows in
+        withIdsAndWithout([["route,,,Route,field", save], ["route,,,Route,field", share]]) { rows in
             let row = mount(rows[0], width: 354)
             let field = find(UITextField.self, in: row)!
             window.makeKey()

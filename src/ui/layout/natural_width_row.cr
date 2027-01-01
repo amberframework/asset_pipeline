@@ -32,10 +32,13 @@ module UI
       # UIKit takes the widths nearest to the ones they had before a change.
       HIGHEST_RESISTANCE = 999_u16
 
-      # The leading children share this one in a row of more than 249. At
-      # UIKit's 750 a hosted SwiftUI button wraps its label in a row that still
-      # has room for it.
-      LOWEST_RESISTANCE = 751_u16
+      # How strongly the row pulls itself to the width of its children: one
+      # more than the 950 of UIKit's own constraint, which makes a row wider.
+      PULL = 951_u16
+
+      # The leading children share this one in a row of more than 48. Every
+      # child resists more than the row pulls, so the pull cuts no child.
+      LOWEST_RESISTANCE = PULL + 1
 
       # What one child gets.
       record Placement, resistance : UInt16, space_after : Float64
