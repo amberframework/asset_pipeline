@@ -6,6 +6,7 @@ on:
     inputs:
       head: { description: Full commit under test, required: true, type: string }
       only: { description: One part to run alone, required: false, type: string, default: "" }
+      tests: { description: What that part tests, required: false, type: string, default: CascadeDemoTests/NestProbeTests }
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.only != '' && format('[{{"part":"{0}","only":"CascadeDemoTests/NestProbeTests","repeat":1}}]', inputs.only) || '[{"part":"unit-1","only":"CascadeDemoTests","repeat":2},{"part":"unit-2","only":"CascadeDemoTests","repeat":3},{"part":"ui","only":"CascadeDemoUITests","repeat":1},{"part":"probes","only":"CascadeDemoTests/ProbeRowTests","repeat":1},{"part":"fault-equal","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-measure","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-show","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-reach","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-outer","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"design-a","only":"CascadeDemoTests/CascadeRowTests","repeat":1}]') }}
+        include: ${{ fromJSON(inputs.only != '' && format('[{{"part":"{0}","only":"{1}","repeat":1}}]', inputs.only, inputs.tests) || '[{"part":"unit-1","only":"CascadeDemoTests","repeat":2},{"part":"unit-2","only":"CascadeDemoTests","repeat":3},{"part":"ui","only":"CascadeDemoUITests","repeat":1},{"part":"probes","only":"CascadeDemoTests/ProbeRowTests","repeat":1},{"part":"fault-equal","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-measure","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-show","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-reach","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-outer","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"design-a","only":"CascadeDemoTests/CascadeRowTests","repeat":1}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
