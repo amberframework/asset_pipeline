@@ -1,6 +1,6 @@
-# Planted fault: a changed row is not measured at full width.
-path = "src/ui/renderers/uikit_renderer.cr"
+# Planted fault: a changed row shows its changes and is not measured at full width.
+path = "src/ui/native/objc_bridge.m"
 text = File.read(path)
-call = "        LibObjCBridge.ap_stack_measure_children(container.handle.ptr!)\n"
-abort "no single call that measures a changed row" unless text.scan(call).size == 1
-File.write(path, text.sub(call, ""))
+step = "    ap_measure_at_full_width(stack);\n"
+abort "no single measuring step" unless text.scan(step).size == 1
+File.write(path, text.sub(step, ""))
