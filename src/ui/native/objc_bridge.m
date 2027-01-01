@@ -2076,6 +2076,41 @@ void ap_view_forget_fill_width(void *view_pointer) {
 // The empty view a `HStack#natural_widths` row keeps after its last child.
 #if !TARGET_OS_OSX
 static char kAPTrailingSpaceKey;
+
+// It takes the spare width of its row. With one such row inside another, the
+// outer row takes it: each `natural_widths` row around this one makes this
+// space one step stronger, so the space of the outermost row gives way first.
+@interface APTrailingSpace : UIView {
+    NSLayoutConstraint *_empty; // Held by the view while it is active.
+}
+@end
+
+@implementation APTrailingSpace
+- (instancetype)init {
+    if ((self = [super init])) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        // In a row without a width of its own the space is empty.
+        _empty = [self.widthAnchor constraintEqualToConstant:0];
+        _empty.priority = 1;
+        _empty.active = YES;
+    }
+    return self;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self setNeedsUpdateConstraints];
+}
+
+- (void)updateConstraints {
+    float strength = 1;
+    for (UIView *view = self.superview.superview; view && strength < UILayoutPriorityDefaultLow - 1; view = view.superview) {
+        if (objc_getAssociatedObject(view, &kAPTrailingSpaceKey)) strength += 1;
+    }
+    _empty.priority = strength;
+    [super updateConstraints];
+}
+@end
 #endif
 
 // Shows one empty view as the last arranged view of a horizontal stack, where
@@ -2096,12 +2131,7 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
         return;
     }
     if (!space) {
-        space = [[UIView alloc] init];
-        space.translatesAutoresizingMaskIntoConstraints = NO;
-        // In a row without a width of its own the space is empty.
-        NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
-        empty.priority = 1;
-        empty.active = YES;
+        space = [[APTrailingSpace alloc] init];
         objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, space, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 #if !__has_feature(objc_arc)
         [space release];
@@ -2127,52 +2157,6 @@ void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resist
     [child setContentCompressionResistancePriority:resistance forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *stack = (__bridge UIStackView *)stack_pointer;
     [stack setCustomSpacing:space_after afterView:child];
-#endif
-}
-
-#if !TARGET_OS_OSX
-// Lays out each view inside *view* that was laid out before. A button without
-// an id takes a new label when a neighbor comes, leaves or moves, and the new
-// label counts only after a layout.
-static void ap_show_changes(UIView *view) {
-    if ([view isKindOfClass:[UIStackView class]]) {
-        for (UIView *child in view.subviews) ap_show_changes(child);
-        return;
-    }
-    if (view.bounds.size.width <= 0) return;
-    [view setNeedsLayout];
-    [view layoutIfNeeded];
-}
-
-// Offers each view inside *view* that was laid out before all the width it
-// wants. A button that keeps its id goes on reporting the width it was
-// squeezed to; after this it reports the width of its own content again.
-static void ap_measure_at_full_width(UIView *view) {
-    if ([view isKindOfClass:[UIStackView class]]) {
-        for (UIView *child in view.subviews) ap_measure_at_full_width(child);
-        return;
-    }
-    CGRect bounds = view.bounds;
-    if (bounds.size.width <= 0) return;
-    bounds.size.width = UILayoutFittingExpandedSize.width;
-    view.bounds = bounds;
-    [view invalidateIntrinsicContentSize];
-}
-#endif
-
-// Measures every view of a changed horizontal stack again, as at a first
-// mount. All of them show their changes before the first one is measured:
-// laying out one view lays out the whole stack, which would squeeze the views
-// measured before it.
-void ap_stack_measure_children(void *stack_pointer) {
-#if TARGET_OS_OSX
-    (void)stack_pointer;
-#else
-    if (!stack_pointer) return;
-    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
-    ap_show_changes(stack);
-    ap_measure_at_full_width(stack);
-    [stack setNeedsLayout];
 #endif
 }
 

@@ -287,6 +287,52 @@ enum HostingHelpers {
     }
 }
 
+#if canImport(UIKit)
+extension HostingHelpers {
+    /// The hosted views at any depth below *view*. What stands inside a
+    /// hosted view is laid out by that view.
+    static func listOfHostedViews(below view: UIView) -> [UIView] {
+        view.subviews.flatMap { child in
+            objc_getAssociatedObject(child, &kHostingControllerKey) == nil ? listOfHostedViews(below: child) : [child]
+        }
+    }
+
+    /// Lays out each view that was laid out before. A button without an id
+    /// takes a new label when a neighbor comes, leaves or moves, and the new
+    /// label counts only after a layout.
+    static func showChanges(of listOfViews: [UIView]) {
+        for view in listOfViews where view.bounds.width > 0 {
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+        }
+    }
+
+    /// Offers each view that was laid out before all the width it wants. A
+    /// hosted view that was squeezed goes on reporting the squeezed width;
+    /// after this it reports the width of its own content again.
+    static func measureAtFullWidth(_ listOfViews: [UIView]) {
+        for view in listOfViews where view.bounds.width > 0 {
+            view.bounds.size.width = UIView.layoutFittingExpandedSize.width
+            view.invalidateIntrinsicContentSize()
+        }
+    }
+}
+
+/// Measures the hosted views below a changed `UI::HStack#natural_widths` row
+/// again, as at a first mount. Only hosted views are touched: a scroll view
+/// would lose its place. All of them show their changes before the first one
+/// is measured: laying out one view lays out the whole row, which would
+/// squeeze the views measured before it.
+@_cdecl("apsk_row_measure_hosted_views")
+public func apskRowMeasureHostedViews(_ rowPointer: UnsafeMutableRawPointer) {
+    let row = Unmanaged<UIView>.fromOpaque(rowPointer).takeUnretainedValue()
+    let listOfViews = HostingHelpers.listOfHostedViews(below: row)
+    HostingHelpers.showChanges(of: listOfViews)
+    HostingHelpers.measureAtFullWidth(listOfViews)
+    row.setNeedsLayout()
+}
+#endif
+
 /// SwiftUI representable wrapping an already-hosted platform view.
 /// Container facades (TabView, Form, List) use this to compose child
 /// widgets that the Crystal renderer has already built and handed to Swift
