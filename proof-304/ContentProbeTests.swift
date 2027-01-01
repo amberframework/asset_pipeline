@@ -48,4 +48,23 @@ final class ContentProbeTests: CascadeWindowTestCase {
             }
         }
     }
+
+    /// A label in an overlay: its size, and the height its text needs there.
+    func testALabelInAnOverlay() {
+        for text in ["A long caption below", "Some rich text"] {
+            for kind in ["overlay", "overlay+nest", "overlay+natnest", "column+nest", "column+natnest", "nest", "natnest"] {
+                for width in [354, 240, 200] as [CGFloat] {
+                    let row = mount(["t,,,\(text),text+\(kind)", "save,secondary,,Save"], width)
+                    let label = firstHosted(in: row)!
+                    let whole = label.sizeThatFits(CGSize(width: label.bounds.width, height: 10_000))
+                    let own = label.sizeThatFits(UIView.layoutFittingExpandedSize)
+                    print("PROBE \(text) \(kind) in \(width): label \(label.frame) whole \(whole) own \(own) around \(label.superview!.frame) row \(row.arrangedSubviews[0].frame)")
+                    row.removeFromSuperview()
+                }
+            }
+        }
+    }
+    private func firstHosted(in view: UIView) -> UIView? {
+        String(describing: type(of: view)).contains("HostingView") ? view : view.subviews.lazy.compactMap { self.firstHosted(in: $0) }.first
+    }
 }
