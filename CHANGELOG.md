@@ -16,13 +16,15 @@
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
   row wider than they need come out equally wide, as before. The row keeps to
-  it when `UI::MountedScreen` changes its children, for a child of any kind at
-  any depth: a button inside an overlay, a column, a card, a scroll view or
-  another row has the width of a fresh row, and a scroll view keeps its place
-  and a text field its focus and selection. A `natural_widths` row inside
-  another one is as wide as its own children and gaps. In a row that is too
-  narrow, the first child gives way first. Only the iOS renderer reads it
-  (#303).
+  it when `UI::MountedScreen` changes its children: a button inside an
+  overlay, a column, a card, a scroll view or another row has the width of a
+  fresh row, and a scroll view keeps its place and a text field its focus and
+  selection. It is made for one row of buttons and labels that stands by
+  itself; every other view inside such a row is drawn at least as wide and as
+  complete as in a row without it. A `natural_widths` row inside another one
+  shows all its content and may be wider than its children: a row that needs
+  85 points takes 96. In a row that is too narrow, the first child gives way
+  first. Only the iOS renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 

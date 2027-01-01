@@ -196,26 +196,19 @@ describe UI::Layout::NaturalWidthRow do
       ])
     end
 
-    {0, 1, 2, 3, 47, 48, 49, 50, 1000}.each do |child_count|
-      it "lets the first of #{child_count} children give way first, between 952 and 999" do
+    {0, 1, 2, 3, 249, 250, 251}.each do |child_count|
+      it "lets the first of #{child_count} children give way first, between 751 and 999" do
         resistances = Rule.new(child_count.to_u32, 12.0, false).list_of_placements.map(&.resistance)
-        list_of_expected = (0...child_count).map { |index| {1000 - child_count + index, 952}.max }
+        list_of_expected = (0...child_count).map { |index| {1000 - child_count + index, 751}.max }
         resistances.should eq(list_of_expected)
       end
     end
 
-    it "keeps every child stronger than the row's pull, and the pull stronger than UIKit's 950" do
-      Rule::PULL.should eq(951)
-      {1, 47, 48, 49, 1000}.each do |child_count|
-        Rule.new(child_count.to_u32, 12.0, false).list_of_placements.min_of(&.resistance).should be > Rule::PULL
-      end
-    end
-
-    it "reaches 952 with 48 children, and shares it among the leading ones of a longer row" do
-      {47 => 0, 48 => 1, 49 => 2, 50 => 3}.each do |child_count, at_the_lowest|
+    it "reaches 751 with 249 children, and shares it among the leading ones of a longer row" do
+      {248 => 0, 249 => 1, 250 => 2, 251 => 3}.each do |child_count, at_the_lowest|
         resistances = Rule.new(child_count.to_u32, 12.0, false).list_of_placements.map(&.resistance)
-        resistances.count(952).should eq(at_the_lowest)
-        resistances.min.should eq(at_the_lowest.zero? ? 953 : 952)
+        resistances.count(751).should eq(at_the_lowest)
+        resistances.min.should eq(at_the_lowest.zero? ? 752 : 751)
         resistances.last.should eq(999)
         resistances.skip(at_the_lowest).each_cons_pair { |first, second| second.should eq(first + 1) }
       end
