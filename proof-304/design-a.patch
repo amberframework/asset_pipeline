@@ -1,0 +1,95 @@
+diff --git a/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift b/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+index 0eefcce6..070c7850 100644
+--- a/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
++++ b/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+@@ -71,7 +71,11 @@ public class ButtonFacade: NSObject {
+             state: state,
+             actionPhase: state.actionPhase
+         )
++        #if canImport(UIKit)
++        return HostingHelpers.host(body, ownWidthFollowing: state.objectWillChange)
++        #else
+         return HostingHelpers.host(body)
++        #endif
+     }
+ }
+ 
+diff --git a/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift b/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift
+index 182c6fbc..04d32e1d 100644
+--- a/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift
++++ b/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/HostingHelpers.swift
+@@ -43,7 +43,7 @@ public typealias APSKHostingController = NSHostingController
+ /// controller must live as long as the returned `.view` does; ObjC
+ /// associations are the cleanest way to attach that lifetime without
+ /// modifying the platform view itself.
+-private var kHostingControllerKey: UInt8 = 0
++private var kHostingControllerKey: UInt8 = 0  // experiment: read by listOfHostedViews
+ 
+ #if canImport(UIKit)
+ /// Phase 6.10 Rem 3 (Path A) — UIView subclass that fires a callback
+@@ -206,7 +206,8 @@ enum HostingHelpers {
+     /// then declares it on the AppKit text input SwiftUI builds inside
+     /// (TextContent.swift), which SwiftUI's `textContentType` does not reach
+     /// for a TextEditor.
+-    static func host<V: View>(_ view: V, textContent: APSKTextContentKind? = nil) -> APSKPlatformView {
++    static func host<V: View>(_ view: V, textContent: APSKTextContentKind? = nil,
++                              ownWidthFollowing publisher: ObservableObjectPublisher? = nil) -> APSKPlatformView {
+         // Apply the brand tint last so it cascades into every child view
+         // SwiftUI considers part of this hosted root. Hosted roots are
+         // isolated tint scopes — there is no propagation across
+@@ -251,7 +252,12 @@ enum HostingHelpers {
+         let hostedView = controller.view!
+         hostedView.translatesAutoresizingMaskIntoConstraints = false
+         hostedView.backgroundColor = .clear
+-        platformView = hostedView
++        if let publisher, apskExperimentMode >= 2 {
++            if #available(iOS 16.0, *) { controller.sizingOptions = [] }
++            platformView = APSKOwnWidthView(controller: controller, following: publisher)
++        } else {
++            platformView = hostedView
++        }
+         lifetimeOwner = controller
+         #else
+         // NSHostingView is the AppKit-native shortcut: the view *is* the
+@@ -288,6 +294,33 @@ enum HostingHelpers {
+ }
+ 
+ #if canImport(UIKit)
++import Combine
++let apskExperimentMode: Int32 = Int32(ProcessInfo.processInfo.environment["AP_MODE"] ?? "1") ?? 1
++
++final class APSKOwnWidthView: UIView {
++    private let controller: UIHostingController<AnyView>
++    private var following: AnyCancellable?
++    init(controller: UIHostingController<AnyView>, following publisher: ObservableObjectPublisher) {
++        self.controller = controller
++        super.init(frame: .zero)
++        translatesAutoresizingMaskIntoConstraints = false
++        let hosted = controller.view!
++        addSubview(hosted)
++        NSLayoutConstraint.activate([
++            hosted.leadingAnchor.constraint(equalTo: leadingAnchor), hosted.trailingAnchor.constraint(equalTo: trailingAnchor),
++            hosted.topAnchor.constraint(equalTo: topAnchor), hosted.bottomAnchor.constraint(equalTo: bottomAnchor),
++        ])
++        following = publisher.sink { [weak self] in
++            self?.invalidateIntrinsicContentSize()
++            DispatchQueue.main.async { self?.invalidateIntrinsicContentSize() }
++        }
++    }
++    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
++    override var intrinsicContentSize: CGSize {
++        controller.sizeThatFits(in: UIView.layoutFittingExpandedSize)
++    }
++}
++
+ extension HostingHelpers {
+     /// The hosted views at any depth below *view*. What stands inside a
+     /// hosted view is laid out by that view.
+@@ -325,6 +358,7 @@ extension HostingHelpers {
+ /// squeeze the views measured before it.
+ @_cdecl("apsk_row_measure_hosted_views")
+ public func apskRowMeasureHostedViews(_ rowPointer: UnsafeMutableRawPointer) {
++    if apskExperimentMode != 1 { return }
+     let row = Unmanaged<UIView>.fromOpaque(rowPointer).takeUnretainedValue()
+     let listOfViews = HostingHelpers.listOfHostedViews(below: row)
+     HostingHelpers.showChanges(of: listOfViews)
