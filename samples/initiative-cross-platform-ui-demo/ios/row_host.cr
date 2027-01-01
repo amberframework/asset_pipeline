@@ -19,7 +19,10 @@
 # with an "X" button), "natnest" (the same row with `natural_widths`) and
 # "inscroll" (a vertical scroll view 90 points wide). "scroll" and "vscroll" are a horizontal and a
 # vertical scroll view of eight labels, 120 by 44 points, and "field" is a
-# `UI::TextField`; these three take the label as their text.
+# `UI::TextField`; these three take the label as their text. So does "rich"
+# (a `UI::RichText`). "spinner" is a `UI::ActivityIndicator`, "progress" a
+# circular `UI::ProgressView`, and "image" a `UI::AsyncImage` without an
+# address, 40 by 40 points.
 # A width of 0 lets the row be as wide as it likes.
 
 {% if flag?(:ios) %}
@@ -64,6 +67,14 @@
                 scroll_view(id, label, horizontal: false)
               elsif list_of_options.includes?("field")
                 text_field(id, label)
+              elsif list_of_options.includes?("rich")
+                rich_text(label)
+              elsif list_of_options.includes?("spinner")
+                UI::ActivityIndicator.new
+              elsif list_of_options.includes?("progress")
+                UI::ProgressView.new(style: UI::ProgressStyle::Circular)
+              elsif list_of_options.includes?("image")
+                empty_image
               else
                 button(id, role, style, label, list_of_options)
               end
@@ -142,6 +153,19 @@
       field = UI::TextField.new(text)
       field.id = id unless id.empty?
       field
+    end
+
+    private def self.rich_text(text : String) : UI::RichText
+      rich_text = UI::RichText.new
+      rich_text.add_span(text)
+      rich_text
+    end
+
+    private def self.empty_image : UI::AsyncImage
+      image = UI::AsyncImage.new
+      image.frame_width = 40.0
+      image.frame_height = 40.0
+      image
     end
 
     private def self.text_label(id : String, text : String, list_of_options : Array(String)) : UI::Label
