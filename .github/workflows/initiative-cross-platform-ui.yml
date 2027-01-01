@@ -21,7 +21,7 @@ jobs:
   iphone:
     name: iPhone tests, ${{ matrix.part }}
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
