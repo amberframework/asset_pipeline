@@ -18,7 +18,21 @@ env:
   HEAD_UNDER_TEST: ${{ inputs.head }}
 
 jobs:
+  mac:
+    name: Mac measurement of a nested row
+    if: inputs.only == '' || inputs.only == 'mac-nest'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - run: bash scripts/install_archives.sh
+      - run: make dependencies build/native/macos/link_flags SHARDS=shards
+      - run: |
+          MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha spec proof-304/mac_nest_spec.cr -Dmacos --link-flags="$(cat build/native/macos/link_flags)"
   iphone:
+    if: inputs.only != 'mac-nest'
     name: iPhone tests, ${{ matrix.part }}
     runs-on: macos-26
     timeout-minutes: 75
