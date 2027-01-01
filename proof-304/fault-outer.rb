@@ -1,6 +1,6 @@
-# Planted fault: the empty view of a row inside another row is as weak as the outer row's.
-path = "src/ui/native/objc_bridge.m"
+# Planted fault: the row pulls itself to its content with 949, one step below UIKit's own 950.
+path = "src/ui/renderers/uikit_renderer.cr"
 text = File.read(path)
-stronger = "        if (objc_getAssociatedObject(view, &kAPTrailingSpaceKey)) strength += 1;\n"
-abort "no single line that makes an inner row's space stronger" unless text.scan(stronger).size == 1
-File.write(path, text.sub(stronger, ""))
+pull = "ap_stack_pull_to_content(ptr, UI::Layout::NaturalWidthRow::PULL.to_f32)"
+abort "no single line that pulls a row to its content" unless text.scan(pull).size == 1
+File.write(path, text.sub(pull, "ap_stack_pull_to_content(ptr, 949_f32)"))
