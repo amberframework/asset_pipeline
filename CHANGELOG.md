@@ -17,10 +17,11 @@
   own content on iOS, starting at the leading edge. Without it, buttons in a
   row wider than they need come out equally wide, as before. It is made for a
   row of buttons and labels. Turn it on for the outer row and leave the rows
-  inside it plain. An inner row that turns it on too shows all its content,
-  and its width is not settled yet (#307). When `UI::MountedScreen` changes
-  the row's buttons or the text of a label, the row looks like a freshly
-  mounted row of the same children: a button inside an overlay, a column, a
+  inside it plain. An inner row that turns it on too shows all its content
+  while the outer row has room, but its width is not settled yet, and it can
+  squeeze the button before it (#307). When `UI::MountedScreen` changes the
+  row's buttons or the text of a label, the row looks like a freshly mounted
+  row of the same children: a button directly inside an overlay, a column, a
   card, a scroll view or a plain inner row has the width of a fresh row, and a
   scroll view keeps its place and a text field its focus and selection. In a
   row that is too narrow, the first child gives way first. Only the iOS

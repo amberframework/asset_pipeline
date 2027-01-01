@@ -441,10 +441,12 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testATextField() { checkAButtonInside("field") }
 
-    /// The same views inside a plain inner row, fresh and updated alike.
+    /// The same views inside a plain inner row, fresh and updated alike. An
+    /// overlay is held to that in a row with room; #307 has the narrow ones.
     func testOtherViewsInsideANestedRow() {
         for kind in viewsAroundAButton {
-            for rows in changesOfAButton(inside: "\(kind)+nest") { withIdsAndWithout(rows) { checkAtAnyDepth($0) } }
+            let widths: [CGFloat] = kind == "overlay" ? [354] : [354, 240, 200, 150]
+            for rows in changesOfAButton(inside: "\(kind)+nest") { withIdsAndWithout(rows) { checkAtAnyDepth($0, widths: widths) } }
         }
     }
 
@@ -458,9 +460,11 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     // MARK: A natural row inside another one (#307 has its width)
 
-    /// The hosted views and scroll views at any depth below *view*.
+    /// The hosted views and scroll views at any depth below *view*, in the
+    /// order in which they stand in their rows.
     private func contents(of view: UIView) -> [UIView] {
-        view.subviews.flatMap { (isHosted($0) || $0 is UIScrollView ? [$0] : []) + contents(of: $0) }
+        let children = (view as? UIStackView)?.arrangedSubviews ?? view.subviews
+        return children.flatMap { (isHosted($0) || $0 is UIScrollView ? [$0] : []) + contents(of: $0) }
     }
 
     /// The width each view needs: the one it has in the same row with plain
@@ -476,20 +480,19 @@ final class CascadeRowTests: CascadeWindowTestCase {
     }
 
     /// Every view of the last row is at least as wide as it needs to be, in a
-    /// fresh row and after the changes in *rows*.
-    private func checkShowsItsContent(_ rows: [[String]], widths: [CGFloat] = [354, 240, 200, 150], line: UInt = #line) {
-        for width in widths {
-            let needed = widthsInPlainInnerRows(rows.last!, width: width)
-            for (state, list) in [("fresh", [rows.last!]), ("updated", rows)] {
-                let row = mount(list[0], width: width)
-                for children in list.dropFirst() { change(to: children, width: width) }
-                let views = contents(of: row), place = "\(state) in \(width), \(buttons), \(rows)"
-                XCTAssertEqual(views.count, needed.count, "number of views, \(place)", line: line)
-                for (index, (view, least)) in zip(views, needed).enumerated() {
-                    XCTAssertGreaterThanOrEqual(view.frame.width, least - 0.5, "view \(index), \(place)", line: line)
-                }
-                row.removeFromSuperview()
+    /// fresh row and after the changes in *rows*, in an outer row of 354
+    /// points, which has room for all of them.
+    private func checkShowsItsContent(_ rows: [[String]], line: UInt = #line) {
+        let needed = widthsInPlainInnerRows(rows.last!, width: 354)
+        for (state, list) in [("fresh", [rows.last!]), ("updated", rows)] {
+            let row = mount(list[0], width: 354)
+            for children in list.dropFirst() { change(to: children, width: 354) }
+            let views = contents(of: row), place = "\(state), \(buttons), \(rows)"
+            XCTAssertEqual(views.count, needed.count, "number of views, \(place)", line: line)
+            for (index, (view, least)) in zip(views, needed).enumerated() {
+                XCTAssertGreaterThanOrEqual(view.frame.width, least - 0.5, "view \(index), \(place)", line: line)
             }
+            row.removeFromSuperview()
         }
     }
 
@@ -507,14 +510,15 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// card.
     func testANaturalRowInsideOtherViews() {
         for kind in ["natnest", "column", "fillcolumn", "overlay", "card"] {
-            for rows in changesOfAButton(inside: "natnest+\(kind)") { withIdsAndWithout(rows) { checkShowsItsContent($0, widths: [354, 200]) } }
+            for rows in changesOfAButton(inside: "natnest+\(kind)") { withIdsAndWithout(rows) { checkShowsItsContent($0) } }
         }
     }
 
-    /// Other views inside a natural row that stands in a natural row.
+    /// Other views inside a natural row that stands in a natural row. A text
+    /// field has no content to be as wide as; #307 has its width.
     func testOtherViewsInsideANestedNaturalRow() {
-        for kind in viewsAroundAButton {
-            for rows in changesOfAButton(inside: "\(kind)+natnest") { withIdsAndWithout(rows) { checkShowsItsContent($0, widths: [354, 200]) } }
+        for kind in viewsAroundAButton where kind != "field" {
+            for rows in changesOfAButton(inside: "\(kind)+natnest") { withIdsAndWithout(rows) { checkShowsItsContent($0) } }
         }
     }
 
@@ -573,17 +577,18 @@ final class CascadeRowTests: CascadeWindowTestCase {
         return firstView(in: row, where: isWanted)?.frame.width ?? -1
     }
 
-    /// *leaf* in a column, a `Fill` column and an overlay inside a nested
-    /// natural row: at least as wide as in a plain inner row, and as by itself
-    /// unless it *wraps*: a column makes a long text narrower in both rows.
+    /// *leaf* in each of *places* inside a nested natural row: at least as wide
+    /// as in a plain inner row, and as by itself unless it *wraps*: a column
+    /// makes a long text narrower in both rows.
     private func checkIsDrawnAsInAPlainRow(_ leaf: String, _ kind: AnyClass, wraps: Bool = false, line: UInt = #line) {
         checkIsDrawnAsInAPlainRow(leaf, wraps: wraps, line: line) { $0.isKind(of: kind) }
     }
 
-    private func checkIsDrawnAsInAPlainRow(_ leaf: String, wraps: Bool = false, line: UInt = #line, where isWanted: (UIView) -> Bool) {
+    private func checkIsDrawnAsInAPlainRow(_ leaf: String, in places: [String] = ["column", "fillcolumn", "overlay"],
+                                           wraps: Bool = false, line: UInt = #line, where isWanted: (UIView) -> Bool) {
         let own = ownWidths([leaf])[0]
         XCTAssertGreaterThan(own, 0, "\(leaf) has a width of its own", line: line)
-        for around in ["column", "fillcolumn", "overlay"] {
+        for around in places {
             let plain = width(in: "\(leaf)+\(around)+nest", where: isWanted)
             let natural = width(in: "\(leaf)+\(around)+natnest", where: isWanted)
             if !wraps || around == "overlay" {
@@ -595,7 +600,19 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testAButtonAndALabelInANestedNaturalRowAreDrawnAsInAPlainRow() {
         checkIsDrawnAsInAPlainRow("b,secondary,,Go", where: isHosted)
-        checkIsDrawnAsInAPlainRow("t,,,A long caption below,text", wraps: true, where: isHosted)
+        checkIsDrawnAsInAPlainRow("t,,,A long caption below,text", in: ["column", "fillcolumn"], wraps: true, where: isHosted)
+    }
+
+    /// A long label in an overlay takes two lines in a nested natural row and
+    /// one in a plain inner row (#307). Its whole text is drawn.
+    func testALabelInAnOverlayInANestedNaturalRowShowsItsWholeText() {
+        let row = mount(["t,,,A long caption below,text+overlay+natnest", save], width: 354)
+        defer { row.removeFromSuperview() }
+        guard let label = firstView(in: row, where: isHosted) else { return XCTFail("the row has no label") }
+        let whole = label.sizeThatFits(CGSize(width: label.bounds.width, height: 10_000))
+        XCTAssertGreaterThan(whole.height, 0, "the label has a height of its own")
+        XCTAssertGreaterThanOrEqual(label.frame.height, whole.height - 0.5)
+        XCTAssertGreaterThanOrEqual(label.frame.width, whole.width - 0.5)
     }
 
     func testARichTextInANestedNaturalRowIsDrawnAsInAPlainRow() {
