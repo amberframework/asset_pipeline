@@ -2076,41 +2076,6 @@ void ap_view_forget_fill_width(void *view_pointer) {
 // The empty view a `HStack#natural_widths` row keeps after its last child.
 #if !TARGET_OS_OSX
 static char kAPTrailingSpaceKey;
-
-// It takes the spare width of its row. With one such row inside another, the
-// outer row takes it: each `natural_widths` row around this one makes this
-// space one step stronger, so the space of the outermost row gives way first.
-@interface APTrailingSpace : UIView {
-    NSLayoutConstraint *_empty; // Held by the view while it is active.
-}
-@end
-
-@implementation APTrailingSpace
-- (instancetype)init {
-    if ((self = [super init])) {
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        // In a row without a width of its own the space is empty.
-        _empty = [self.widthAnchor constraintEqualToConstant:0];
-        _empty.priority = 1;
-        _empty.active = YES;
-    }
-    return self;
-}
-
-- (void)didMoveToWindow {
-    [super didMoveToWindow];
-    [self setNeedsUpdateConstraints];
-}
-
-- (void)updateConstraints {
-    float strength = 1;
-    for (UIView *view = self.superview.superview; view && strength < UILayoutPriorityDefaultLow - 1; view = view.superview) {
-        if (objc_getAssociatedObject(view, &kAPTrailingSpaceKey)) strength += 1;
-    }
-    _empty.priority = strength;
-    [super updateConstraints];
-}
-@end
 #endif
 
 // Shows one empty view as the last arranged view of a horizontal stack, where
@@ -2131,7 +2096,11 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
         return;
     }
     if (!space) {
-        space = [[APTrailingSpace alloc] init];
+        space = [[UIView alloc] init];
+        // In a row without a width of its own the space is empty.
+        NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
+        empty.priority = 1;
+        empty.active = YES;
         objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, space, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 #if !__has_feature(objc_arc)
         [space release];
@@ -2140,6 +2109,25 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
     if (stack.arrangedSubviews.lastObject == space) return;
     [stack removeArrangedSubview:space];
     [stack addArrangedSubview:space];
+#endif
+}
+
+// Lets a row that is offered no width be exactly as wide as its children and
+// gaps. UIKit gives a UIStackView a constraint of its own, named
+// 'UISV-text-width-disambiguation', at priority 950: one child is at most half
+// as wide as the row, which makes a row of a long and a short child wider than
+// both (measured in run 53162090614 of amberframework/asset_pipeline). The
+// pull is one step stronger and weaker than every child's resistance
+// (`UI::Layout::NaturalWidthRow`).
+void ap_stack_pull_to_content(void *stack_pointer, float priority) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+    (void)priority;
+#else
+    if (!stack_pointer) return;
+    NSLayoutConstraint *pull = [((__bridge UIStackView *)stack_pointer).widthAnchor constraintEqualToConstant:0];
+    pull.priority = priority;
+    pull.active = YES;
 #endif
 }
 

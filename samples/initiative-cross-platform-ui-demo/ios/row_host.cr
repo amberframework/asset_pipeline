@@ -13,10 +13,11 @@
 # style for one that is not set, and "~" for a spacer. The options are optional
 # and joined with "+": "disabled", "symbol", "background", "foreground",
 # "radius", "size" (a larger font) and "text" (a `UI::Label`, not a button).
-# One more option puts the button inside another view: "overlay" (a ZStack),
-# "column" (above a caption), "card", "nest" (a row with an "X" button),
-# "natnest" (the same row with `natural_widths`) and "inscroll" (a vertical
-# scroll view 90 points wide). "scroll" and "vscroll" are a horizontal and a
+# More options put the child inside other views, the first one innermost:
+# "overlay" (a ZStack), "column" (above a caption), "fillcolumn" (as wide as
+# the longer of the child and "A long caption below"), "card", "nest" (a row
+# with an "X" button), "natnest" (the same row with `natural_widths`) and
+# "inscroll" (a vertical scroll view 90 points wide). "scroll" and "vscroll" are a horizontal and a
 # vertical scroll view of eight labels, 120 by 44 points, and "field" is a
 # `UI::TextField`; these three take the label as their text.
 # A width of 0 lets the row be as wide as it likes.
@@ -55,11 +56,19 @@
       return UI::Spacer.new if text == "~"
       id, role, style, label, options = "#{text},,".split(',')
       list_of_options = options.split('+')
-      return text_label(id, label, list_of_options) if list_of_options.includes?("text")
-      return scroll_view(id, label, horizontal: true) if list_of_options.includes?("scroll")
-      return scroll_view(id, label, horizontal: false) if list_of_options.includes?("vscroll")
-      return text_field(id, label) if list_of_options.includes?("field")
-      around(button(id, role, style, label, list_of_options), list_of_options)
+      child = if list_of_options.includes?("text")
+                text_label(id, label, list_of_options)
+              elsif list_of_options.includes?("scroll")
+                scroll_view(id, label, horizontal: true)
+              elsif list_of_options.includes?("vscroll")
+                scroll_view(id, label, horizontal: false)
+              elsif list_of_options.includes?("field")
+                text_field(id, label)
+              else
+                button(id, role, style, label, list_of_options)
+              end
+      list_of_options.each { |option| child = around(child, option) }
+      child
     end
 
     private def self.button(id : String, role : String, style : String, label : String, list_of_options : Array(String)) : UI::Button
@@ -78,32 +87,38 @@
       button
     end
 
-    # The view that stands in the row: *button* itself, or the view around it.
-    private def self.around(button : UI::Button, list_of_options : Array(String)) : UI::View
-      if list_of_options.includes?("overlay")
+    # *child* inside the view that *option* names, or *child* itself.
+    private def self.around(child : UI::View, option : String) : UI::View
+      case option
+      when "overlay"
         overlay = UI::ZStack.new
-        overlay << button
+        overlay << child
         overlay
-      elsif list_of_options.includes?("column")
+      when "column"
         column = UI::VStack.new(spacing: 2.0)
-        column << button
+        column << child
         column << UI::Label.new("caption")
         column
-      elsif list_of_options.includes?("card")
-        UI::Card.new(button)
-      elsif list_of_options.includes?("nest") || list_of_options.includes?("natnest")
+      when "fillcolumn"
+        column = UI::VStack.new(spacing: 2.0, alignment: UI::Alignment::Fill)
+        column << child
+        column << UI::Label.new("A long caption below")
+        column
+      when "card"
+        UI::Card.new(child)
+      when "nest", "natnest"
         inner = UI::HStack.new(spacing: 4.0)
-        inner.natural_widths = list_of_options.includes?("natnest")
-        inner << button
+        inner.natural_widths = option == "natnest"
+        inner << child
         inner << UI::Button.new("X", style: UI::ButtonStyle::Bordered)
         inner
-      elsif list_of_options.includes?("inscroll")
-        scroll = UI::ScrollView.new(button)
+      when "inscroll"
+        scroll = UI::ScrollView.new(child)
         scroll.frame_width = 90.0
         scroll.frame_height = 44.0
         scroll
       else
-        button
+        child
       end
     end
 
