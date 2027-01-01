@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.only != '' && format('[{{"part":"{0}","only":"{1}","repeat":1}}]', inputs.only, inputs.tests) || '[{"part":"unit-1","only":"CascadeDemoTests","repeat":1},{"part":"unit-2","only":"CascadeDemoTests","repeat":1},{"part":"unit-3","only":"CascadeDemoTests","repeat":1},{"part":"unit-4","only":"CascadeDemoTests","repeat":1},{"part":"unit-5","only":"CascadeDemoTests","repeat":1},{"part":"ui","only":"CascadeDemoUITests","repeat":1},{"part":"probes","only":"CascadeDemoTests/ProbeRowTests","repeat":1},{"part":"fault-equal","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-measure","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-show","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-reach","only":"CascadeDemoTests/CascadeRowTests","repeat":1}]') }}
+        include: ${{ fromJSON(inputs.only != '' && format('[{{"part":"{0}","only":"{1}","repeat":1}}]', inputs.only, inputs.tests) || '[{"part":"unit-1","only":"CascadeDemoTests","repeat":1},{"part":"unit-2","only":"CascadeDemoTests","repeat":1},{"part":"ui","only":"CascadeDemoUITests","repeat":1},{"part":"probes","only":"CascadeDemoTests/ProbeRowTests","repeat":1},{"part":"fault-equal","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-measure","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-show","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-reach","only":"CascadeDemoTests/CascadeRowTests","repeat":1},{"part":"fault-pull","only":"CascadeDemoTests/CascadeRowTests","repeat":1}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
