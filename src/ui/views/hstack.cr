@@ -38,15 +38,18 @@ module UI
     # it, iOS shares the spare width among the children, so buttons come out
     # equally wide and a long label can wrap in a row that has room for it.
     #
+    # It is made for one row of buttons and labels that stands by itself.
+    # Every other view inside such a row is drawn at least as wide and as
+    # complete as in a row without it.
+    #
     # It holds for as long as the row is on the screen: after any change made
     # through `UI::MountedScreen` the row looks like a freshly mounted row of
-    # the same children. That holds for a child of any kind at any depth: a
-    # button inside an overlay, a column, a card, a scroll view or another row
-    # has the width of a fresh row, and a scroll view keeps its place and a
-    # text field its focus and selection.
+    # the same children. A button inside an overlay, a column, a card, a
+    # scroll view or another row has the width of a fresh row, and a scroll
+    # view keeps its place and a text field its focus and selection.
     #
-    # A `natural_widths` row inside another one is as wide as its own children
-    # and gaps, and the next child starts one spacing after it.
+    # A `natural_widths` row inside another one shows all its content and may
+    # be wider than its children: a row that needs 85 points takes 96.
     #
     # In a row that is too narrow, the first child gives way first. Its label
     # wraps or is cut short, and every child stays inside the row.

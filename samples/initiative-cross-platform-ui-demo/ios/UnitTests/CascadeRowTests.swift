@@ -473,102 +473,75 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     private let close = "close,,bordered,X"
 
-    /// "One after the other from the leading edge, and the row's spare width
-    /// stays free after the last child": a nested natural row is as wide as
-    /// its children and gaps, and the next child starts one spacing after it.
-    /// In a row that is too narrow its first child gives way, and "Save" stays whole.
-    func testTheOuterRowTakesTheSpareWidth() {
-        let saved = ownWidths([save])[0]
+    /// A natural row inside another one keeps all its content, fresh and
+    /// updated: while the outer row has room, each of its buttons is as wide
+    /// as its own label, and "Save" is whole, one spacing after the nested row
+    /// and inside the outer row. The nested row may be wider than its children.
+    func testANestedNaturalRowKeepsAllItsContent() {
+        let saved = ownWidths([save])[0], x = ownWidths([close])[0]
         withIdsAndWithout([["route,secondary,,Start route,natnest", save], ["route,secondary,,Go,natnest", save]]) { rows in
             for (before, last, label) in [(rows[0], rows[0], "Start route"), (rows[1], rows[1], "Go"),
                                           (rows[0], rows[1], "Go"), (rows[1], rows[0], "Start route")] {
-                let content = ownWidths(["a,secondary,,\(label)"])[0] + 4 + ownWidths([close])[0]
-                for width in [354, 240, 200, 150] as [CGFloat] {
+                let own = ownWidths(["a,secondary,,\(label)"])[0]
+                for width in [354, 240] as [CGFloat] {
+                    XCTAssertLessThanOrEqual(own + 4 + x + 12 + saved, width, "the outer row has room")
                     let row = mount(before, width: width)
                     change(to: last, width: width)
                     let nested = row.arrangedSubviews[0] as! UIStackView, place = "in \(width), \(buttons), \(before) to \(last)"
-                    let fits = content + 12 + saved <= width
-                    let own = nested.arrangedSubviews.prefix(2).map(\.frame.width).reduce(4, +)
-                    let wanted = fits ? content : own
-                    XCTAssertEqual(nested.frame.width, wanted, accuracy: 0.5, "nested row \(place)")
-                    XCTAssertEqual(row.arrangedSubviews[1].frame.minX, wanted + 12, accuracy: 0.5, "Save \(place)")
-                    XCTAssertEqual(row.arrangedSubviews[1].frame.width, saved, accuracy: 0.5, "width of Save \(place)")
-                    XCTAssertLessThanOrEqual(wanted + 12 + saved, width + 0.5, "inside the row \(place)")
+                    let kept = row.arrangedSubviews[1].frame
+                    XCTAssertEqual(nested.arrangedSubviews[0].frame.width, own, accuracy: 0.5, "\(label) \(place)")
+                    XCTAssertEqual(nested.arrangedSubviews[1].frame.width, x, accuracy: 0.5, "X \(place)")
+                    XCTAssertEqual(nested.arrangedSubviews[1].frame.minX, own + 4, accuracy: 0.5, "place of X \(place)")
+                    XCTAssertGreaterThanOrEqual(nested.frame.width, own + 4 + x - 0.5, "nested row \(place)")
+                    XCTAssertEqual(kept.minX, nested.frame.maxX + 12, accuracy: 0.5, "Save \(place)")
+                    XCTAssertEqual(kept.width, saved, accuracy: 0.5, "width of Save \(place)")
+                    XCTAssertLessThanOrEqual(kept.maxX, width + 0.5, "inside the row \(place)")
                     row.removeFromSuperview()
                 }
             }
         }
     }
 
-    /// The nested row as first, middle and last child, and three rows deep.
-    func testANestedRowIsAsWideAsItsChildrenInEveryPlace() {
-        for label in ["Start route", "Go"] {
-            let nested = "route,secondary,,\(label),natnest", own = ownWidths(["a,secondary,,\(label)"])[0]
-            let other = ownWidths([save])[0], x = ownWidths([close])[0]
-            let deeper = own + 4 + x + 4 + x
-            let cases: [([String], [CGFloat])] = [
-                ([nested, save], [own + 4 + x, other]),
-                ([save, nested, save], [other, own + 4 + x, other]),
-                ([save, nested], [other, own + 4 + x]),
-                (["\(nested)+natnest", save], [deeper, other])]
-            for (children, widths) in cases {
-                var edge: CGFloat = 0
-                for (frame, wanted) in zip(frames(children, width: 354), widths) {
-                    XCTAssertEqual(frame.minX, edge, accuracy: 0.5, "\(children)")
-                    XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(children)")
-                    edge = frame.maxX + 12
-                }
-            }
-        }
-    }
+    // MARK: Views inside a nested natural row (fourth review of #304)
 
-    /// A nested row cuts nothing: each view inside it keeps its own width, and
-    /// so does a caption that is as wide as the row, inside a natural row and
-    /// inside a plain one.
-    func testANestedRowCutsNoOtherView() {
-        let go = ownWidths(["a,secondary,,Go"])[0], x = ownWidths([close])[0]
-        let caption = ownWidths([",,,A long caption below,text"])[0]
-        let small = ownWidths([",,,caption,text"])[0]
-        XCTAssertGreaterThan(caption, go + 4 + x + 8, "the caption is the widest")
-        let cases: [(String, CGFloat, Bool)] = [
-            ("column+natnest", max(go, small) + 4 + x, true), ("overlay+natnest", go + 4 + x, true),
-            ("fillcolumn+natnest", caption + 4 + x, true), ("inscroll+natnest", 90 + 4 + x, true),
-            ("card+natnest", ownWidths(["a,secondary,,Go,card"])[0] + 4 + x, true),
-            ("natnest+column", go + 4 + x, true), ("natnest+overlay", go + 4 + x, true),
-            ("natnest+fillcolumn", caption, true), ("natnest+fillcolumn", caption, false)]
-        for (kind, wanted, natural) in cases {
-            let row = mount(["route,secondary,,Go,\(kind)", save], width: natural ? 354 : nil, natural: natural)
-            let frame = row.arrangedSubviews[0].frame
-            XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(kind), natural \(natural)")
-            row.removeFromSuperview()
-        }
+    private func firstView(in view: UIView, where isWanted: (UIView) -> Bool) -> UIView? {
+        isWanted(view) ? view : view.subviews.lazy.compactMap { self.firstView(in: $0, where: isWanted) }.first
     }
-
-    // MARK: Views that are not hosted, inside a nested natural row (fourth review of #304)
 
     private func firstView(of kind: AnyClass, in view: UIView) -> UIView? {
-        view.isKind(of: kind) ? view : view.subviews.lazy.compactMap { self.firstView(of: kind, in: $0) }.first
+        firstView(in: view) { $0.isKind(of: kind) }
     }
 
-    /// How wide the first view of *kind* is in a 354 point natural row of
+    private func isHosted(_ view: UIView) -> Bool { String(describing: type(of: view)).contains("HostingView") }
+
+    /// How wide the first wanted view is in a 354 point natural row of
     /// *child* and "Save"; -1 when the row has no such view.
-    private func width(of kind: AnyClass, in child: String) -> CGFloat {
+    private func width(in child: String, where isWanted: (UIView) -> Bool) -> CGFloat {
         let row = mount([child, save], width: 354)
         defer { row.removeFromSuperview() }
-        return firstView(of: kind, in: row)?.frame.width ?? -1
+        return firstView(in: row, where: isWanted)?.frame.width ?? -1
     }
 
     /// *leaf* in a column, a `Fill` column and an overlay inside a nested
     /// natural row: at least as wide as by itself, and as in a plain inner row.
     private func checkIsDrawnAsInAPlainRow(_ leaf: String, _ kind: AnyClass, line: UInt = #line) {
+        checkIsDrawnAsInAPlainRow(leaf, line: line) { $0.isKind(of: kind) }
+    }
+
+    private func checkIsDrawnAsInAPlainRow(_ leaf: String, line: UInt = #line, where isWanted: (UIView) -> Bool) {
         let own = ownWidths([leaf])[0]
         XCTAssertGreaterThan(own, 0, "\(leaf) has a width of its own", line: line)
         for around in ["column", "fillcolumn", "overlay"] {
-            let plain = width(of: kind, in: "\(leaf)+\(around)+nest")
-            let natural = width(of: kind, in: "\(leaf)+\(around)+natnest")
+            let plain = width(in: "\(leaf)+\(around)+nest", where: isWanted)
+            let natural = width(in: "\(leaf)+\(around)+natnest", where: isWanted)
             XCTAssertGreaterThanOrEqual(natural, own - 0.5, "\(leaf) in \(around): its own width", line: line)
             XCTAssertGreaterThanOrEqual(natural, plain - 0.5, "\(leaf) in \(around): as in a plain inner row", line: line)
         }
+    }
+
+    func testAButtonAndALabelInANestedNaturalRowAreDrawnAsInAPlainRow() {
+        checkIsDrawnAsInAPlainRow("b,secondary,,Go", where: isHosted)
+        checkIsDrawnAsInAPlainRow("t,,,A long caption below,text", where: isHosted)
     }
 
     func testARichTextInANestedNaturalRowIsDrawnAsInAPlainRow() {

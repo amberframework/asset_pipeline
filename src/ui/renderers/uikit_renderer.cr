@@ -4634,8 +4634,7 @@
       def settle_children(container : NativeView, view : UI::HStack) : Nil
         return unless rule = UI::Layout::NaturalWidthRow.of(view)
         rule.arrange(NaturalWidthStackView.new(container))
-        LibSwiftKitBridge.apsk_row_settle_views_below(container.handle.ptr!,
-          UI::Layout::NaturalWidthRow::PULL.to_f32, UI::Layout::NaturalWidthRow::LOWEST_RESISTANCE.to_f32)
+        LibSwiftKitBridge.apsk_row_measure_hosted_views(container.handle.ptr!)
       end
 
       # :nodoc:

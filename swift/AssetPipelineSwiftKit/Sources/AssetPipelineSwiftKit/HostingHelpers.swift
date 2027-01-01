@@ -297,41 +297,6 @@ extension HostingHelpers {
         }
     }
 
-    private static let pullIdentifier = "APNaturalWidthRow"
-
-    private static func pullToContent(of view: UIView) -> NSLayoutConstraint? {
-        view.constraints.first { $0.identifier == pullIdentifier }
-    }
-
-    /// Gives a natural row one constraint of its own, which pulls it to the
-    /// width of its children and gaps. A second call changes nothing.
-    static func addPullToContent(to row: UIView) {
-        guard pullToContent(of: row) == nil else { return }
-        let pull = row.widthAnchor.constraint(equalToConstant: 0)
-        pull.identifier = pullIdentifier
-        pull.priority = UILayoutPriority(1)
-        pull.isActive = true
-    }
-
-    /// Makes every natural row below *view* as wide as its children and gaps.
-    /// UIKit's own 'UISV-text-width-disambiguation' (priority 950) keeps one
-    /// child at most half as wide as its stack, so a nested row of a long and
-    /// a short button came out wider than both (GitHub run 53162090614); *pull*
-    /// is stronger. Every hosted view below *view* resists with *resistance* or
-    /// more, which is stronger than *pull*. A row outside every other natural
-    /// row keeps its pull at 1: the views around it resist with UIKit's 750,
-    /// and a caption as wide as the row would be cut (run 53166183785).
-    static func holdWidths(below view: UIView, pull: Float, resistance: Float) {
-        for child in view.subviews {
-            if objc_getAssociatedObject(child, &kHostingControllerKey) == nil {
-                pullToContent(of: child)?.priority = UILayoutPriority(pull)
-                holdWidths(below: child, pull: pull, resistance: resistance)
-            } else if child.contentCompressionResistancePriority(for: .horizontal).rawValue < resistance {
-                child.setContentCompressionResistancePriority(UILayoutPriority(resistance), for: .horizontal)
-            }
-        }
-    }
-
     /// Lays out each view that was laid out before. A button without an id
     /// takes a new label when a neighbor comes, leaves or moves, and the new
     /// label counts only after a layout.
@@ -353,17 +318,14 @@ extension HostingHelpers {
     }
 }
 
-/// Settles what stands below a mounted or changed `UI::HStack#natural_widths`
-/// row: priorities first, then the hosted views are measured again, as at a
-/// first mount. Only hosted views are measured: a scroll view would lose its
-/// place. All of them show their changes before the first one is measured:
-/// laying out one view lays out the whole row, which would squeeze the views
-/// measured before it.
-@_cdecl("apsk_row_settle_views_below")
-public func apskRowSettleViewsBelow(_ rowPointer: UnsafeMutableRawPointer, _ pull: Float, _ resistance: Float) {
+/// Measures the hosted views below a changed `UI::HStack#natural_widths` row
+/// again, as at a first mount. Only hosted views are touched: a scroll view
+/// would lose its place. All of them show their changes before the first one
+/// is measured: laying out one view lays out the whole row, which would
+/// squeeze the views measured before it.
+@_cdecl("apsk_row_measure_hosted_views")
+public func apskRowMeasureHostedViews(_ rowPointer: UnsafeMutableRawPointer) {
     let row = Unmanaged<UIView>.fromOpaque(rowPointer).takeUnretainedValue()
-    HostingHelpers.addPullToContent(to: row)
-    HostingHelpers.holdWidths(below: row, pull: pull, resistance: resistance)
     let listOfViews = HostingHelpers.listOfHostedViews(below: row)
     HostingHelpers.showChanges(of: listOfViews)
     HostingHelpers.measureAtFullWidth(listOfViews)
