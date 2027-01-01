@@ -22,7 +22,7 @@
 # `UI::TextField`; these three take the label as their text. So does "rich"
 # (a `UI::RichText`). "spinner" is a `UI::ActivityIndicator`, "progress" a
 # circular `UI::ProgressView`, and "image" a `UI::AsyncImage` without an
-# address, 40 by 40 points.
+# address, at least 40 by 40 points.
 # A width of 0 lets the row be as wide as it likes.
 
 {% if flag?(:ios) %}
@@ -163,8 +163,8 @@
 
     private def self.empty_image : UI::AsyncImage
       image = UI::AsyncImage.new
-      image.frame_width = 40.0
-      image.frame_height = 40.0
+      image.minimum_width = 40.0
+      image.minimum_height = 40.0
       image
     end
 
