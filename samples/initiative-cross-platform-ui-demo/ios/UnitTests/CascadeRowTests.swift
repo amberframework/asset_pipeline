@@ -505,7 +505,11 @@ final class CascadeRowTests: CascadeWindowTestCase {
     // MARK: Views inside a nested natural row (fourth review of #304)
 
     private func firstView(in view: UIView, where isWanted: (UIView) -> Bool) -> UIView? {
-        isWanted(view) ? view : view.subviews.lazy.compactMap { self.firstView(in: $0, where: isWanted) }.first
+        if isWanted(view) { return view }
+        for subview in view.subviews {
+            if let found = firstView(in: subview, where: isWanted) { return found }
+        }
+        return nil
     }
 
     private func firstView(of kind: AnyClass, in view: UIView) -> UIView? {
