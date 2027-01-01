@@ -437,37 +437,84 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     func testAButtonInANestedRow() { checkAButtonInside("nest") }
 
-    func testAButtonInANestedNaturalRow() { checkAButtonInside("natnest") }
-
     func testAButtonInAScrollView() { checkAButtonInside("inscroll") }
 
     func testATextField() { checkAButtonInside("field") }
 
-    /// A natural row inside another one: where the nested row stands, a
-    /// natural row in a natural row in a natural row, and a natural row in a
-    /// column, an overlay or a card.
+    /// The same views inside a plain inner row, fresh and updated alike.
+    func testOtherViewsInsideANestedRow() {
+        for kind in viewsAroundAButton {
+            for rows in changesOfAButton(inside: "\(kind)+nest") { withIdsAndWithout(rows) { checkAtAnyDepth($0) } }
+        }
+    }
+
+    private let viewsAroundAButton = ["column", "fillcolumn", "overlay", "card", "nest", "inscroll", "field"]
+
+    /// The button's label gets shorter and longer, and a neighbor leaves.
+    private func changesOfAButton(inside kinds: String) -> [[[String]]] {
+        let long = "route,secondary,,Start route,\(kinds)", short = "route,secondary,,Go,\(kinds)"
+        return [[[long, save], [short, save]], [[short, save], [long, save]], [[long, save, share], [long, share]]]
+    }
+
+    // MARK: A natural row inside another one (#307 has its width)
+
+    /// The hosted views and scroll views at any depth below *view*.
+    private func contents(of view: UIView) -> [UIView] {
+        view.subviews.flatMap { (isHosted($0) || $0 is UIScrollView ? [$0] : []) + contents(of: $0) }
+    }
+
+    /// The width each view needs: the one it has in the same row with plain
+    /// inner rows, or the one it asks for by itself when that is smaller. A
+    /// plain row can stretch a button beyond its label.
+    private func widthsInPlainInnerRows(_ children: [String], width: CGFloat) -> [CGFloat] {
+        let row = mount(children.map { $0.replacingOccurrences(of: "natnest", with: "nest") }, width: width)
+        defer { row.removeFromSuperview() }
+        return contents(of: row).map { view in
+            guard isHosted(view) else { return view.frame.width }
+            return min(view.frame.width, view.sizeThatFits(UIView.layoutFittingExpandedSize).width)
+        }
+    }
+
+    /// Every view of the last row is at least as wide as it needs to be, in a
+    /// fresh row and after the changes in *rows*.
+    private func checkShowsItsContent(_ rows: [[String]], widths: [CGFloat] = [354, 240, 200, 150], line: UInt = #line) {
+        for width in widths {
+            let needed = widthsInPlainInnerRows(rows.last!, width: width)
+            for (state, list) in [("fresh", [rows.last!]), ("updated", rows)] {
+                let row = mount(list[0], width: width)
+                for children in list.dropFirst() { change(to: children, width: width) }
+                let views = contents(of: row), place = "\(state) in \(width), \(buttons), \(rows)"
+                XCTAssertEqual(views.count, needed.count, "number of views, \(place)", line: line)
+                for (index, (view, least)) in zip(views, needed).enumerated() {
+                    XCTAssertGreaterThanOrEqual(view.frame.width, least - 0.5, "view \(index), \(place)", line: line)
+                }
+                row.removeFromSuperview()
+            }
+        }
+    }
+
+    /// The nested row stands first, in the middle and last.
+    func testAButtonInANestedNaturalRow() {
+        let long = "route,secondary,,Start route,natnest", short = "route,secondary,,Go,natnest"
+        let changes = changesOfAButton(inside: "natnest") + [
+            [[long, save], [long, share]], [[long, save], [long, save]], [[save, long], [save, long, share]],
+            [[long, save, share], [share, long, save]], [[long, save, share], [short, save]],
+            [[save, short, share], [save, long, share]], [[save, long], [share, short]]]
+        for rows in changes { withIdsAndWithout(rows) { checkShowsItsContent($0) } }
+    }
+
+    /// Three natural rows deep, and a natural row in a column, an overlay or a
+    /// card.
     func testANaturalRowInsideOtherViews() {
-        let changes = [[["route,secondary,,Start route,natnest", save, share], ["route,secondary,,Go,natnest", save]],
-                       [[save, "route,secondary,,Go,natnest", share], [save, "route,secondary,,Start route,natnest", share]],
-                       [[save, "route,secondary,,Start route,natnest"], [share, "route,secondary,,Go,natnest"]]]
-        for rows in changes { withIdsAndWithout(rows) { checkAtAnyDepth($0) } }
-        for kind in ["natnest+natnest", "natnest+column", "natnest+fillcolumn", "natnest+overlay", "natnest+card"] {
-            checkAButtonTwoViewsDeep(kind)
+        for kind in ["natnest", "column", "fillcolumn", "overlay", "card"] {
+            for rows in changesOfAButton(inside: "natnest+\(kind)") { withIdsAndWithout(rows) { checkShowsItsContent($0, widths: [354, 200]) } }
         }
     }
 
     /// Other views inside a natural row that stands in a natural row.
     func testOtherViewsInsideANestedNaturalRow() {
-        for kind in ["column", "fillcolumn", "overlay", "card", "nest", "inscroll", "field"] {
-            checkAButtonTwoViewsDeep("\(kind)+natnest")
-        }
-    }
-
-    /// The button's label gets shorter and longer, and a neighbor leaves.
-    private func checkAButtonTwoViewsDeep(_ kinds: String, line: UInt = #line) {
-        let long = "route,secondary,,Start route,\(kinds)", short = "route,secondary,,Go,\(kinds)"
-        for rows in [[[long, save], [short, save]], [[short, save], [long, save]], [[long, save, share], [long, share]]] {
-            withIdsAndWithout(rows) { checkAtAnyDepth($0, widths: [354, 200], line: line) }
+        for kind in viewsAroundAButton {
+            for rows in changesOfAButton(inside: "\(kind)+natnest") { withIdsAndWithout(rows) { checkShowsItsContent($0, widths: [354, 200]) } }
         }
     }
 
@@ -527,29 +574,32 @@ final class CascadeRowTests: CascadeWindowTestCase {
     }
 
     /// *leaf* in a column, a `Fill` column and an overlay inside a nested
-    /// natural row: at least as wide as by itself, and as in a plain inner row.
-    private func checkIsDrawnAsInAPlainRow(_ leaf: String, _ kind: AnyClass, line: UInt = #line) {
-        checkIsDrawnAsInAPlainRow(leaf, line: line) { $0.isKind(of: kind) }
+    /// natural row: at least as wide as in a plain inner row, and as by itself
+    /// unless it *wraps*: a column makes a long text narrower in both rows.
+    private func checkIsDrawnAsInAPlainRow(_ leaf: String, _ kind: AnyClass, wraps: Bool = false, line: UInt = #line) {
+        checkIsDrawnAsInAPlainRow(leaf, wraps: wraps, line: line) { $0.isKind(of: kind) }
     }
 
-    private func checkIsDrawnAsInAPlainRow(_ leaf: String, line: UInt = #line, where isWanted: (UIView) -> Bool) {
+    private func checkIsDrawnAsInAPlainRow(_ leaf: String, wraps: Bool = false, line: UInt = #line, where isWanted: (UIView) -> Bool) {
         let own = ownWidths([leaf])[0]
         XCTAssertGreaterThan(own, 0, "\(leaf) has a width of its own", line: line)
         for around in ["column", "fillcolumn", "overlay"] {
             let plain = width(in: "\(leaf)+\(around)+nest", where: isWanted)
             let natural = width(in: "\(leaf)+\(around)+natnest", where: isWanted)
-            XCTAssertGreaterThanOrEqual(natural, own - 0.5, "\(leaf) in \(around): its own width", line: line)
+            if !wraps || around == "overlay" {
+                XCTAssertGreaterThanOrEqual(natural, own - 0.5, "\(leaf) in \(around): its own width", line: line)
+            }
             XCTAssertGreaterThanOrEqual(natural, plain - 0.5, "\(leaf) in \(around): as in a plain inner row", line: line)
         }
     }
 
     func testAButtonAndALabelInANestedNaturalRowAreDrawnAsInAPlainRow() {
         checkIsDrawnAsInAPlainRow("b,secondary,,Go", where: isHosted)
-        checkIsDrawnAsInAPlainRow("t,,,A long caption below,text", where: isHosted)
+        checkIsDrawnAsInAPlainRow("t,,,A long caption below,text", wraps: true, where: isHosted)
     }
 
     func testARichTextInANestedNaturalRowIsDrawnAsInAPlainRow() {
-        checkIsDrawnAsInAPlainRow("r,,,Some rich text,rich", UITextView.self)
+        checkIsDrawnAsInAPlainRow("r,,,Some rich text,rich", UITextView.self, wraps: true)
     }
 
     func testASpinnerInANestedNaturalRowIsDrawnAsInAPlainRow() {
