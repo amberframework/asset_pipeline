@@ -544,6 +544,61 @@ final class CascadeRowTests: CascadeWindowTestCase {
         }
     }
 
+    // MARK: Views that are not hosted, inside a nested natural row (fourth review of #304)
+
+    private func firstView(of kind: AnyClass, in view: UIView) -> UIView? {
+        view.isKind(of: kind) ? view : view.subviews.lazy.compactMap { self.firstView(of: kind, in: $0) }.first
+    }
+
+    /// How wide the first view of *kind* is in a 354 point natural row of
+    /// *child* and "Save"; -1 when the row has no such view.
+    private func width(of kind: AnyClass, in child: String) -> CGFloat {
+        let row = mount([child, save], width: 354)
+        defer { row.removeFromSuperview() }
+        return firstView(of: kind, in: row)?.frame.width ?? -1
+    }
+
+    /// *leaf* in a column, a `Fill` column and an overlay inside a nested
+    /// natural row: at least as wide as by itself, and as in a plain inner row.
+    private func checkIsDrawnAsInAPlainRow(_ leaf: String, _ kind: AnyClass, line: UInt = #line) {
+        let own = ownWidths([leaf])[0]
+        XCTAssertGreaterThan(own, 0, "\(leaf) has a width of its own", line: line)
+        for around in ["column", "fillcolumn", "overlay"] {
+            let plain = width(of: kind, in: "\(leaf)+\(around)+nest")
+            let natural = width(of: kind, in: "\(leaf)+\(around)+natnest")
+            XCTAssertGreaterThanOrEqual(natural, own - 0.5, "\(leaf) in \(around): its own width", line: line)
+            XCTAssertGreaterThanOrEqual(natural, plain - 0.5, "\(leaf) in \(around): as in a plain inner row", line: line)
+        }
+    }
+
+    func testARichTextInANestedNaturalRowIsDrawnAsInAPlainRow() {
+        checkIsDrawnAsInAPlainRow("r,,,Some rich text,rich", UITextView.self)
+    }
+
+    func testASpinnerInANestedNaturalRowIsDrawnAsInAPlainRow() {
+        checkIsDrawnAsInAPlainRow("s,,,,spinner", UIActivityIndicatorView.self)
+    }
+
+    func testACircularProgressViewInANestedNaturalRowIsDrawnAsInAPlainRow() {
+        checkIsDrawnAsInAPlainRow("p,,,,progress", UIActivityIndicatorView.self)
+    }
+
+    func testAnImageInANestedNaturalRowIsDrawnAsInAPlainRow() {
+        checkIsDrawnAsInAPlainRow("i,,,,image", UIImageView.self)
+    }
+
+    /// A natural row inside a card inside a natural row shows both its buttons
+    /// as wide as their own labels.
+    func testANaturalRowInACardShowsItsContent() {
+        let go = ownWidths(["a,secondary,,Go"])[0], x = ownWidths([close])[0]
+        let row = mount(["route,secondary,,Go,natnest+card", save], width: 354)
+        defer { row.removeFromSuperview() }
+        let nested = firstView(of: UIStackView.self, in: row.arrangedSubviews[0]) as? UIStackView
+        let widths = nested?.arrangedSubviews.prefix(2).map(\.frame.width) ?? []
+        XCTAssertEqual(widths.count, 2, "the nested row and its two buttons")
+        for (width, own) in zip(widths, [go, x]) { XCTAssertEqual(width, own, accuracy: 0.5) }
+    }
+
     private func find<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> Kind? {
         (view as? Kind) ?? view.subviews.lazy.compactMap { self.find(kind, in: $0) }.first
     }
