@@ -2097,7 +2097,8 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
     }
     if (!space) {
         space = [[UIView alloc] init];
-        // In a row without a width of its own the space is empty.
+        // A child without a width of its own takes the spare width before this
+        // view does.
         NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
         empty.priority = 1;
         empty.active = YES;
@@ -2109,25 +2110,6 @@ void ap_stack_set_trailing_space(void *stack_pointer, int present) {
     if (stack.arrangedSubviews.lastObject == space) return;
     [stack removeArrangedSubview:space];
     [stack addArrangedSubview:space];
-#endif
-}
-
-// Lets a row that is offered no width be exactly as wide as its children and
-// gaps. UIKit gives a UIStackView a constraint of its own, named
-// 'UISV-text-width-disambiguation', at priority 950: one child is at most half
-// as wide as the row, which makes a row of a long and a short child wider than
-// both (measured in run 53162090614 of amberframework/asset_pipeline). The
-// pull is one step stronger and weaker than every child's resistance
-// (`UI::Layout::NaturalWidthRow`).
-void ap_stack_pull_to_content(void *stack_pointer, float priority) {
-#if TARGET_OS_OSX
-    (void)stack_pointer;
-    (void)priority;
-#else
-    if (!stack_pointer) return;
-    NSLayoutConstraint *pull = [((__bridge UIStackView *)stack_pointer).widthAnchor constraintEqualToConstant:0];
-    pull.priority = priority;
-    pull.active = YES;
 #endif
 }
 

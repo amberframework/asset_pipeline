@@ -476,7 +476,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
     /// "One after the other from the leading edge, and the row's spare width
     /// stays free after the last child": a nested natural row is as wide as
     /// its children and gaps, and the next child starts one spacing after it.
-    /// In a row that is too narrow the nested row gives way and "Save" stays.
+    /// In a row that is too narrow its first child gives way, and "Save" stays whole.
     func testTheOuterRowTakesTheSpareWidth() {
         let saved = ownWidths([save])[0]
         withIdsAndWithout([["route,secondary,,Start route,natnest", save], ["route,secondary,,Go,natnest", save]]) { rows in
@@ -486,10 +486,14 @@ final class CascadeRowTests: CascadeWindowTestCase {
                 for width in [354, 240, 200, 150] as [CGFloat] {
                     let row = mount(before, width: width)
                     change(to: last, width: width)
-                    let nested = row.arrangedSubviews[0], wanted = min(content, width - 12 - saved)
-                    print("PROBE nested \(label) in \(width): \(nested.frame.width), Save at \(row.arrangedSubviews[1].frame.minX)")
-                    XCTAssertEqual(nested.frame.width, wanted, accuracy: 0.5, "nested row in \(width), \(buttons), \(before) to \(last)")
-                    XCTAssertEqual(row.arrangedSubviews[1].frame.minX, wanted + 12, accuracy: 0.5, "Save in \(width), \(buttons), \(before) to \(last)")
+                    let nested = row.arrangedSubviews[0] as! UIStackView, place = "in \(width), \(buttons), \(before) to \(last)"
+                    let fits = content + 12 + saved <= width
+                    let own = nested.arrangedSubviews.prefix(2).map(\.frame.width).reduce(4, +)
+                    let wanted = fits ? content : own
+                    XCTAssertEqual(nested.frame.width, wanted, accuracy: 0.5, "nested row \(place)")
+                    XCTAssertEqual(row.arrangedSubviews[1].frame.minX, wanted + 12, accuracy: 0.5, "Save \(place)")
+                    XCTAssertEqual(row.arrangedSubviews[1].frame.width, saved, accuracy: 0.5, "width of Save \(place)")
+                    XCTAssertLessThanOrEqual(wanted + 12 + saved, width + 0.5, "inside the row \(place)")
                     row.removeFromSuperview()
                 }
             }
@@ -518,9 +522,10 @@ final class CascadeRowTests: CascadeWindowTestCase {
         }
     }
 
-    /// The pull of a row without a width of its own cuts nothing: each view
-    /// inside it, and a caption as wide as the row, keeps its own width.
-    func testThePullOfARowCutsNoOtherView() {
+    /// A nested row cuts nothing: each view inside it keeps its own width, and
+    /// so does a caption that is as wide as the row, inside a natural row and
+    /// inside a plain one.
+    func testANestedRowCutsNoOtherView() {
         let go = ownWidths(["a,secondary,,Go"])[0], x = ownWidths([close])[0]
         let caption = ownWidths([",,,A long caption below,text"])[0]
         let small = ownWidths([",,,caption,text"])[0]
@@ -534,7 +539,6 @@ final class CascadeRowTests: CascadeWindowTestCase {
         for (kind, wanted, natural) in cases {
             let row = mount(["route,secondary,,Go,\(kind)", save], width: natural ? 354 : nil, natural: natural)
             let frame = row.arrangedSubviews[0].frame
-            print("PROBE \(kind) \(natural): \(frame.width) for \(wanted)")
             XCTAssertEqual(frame.width, wanted, accuracy: 0.5, "\(kind), natural \(natural)")
             row.removeFromSuperview()
         }

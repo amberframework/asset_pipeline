@@ -20,7 +20,7 @@
   any depth: a button inside an overlay, a column, a card, a scroll view or
   another row has the width of a fresh row, and a scroll view keeps its place
   and a text field its focus and selection. A `natural_widths` row inside
-  another one comes out wider than its own children. In a row that is too
+  another one is as wide as its own children and gaps. In a row that is too
   narrow, the first child gives way first. Only the iOS renderer reads it
   (#303).
 
