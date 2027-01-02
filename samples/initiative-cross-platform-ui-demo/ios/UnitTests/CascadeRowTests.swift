@@ -234,7 +234,7 @@ final class CascadeRowTests: CascadeWindowTestCase {
 
     /// Changes the first of *rows* step by step to the last one and compares
     /// the place and size of every view with a fresh row, in each width.
-    private func compareWithAFreshRow(_ rows: [[String]], widths: [CGFloat], line: UInt) {
+    private func compareWithAFreshRow(_ rows: [[String]], widths: [CGFloat], accuracy: CGFloat = 0.5, heights: Bool = true, line: UInt) {
         let last = rows.last!
         for width in widths {
             let fresh = mount(last, width: width)
@@ -246,9 +246,11 @@ final class CascadeRowTests: CascadeWindowTestCase {
             let got = row.arrangedSubviews.map(\.frame)
             XCTAssertEqual(got.count, wanted.count, "views in the row in \(width), buttons \(buttons)", line: line)
             for (index, (frame, fresh)) in zip(got, wanted).enumerated() {
-                XCTAssertEqual(frame.minX, fresh.minX, accuracy: 0.5, "place of view \(index) in \(width), buttons \(buttons)", line: line)
-                XCTAssertEqual(frame.width, fresh.width, accuracy: 0.5, "width of view \(index) in \(width), buttons \(buttons)", line: line)
-                XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.minX, fresh.minX, accuracy: accuracy, "place of view \(index) in \(width), buttons \(buttons)", line: line)
+                XCTAssertEqual(frame.width, fresh.width, accuracy: accuracy, "width of view \(index) in \(width), buttons \(buttons)", line: line)
+                if heights {
+                    XCTAssertEqual(frame.height, fresh.height, accuracy: 0.5, "height of view \(index) in \(width), buttons \(buttons)", line: line)
+                }
             }
             row.removeFromSuperview()
         }
@@ -308,6 +310,52 @@ final class CascadeRowTests: CascadeWindowTestCase {
         checkSqueezed(before, [",secondary,,Start route", ",,,Two words,text"])
     }
 
+    // MARK: What natural_widths promises, as measured (sixth review of #304)
+
+    private let saveButton = "a,secondary,,Save"
+    private let routeButton = "b,secondary,,Start route"
+    private let mapButton = "c,secondary,,Download the map"
+    private let shareButton = "d,secondary,,Share"
+    private let saveLabel = "l,,,Save,text"
+    private let mapLabel = "m,,,Download the map,text"
+
+    /// A changed label, a child that comes, one that leaves and a new order,
+    /// each ending in *last*.
+    private func everyKindOfChange(to last: [String], shorter: String) -> [[[String]]] {
+        [[[shorter] + last.dropFirst(), last], [Array(last.dropFirst()), last], [last + [shareButton], last],
+         [[last[last.count - 1]] + last.dropLast(), last]]
+    }
+
+    /// Two and three buttons directly in the row are a fresh row after every
+    /// kind of change, from a row with room to one far too narrow.
+    func testButtonsDirectlyInTheRowAreAFreshRowAtEveryWidth() {
+        let changes = everyKindOfChange(to: [saveButton, routeButton, mapButton], shorter: "a,secondary,,Go")
+            + everyKindOfChange(to: [saveButton, routeButton], shorter: "a,secondary,,Go")
+        for rows in changes {
+            withIdsAndWithout(rows) { compareWithAFreshRow($0, widths: [354, 200, 110, 60], line: #line) }
+        }
+    }
+
+    /// Labels directly in a row that has room for its content are a fresh row
+    /// after every kind of change.
+    func testLabelsDirectlyInARowWithRoomAreAFreshRow() {
+        for rows in everyKindOfChange(to: [saveLabel, routeButton, mapLabel], shorter: "l,,,Go,text") {
+            withIdsAndWithout(rows) { compareWithAFreshRow($0, widths: [354], line: #line) }
+        }
+    }
+
+    /// A row with a label that is too narrow for its content can end with other
+    /// widths than a fresh row. In these two cases the first button is 0 points
+    /// wide where a fresh row gives it 2, and the second one 55.7 instead of
+    /// 53.7; the largest difference measured in any such row is 14 points. A
+    /// wrapped label can also have another height (#307).
+    func testARowTooNarrowWithALabelEndsNearAFreshRow() {
+        let last = [saveButton, routeButton, mapLabel]
+        for rows in [[[routeButton, mapLabel], last], [[saveButton, routeButton, "m,,,Go,text"], last]] {
+            withIdsAndWithout(rows) { compareWithAFreshRow($0, widths: [160], accuracy: 2.5, heights: false, line: #line) }
+        }
+    }
+
     // MARK: Rows that do not ask for natural widths
 
     /// Such a row holds its children and nothing else, with UIKit's own
@@ -348,22 +396,26 @@ final class CascadeRowTests: CascadeWindowTestCase {
     // MARK: A changed row ends its layout (sixth review of #304)
 
     /// Buttons of an exact height in overlays and columns, in a row of 228
-    /// points that shares its width. A fourth button comes and three labels
-    /// get longer, so every button is narrower than its label. On 341b9e0b the
-    /// row was laid out without end after this change.
+    /// points that shares its width. A fourth button comes at the front, so
+    /// every button is narrower than its label; in the second case three labels
+    /// get longer in the same change. On 341b9e0b the row was laid out without
+    /// end after either change.
     func testAChangedRowOfWrappedButtonsEndsItsLayout() {
-        let before = ["s3,destructive,,Save,overlay", "s1,secondary,,X,overlay", "s2,,,Save,column"]
         let after = ["s4,,,Start route,column", "s3,destructive,,Start route,overlay",
                      "s1,secondary,,Save,overlay", "s2,,,Start route,column"]
-        within(seconds: 20, "a fourth button and longer labels in a row of 228 points") {
-            let row = mount(before, width: 228, natural: false)
-            change(to: after, width: 228, natural: false)
-            XCTAssertEqual(row.arrangedSubviews.count, after.count)
-            for view in row.arrangedSubviews {
-                XCTAssertGreaterThanOrEqual(view.frame.minX, -0.5, "\(view.frame)")
-                XCTAssertLessThanOrEqual(view.frame.maxX, 228.5, "\(view.frame)")
+        let rowsBefore = [Array(after.dropFirst()),
+                          ["s3,destructive,,Save,overlay", "s1,secondary,,X,overlay", "s2,,,Save,column"]]
+        for before in rowsBefore {
+            within(seconds: 20, "a fourth button comes to \(before) in a row of 228 points") {
+                let row = mount(before, width: 228, natural: false)
+                change(to: after, width: 228, natural: false)
+                XCTAssertEqual(row.arrangedSubviews.count, after.count)
+                for view in row.arrangedSubviews {
+                    XCTAssertGreaterThanOrEqual(view.frame.minX, -0.5, "\(view.frame)")
+                    XCTAssertLessThanOrEqual(view.frame.maxX, 228.5, "\(view.frame)")
+                }
+                row.removeFromSuperview()
             }
-            row.removeFromSuperview()
         }
     }
 

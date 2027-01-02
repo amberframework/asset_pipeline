@@ -17,19 +17,21 @@
   one height. The smallest exact height is 34 points (#303).
 - `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
   own content on iOS, starting at the leading edge. Without it, buttons in a
-  row wider than they need come out equally wide, as before. It is made for a
-  row of buttons and labels. Turn it on for the outer row and leave the rows
-  inside it plain. An inner row that turns it on too shows all its content
-  while the outer row has room, but its width is not settled yet, and it can
-  squeeze the button before it (#307). When `UI::MountedScreen` changes the
-  row's buttons or the text of a label, the row looks like a freshly mounted
-  row of the same children: a button directly inside an overlay, a column, a
-  card, a scroll view or a plain inner row has the width of a fresh row, and a
-  scroll view keeps its place and a text field its focus and selection. One
-  case is still open (#307): with an overlay inside a plain inner row, a
-  changed row can have other widths than a fresh one once the outer row is
-  narrow. In a row that is too narrow, the first child gives way first. Only
-  the iOS renderer reads it (#303).
+  row wider than they need come out equally wide, as before. It is made for
+  buttons and labels that stand directly in the row. When `UI::MountedScreen`
+  changes a row of buttons, every button has the width and place it has in a
+  freshly mounted row of the same buttons, in a row of any width. With labels
+  in the row, the same holds while the row has room for its content. Once it is
+  too narrow, a row with a label can end with other widths than a fresh row, by
+  up to 14 points in the cases measured, and a wrapped label can have another
+  height (#307). With views that hold other views in the row (a column, an
+  overlay, a card, a scroll view or a plain inner row), a change in a narrow
+  row can leave other widths than a fresh row (#307). A scroll view keeps its
+  place through a change, and a text field its focus and selection. Leave the
+  rows inside the row plain: an inner row that turns it on too shows all its
+  content while the outer row has room, but its width is not settled yet, and
+  it can squeeze the button before it (#307). In a row that is too narrow, the
+  first child gives way first. Only the iOS renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 

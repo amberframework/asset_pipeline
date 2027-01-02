@@ -38,19 +38,24 @@ module UI
     # it, iOS shares the spare width among the children, so buttons come out
     # equally wide and a long label can wrap in a row that has room for it.
     #
-    # It is made for a row of buttons and labels. Turn it on for the outer row
-    # and leave the rows inside it plain. An inner row that turns it on too
-    # shows all its content while the outer row has room, but its width is not
-    # settled yet, and it can squeeze the button before it (#307).
+    # It is made for buttons and labels that stand directly in the row, and
+    # its promise is for them. It holds for as long as the row is on the
+    # screen: when `UI::MountedScreen` changes a row of buttons, every button
+    # has the width and place it has in a freshly mounted row of the same
+    # buttons, in a row of any width. With labels in the row, the same holds
+    # while the row has room for its content. Once it is too narrow, a row
+    # with a label can end with other widths than a fresh row, by up to 14
+    # points in the cases measured, and a wrapped label can have another
+    # height (#307).
     #
-    # It holds for as long as the row is on the screen: when
-    # `UI::MountedScreen` changes its buttons or the text of a label, the row
-    # looks like a freshly mounted row of the same children. A button directly
-    # inside an overlay, a column, a card, a scroll view or a plain inner row
-    # has the width of a fresh row, and a scroll view keeps its place and a text
-    # field its focus and selection. One case is still open (#307): with an
-    # overlay inside a plain inner row, a changed row can have other widths than
-    # a fresh one once the outer row is narrow.
+    # The row can also hold views that hold other views: a column, an overlay,
+    # a card, a scroll view or a plain inner row. A change in a narrow row can
+    # leave such a row with other widths than a fresh row (#307). A scroll view
+    # keeps its place through a change, and a text field its focus and
+    # selection. Leave the rows inside the row plain: an inner row that turns
+    # `natural_widths` on too shows all its content while the outer row has
+    # room, but its width is not settled yet, and it can squeeze the button
+    # before it (#307).
     #
     # In a row that is too narrow, the first child gives way first. Its label
     # wraps or is cut short, and every child stays inside the row.
