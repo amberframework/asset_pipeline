@@ -345,6 +345,28 @@ final class CascadeRowTests: CascadeWindowTestCase {
         }
     }
 
+    // MARK: A changed row ends its layout (sixth review of #304)
+
+    /// Buttons of an exact height in overlays and columns, in a row of 228
+    /// points that shares its width. A fourth button comes and three labels
+    /// get longer, so every button is narrower than its label. On 341b9e0b the
+    /// row was laid out without end after this change.
+    func testAChangedRowOfWrappedButtonsEndsItsLayout() {
+        let before = ["s3,destructive,,Save,overlay", "s1,secondary,,X,overlay", "s2,,,Save,column"]
+        let after = ["s4,,,Start route,column", "s3,destructive,,Start route,overlay",
+                     "s1,secondary,,Save,overlay", "s2,,,Start route,column"]
+        within(seconds: 20, "a fourth button and longer labels in a row of 228 points") {
+            let row = mount(before, width: 228, natural: false)
+            change(to: after, width: 228, natural: false)
+            XCTAssertEqual(row.arrangedSubviews.count, after.count)
+            for view in row.arrangedSubviews {
+                XCTAssertGreaterThanOrEqual(view.frame.minX, -0.5, "\(view.frame)")
+                XCTAssertLessThanOrEqual(view.frame.maxX, 228.5, "\(view.frame)")
+            }
+            row.removeFromSuperview()
+        }
+    }
+
     // MARK: Fresh rows
 
     private var rows: [[String]] { [[go, save], [start, save, share], [go, download], [download, go], [save]] }

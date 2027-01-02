@@ -8,7 +8,9 @@
 - On iOS, a button without a style is now a bordered system button, as
   `UI::ButtonStyle::Default` documents, and one with `role = :primary` is
   filled. Both were plain text. A style you set still wins over the role; set
-  `UI::ButtonStyle::Borderless` to keep plain text (#303).
+  `UI::ButtonStyle::Borderless` to keep plain text, also for a button with a
+  background color of its own, which now shows the gray bordered shape on top
+  of that color (#303).
 - On iOS, a button whose `minimum_height` and `maximum_height` are the same is
   now drawn at that height, background included. Before, only its touch target
   had that height. A filled and a bordered button can now stand in one row at
@@ -23,9 +25,11 @@
   row's buttons or the text of a label, the row looks like a freshly mounted
   row of the same children: a button directly inside an overlay, a column, a
   card, a scroll view or a plain inner row has the width of a fresh row, and a
-  scroll view keeps its place and a text field its focus and selection. In a
-  row that is too narrow, the first child gives way first. Only the iOS
-  renderer reads it (#303).
+  scroll view keeps its place and a text field its focus and selection. One
+  case is still open (#307): with an overlay inside a plain inner row, a
+  changed row can have other widths than a fresh one once the outer row is
+  narrow. In a row that is too narrow, the first child gives way first. Only
+  the iOS renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 

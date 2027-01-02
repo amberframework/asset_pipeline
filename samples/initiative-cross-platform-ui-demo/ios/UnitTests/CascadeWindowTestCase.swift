@@ -29,6 +29,22 @@ class CascadeWindowTestCase: XCTestCase {
         settle()
     }
 
+    /// Runs *work* on the main thread and ends the test process with *message*
+    /// when it takes longer than *seconds*. A layout without end never comes
+    /// back to the test, so only another thread can stop it; XCTest then
+    /// reports the test as crashed and goes on with the next one.
+    func within(seconds: TimeInterval, _ message: String, _ work: () -> Void) {
+        let finished = DispatchSemaphore(value: 0)
+        let watcher = Thread {
+            if finished.wait(timeout: .now() + seconds) == .timedOut {
+                fatalError("Not finished after \(seconds) s: \(message)")
+            }
+        }
+        watcher.start()
+        work()
+        finished.signal()
+    }
+
     /// Lays the window out until its hosted views have their sizes.
     func settle() {
         for _ in 0..<4 {
