@@ -54,8 +54,9 @@ jobs:
       - run: make dependencies SHARDS=shards
       - run: bash scripts/ci_ui_tools.sh xcodegen
       - name: Add the reviewer's probes
-        if: matrix.part == 'probes' || matrix.part == 'nest-probe'
+        if: matrix.part == 'probes' || matrix.part == 'nest-probe' || startsWith(matrix.part, 'settle-')
         run: |
+          cp proof-304/SettleProbeTests.swift "$DEMO/ios/UnitTests/"
           cp proof-304/NestProbeTests.swift "$DEMO/ios/UnitTests/"
           cp proof-304/ProbeRowTests.swift "$DEMO/ios/UnitTests/"
           cp proof-304/ContentProbeTests.swift "$DEMO/ios/UnitTests/"
