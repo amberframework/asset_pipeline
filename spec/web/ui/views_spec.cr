@@ -398,6 +398,17 @@ describe UI do
       button.on_tap.should be_nil
     end
 
+    it "reads Default for a Button without a style and remembers a chosen one" do
+      button = UI::Button.new("Start route")
+      button.style.should eq(UI::ButtonStyle::Default)
+      button.chosen_style.should be_nil
+      button.style = UI::ButtonStyle::Default
+      button.chosen_style.should eq(UI::ButtonStyle::Default)
+      button.style = nil
+      button.chosen_style.should be_nil
+      UI::Button.new("Save", style: UI::ButtonStyle::Tinted).style.should eq(UI::ButtonStyle::Tinted)
+    end
+
     it "creates a VStack" do
       stack = UI::VStack.new
       # Phase 6.10 Rem 1: default raised to 12pt (HIG form-row rhythm).

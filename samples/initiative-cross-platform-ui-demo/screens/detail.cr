@@ -46,9 +46,6 @@ module InitiativeDemo
       root << InitiativeDemo.paragraph(body, Math.min(640.0, inner))
 
       # Action row.
-      actions = UI::HStack.new(spacing: 12.0)
-      actions.alignment = UI::Alignment::Center
-
       primary = UI::Button.new("Start route")
       primary.role = :primary
       primary.accessibility_label = "Start the route"
@@ -64,10 +61,7 @@ module InitiativeDemo
       tertiary.accessibility_label = "Share this route"
       tertiary.test_id = "demo-detail-share"
 
-      actions << primary.as(UI::View)
-      actions << secondary.as(UI::View)
-      actions << tertiary.as(UI::View)
-      root << actions.as(UI::View)
+      root << InitiativeDemo.button_row([primary, secondary, tertiary], inner)
 
       root.as(UI::View)
     end

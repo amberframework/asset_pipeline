@@ -5,6 +5,8 @@
 //   (this file) → SwiftUI `Button` → `UIHostingController`/`NSHostingController`
 // → raw `UIView`/`NSView` pointer handed back to Crystal.
 //
+// The look (filled, bordered, ...) comes from `APSKButtonLook.resolve`.
+//
 // Default (empty `ButtonOverrides`) behavior on iOS 26 / macOS 26:
 //   - System tint, system body font, default insets
 //   - Built-in hover/press animations
@@ -90,6 +92,12 @@ private struct APSKButtonHost: View {
             CallbackBridge.fire(token: actionToken, value: 0.0)
         }
 
+        let look = APSKButtonLook.resolve(style: overrides.style, role: overrides.role, platform: .current)
+        let exactHeight = APSKButtonLook.exactHeight(
+            minimum: overrides.minHeight, maximum: overrides.maxHeight, platform: .current)
+        // The label fills the exact height, so the button's background does too.
+        let labelMaxHeight: CGFloat? = exactHeight == nil ? nil : .infinity
+
         // Construct base view. Destructive role uses the SwiftUI role
         // initializer so the system applies its red emphasis treatment.
         //
@@ -102,7 +110,7 @@ private struct APSKButtonHost: View {
         // stretched prominent button. The outer width pin (applied via
         // `.frame(width:)` after the style cascade) caps the touch target.
         let wantsStretchedProminent: Bool = {
-            guard overrides.style == "prominent" else { return false }
+            guard look == .prominent else { return false }
             guard let mw = overrides.minWidth, let mxw = overrides.maxWidth else { return false }
             return mw.doubleValue == mxw.doubleValue
         }()
@@ -113,14 +121,14 @@ private struct APSKButtonHost: View {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
                         APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
-                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                     }
                 )
             } else {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
                         APSKPhasedLabel(actionPhase) { Text(label) }
-                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                            .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                     }
                 )
             }
@@ -128,17 +136,21 @@ private struct APSKButtonHost: View {
             base = AnyView(
                 Button(action: action) {
                     APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
-                        .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
+                        .frame(maxWidth: wantsStretchedProminent ? .infinity : nil, maxHeight: labelMaxHeight)
                 }
             )
         } else if wantsStretchedProminent {
             base = AnyView(
                 Button(action: action) {
-                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxWidth: .infinity)
+                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxWidth: .infinity, maxHeight: labelMaxHeight)
                 }
             )
         } else {
-            base = AnyView(Button(action: action) { APSKPhasedLabel(actionPhase) { Text(label) } })
+            base = AnyView(
+                Button(action: action) {
+                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxHeight: labelMaxHeight)
+                }
+            )
         }
 
         // BX6 / BX9: apply minHeight/minWidth as exact frame() pins
@@ -147,7 +159,7 @@ private struct APSKButtonHost: View {
         // its content-shape hit-test rect). Use `.contentShape` to also
         // expand the AX hit rect so XCUITest's `frame.size` reads the
         // touch-target floor rather than the natural body-text rect.
-        if let mh = overrides.minHeight {
+        if exactHeight == nil, let mh = overrides.minHeight {
             let mhCG = CGFloat(mh.doubleValue)
             base = AnyView(
                 base.frame(minHeight: mhCG)
@@ -183,8 +195,8 @@ private struct APSKButtonHost: View {
         // `prominent` and `tinted`: `.bordered` and `.borderless` are
         // already visible without an accent.
         var content: AnyView = base
-        switch overrides.style {
-        case "prominent":
+        switch look {
+        case .prominent:
             // Phase 6.11 Iter 4 — Item 1.
             //
             // The Phase 6.8 Fix 1 brand-teal Capsule hardcode is removed.
@@ -237,9 +249,11 @@ private struct APSKButtonHost: View {
                 )
             }
             #else
+            // `.large` is about 50pt tall, so an exact height takes the
+            // regular size, which fits every height from about 34pt.
             content = AnyView(
                 content
-                    .controlSize(.large)
+                    .controlSize(exactHeight == nil ? .large : .regular)
                     .buttonStyle(.borderedProminent)
             )
             #endif
@@ -253,31 +267,26 @@ private struct APSKButtonHost: View {
                 let mwCG = CGFloat(mw.doubleValue)
                 content = AnyView(content.frame(width: mwCG))
             }
-        case "tinted":
+        case .tinted:
             content = AnyView(content
                 .tint(.accentColor)
                 .buttonStyle(.bordered))
-        case "bordered":
+        case .bordered:
             content = AnyView(content.buttonStyle(.bordered))
-        case "borderless":
+        case .borderless:
             content = AnyView(content.buttonStyle(.borderless))
-        default:
+        case .automatic:
             break
+        }
+        if let exactHeight {
+            // The height is given as the smallest and the largest one. A fixed
+            // `frame(height:)` here let UIKit lay a squeezed row of such buttons
+            // out without end after a button came in (#303, sixth review).
+            content = AnyView(content.frame(minHeight: exactHeight, maxHeight: exactHeight))
         }
 
         if overrides.role == "cancel" {
             content = AnyView(content.fontWeight(.semibold))
-        }
-        // Phase 6.8 Fix 3: map the `:secondary` role from the Crystal facade
-        // to SwiftUI's `.bordered` chrome. Used by social-row buttons
-        // (Apple / Google / Email) on the demo sign-in screen so they render
-        // with an outlined border instead of falling through to default flat
-        // text. Applied as a role check (not a style switch case) because
-        // `:secondary` arrives via `setRole`, not `setStyle`, in the bridge.
-        // Only override when no explicit style was provided so app code that
-        // sets a style alongside `:secondary` still wins.
-        if overrides.role == "secondary" && overrides.style == nil {
-            content = AnyView(content.buttonStyle(.bordered))
         }
         if let weight = overrides.fontWeight {
             let resolved = Font.Weight(rawValue: weight.intValue) ?? .regular
@@ -337,6 +346,7 @@ private struct APSKButtonHost: View {
         // out on the shadowed overrides so CommonModifiers does not apply
         // a second outer frame that would double-stack.
         shadowed.minHeight = nil
+        if exactHeight != nil { shadowed.maxHeight = nil }
         shadowed.minWidth = nil
         shadowed.fontWeight = overrides.fontWeight
         shadowed.role = overrides.role

@@ -101,6 +101,26 @@ module InitiativeDemo
     row
   end
 
+  # A row of buttons in a column *width* wide, each as wide as its own label.
+  # On a phone every button is 44 points tall. The Mac and the web give their
+  # buttons a height themselves.
+  def self.button_row(list_of_buttons : Array(UI::Button), width : Float64,
+                      layout : ColumnLayout = ColumnLayout.current) : UI::HStack
+    row = control_row(width, layout)
+    row.natural_widths = true
+    list_of_buttons.each do |button|
+      if layout.phone?
+        button.minimum_height = PHONE_BUTTON_HEIGHT
+        button.maximum_height = PHONE_BUTTON_HEIGHT
+      end
+      row << button
+    end
+    row
+  end
+
+  # The touch target Apple asks for, in points.
+  PHONE_BUTTON_HEIGHT = 44.0
+
   # Build the requested screen as a UI::View.  Used by the per-platform
   # entry points (web/static_site_generator.cr, macos/host.cr, the iOS
   # bridge) to render any screen by slug.

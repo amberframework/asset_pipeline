@@ -345,6 +345,7 @@
           return patch_visible_rows(previous.children, native, view.children, row_mounter, summary)
         end
         patch_stack_children(previous.children, native, view.children, summary)
+        @renderer.settle_children(native, view)
         true
       end
 

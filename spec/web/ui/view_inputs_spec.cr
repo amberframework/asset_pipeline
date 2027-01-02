@@ -40,6 +40,14 @@ describe "UI::View#native_inputs_match?" do
     first.native_inputs_match?(second, except: {"on_tap", "label"}).should be_true
   end
 
+  it "differs between a button without a style and one with a chosen Default" do
+    unstyled = UI::Button.new("Start route", role: :primary)
+    chosen = UI::Button.new("Start route", role: :primary, style: UI::ButtonStyle::Default)
+    unstyled.native_inputs_match?(chosen).should be_false
+    chosen.style = nil
+    unstyled.native_inputs_match?(chosen).should be_true
+  end
+
   it "compares blocks by identity, so a freshly built block never matches" do
     shared_block = ->(_is_on : Bool) { }
     first = UI::Toggle.new("Wi-Fi", true)

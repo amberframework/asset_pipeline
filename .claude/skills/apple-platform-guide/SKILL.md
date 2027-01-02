@@ -88,8 +88,9 @@ or `-Dios`.
 ### 1. Button with primary visual weight + glass on iOS 26
 
 `UI::Button` exposes `label`, `foreground_color`, `font`, `disabled`, `on_tap`
-(source: `src/ui/views/button.cr`). A semantic `role` (`:primary | :cancel |
-:destructive`) is planned; today wrap in `UI::GlassBackground` for primary weight.
+(source: `src/ui/views/button.cr`). A semantic `role` (`:primary | :secondary |
+:cancel | :destructive`) picks the look when you set no `style`: on iOS `:primary`
+is filled. Set `style: UI::ButtonStyle::Prominent` for a filled button everywhere.
 
 ```crystal
 require "asset_pipeline/ui"

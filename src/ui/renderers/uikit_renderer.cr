@@ -94,6 +94,8 @@
       fun objc_constrain_equal_width(child : Void*, parent : Void*) : Void
       fun objc_pin_child_to_layout_margins(parent : Void*, child : Void*) : Void
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
+      fun ap_stack_set_trailing_space(stack : Void*, present : Int32) : Void
+      fun ap_stack_place_child(stack : Void*, child : Void*, resistance : Float32, space_after : Float64) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
       fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
@@ -475,6 +477,7 @@
         end
         pop_stack
 
+        settle_children(native, view)
         push_native(native)
       end
 
@@ -4623,6 +4626,37 @@
         child_ptr = child.handle.ptr!
         LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+      end
+
+      # :nodoc:
+      # Applies what a row's options give each of its present children: at the
+      # first mount, and after every change of the children.
+      def settle_children(container : NativeView, view : UI::HStack) : Nil
+        return unless rule = UI::Layout::NaturalWidthRow.of(view)
+        rule.arrange(NaturalWidthStackView.new(container))
+        LibSwiftKitBridge.apsk_row_measure_hosted_views(container.handle.ptr!)
+      end
+
+      # :nodoc:
+      # A column has no option that depends on its children.
+      def settle_children(container : NativeView, view : UI::VStack) : Nil
+      end
+
+      # The `UIStackView` of a `UI::HStack#natural_widths` row.
+      private struct NaturalWidthStackView
+        include UI::Layout::NaturalWidthStack
+
+        def initialize(@row : NativeView)
+        end
+
+        def trailing_space=(present : Bool)
+          LibObjCBridge.ap_stack_set_trailing_space(@row.handle.ptr!, present ? 1 : 0)
+        end
+
+        def place_child(index : UInt32, placement : UI::Layout::NaturalWidthRow::Placement) : Nil
+          LibObjCBridge.ap_stack_place_child(@row.handle.ptr!, @row.children[index].handle.ptr!,
+            placement.resistance.to_f32, placement.space_after)
+        end
       end
 
       # Push a container NativeView onto the nesting stack.

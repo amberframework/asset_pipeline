@@ -378,7 +378,7 @@ enum APSKAppKitButtonFactory {
     /// Whether the AppKit button draws everything *overrides* asks for.
     static func supports(_ overrides: ButtonOverrides) -> Bool {
         let style = overrides.style
-        return (style == nil || style == "bordered" || style == "borderless")
+        return (style == nil || style == "default" || style == "bordered" || style == "borderless")
             && (overrides.role == nil || overrides.role == "default")
             && overrides.fontWeight == nil
             && overrides.backgroundColor == nil && overrides.foregroundColor == nil

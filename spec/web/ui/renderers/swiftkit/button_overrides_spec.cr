@@ -178,7 +178,7 @@ describe UI::Native::Populator, "#populate_button" do
   end
 
   describe "style override" do
-    it "skips setStyle: when style=Default" do
+    it "skips setStyle: when the app chose no style" do
       view = UI::Button.new("Save")
       target = FakeLibObjCBridge.next_sentinel_pointer
       UI::Native::Populator.populate_button(target, view, RecordingSender.new)
@@ -204,6 +204,43 @@ describe UI::Native::Populator, "#populate_button" do
       target = FakeLibObjCBridge.next_sentinel_pointer
       UI::Native::Populator.populate_button(target, view, RecordingSender.new)
       FakeLibObjCBridge.assert_sent(:setStyle, times: 1, args: [target, "borderless"])
+    end
+  end
+
+  describe "a chosen style beside the role" do
+    # Every style an app can choose, none included, and what Swift receives.
+    names_by_style = {
+      nil                         => nil,
+      UI::ButtonStyle::Default    => "default",
+      UI::ButtonStyle::Prominent  => "prominent",
+      UI::ButtonStyle::Tinted     => "tinted",
+      UI::ButtonStyle::Bordered   => "bordered",
+      UI::ButtonStyle::Borderless => "borderless",
+    }
+
+    it "covers every ButtonStyle" do
+      names_by_style.keys.compact.should eq(UI::ButtonStyle.values)
+    end
+
+    names_by_style.each do |style, name|
+      [:default, :primary, :secondary, :cancel, :destructive, :sparkle].each do |role|
+        it "sends style #{name || "none"} with role #{role}" do
+          view = UI::Button.new("Save", role: role, style: style)
+          target = FakeLibObjCBridge.next_sentinel_pointer
+          UI::Native::Populator.populate_button(target, view, RecordingSender.new)
+
+          if name
+            FakeLibObjCBridge.assert_sent(:setStyle, times: 1, args: [target, name])
+          else
+            FakeLibObjCBridge.refute_sent(:setStyle)
+          end
+          if role == :default
+            FakeLibObjCBridge.refute_sent(:setRole)
+          else
+            FakeLibObjCBridge.assert_sent(:setRole, times: 1, args: [target, role.to_s])
+          end
+        end
+      end
     end
   end
 

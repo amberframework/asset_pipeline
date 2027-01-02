@@ -2,12 +2,14 @@
 //
 // Field semantics:
 //
-//   role          : "default" | "destructive" | "cancel". nil = "default".
-//                   "destructive" maps to SwiftUI's ButtonRole.destructive
-//                   (red emphasis); "cancel" maps to a semibold label per HIG.
-//   style         : "automatic" (nil) | "prominent" | "tinted" | "bordered" |
-//                   "borderless". The Swift facade applies the corresponding
-//                   buttonStyle modifier; nil lets SwiftUI pick per context.
+//   role          : "default" | "primary" | "secondary" | "destructive" |
+//                   "cancel". nil = "default". "destructive" maps to
+//                   SwiftUI's ButtonRole.destructive (red emphasis);
+//                   "cancel" maps to a semibold label per HIG.
+//   style         : "default" | "prominent" | "tinted" | "bordered" |
+//                   "borderless", as the app chose it. nil = the app chose
+//                   none. `APSKButtonLook.resolve` turns style and role into
+//                   the look that is drawn.
 //   fontWeight    : raw Font.Weight intvalue (regular = 0, ultraLight = -3,
 //                   bold = 4, heavy = 5, black = 6). nil = .regular.
 //   disabled      : NSNumber bool. nil = enabled (SwiftUI default).

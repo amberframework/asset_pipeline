@@ -5,6 +5,33 @@
 - Before tagging, release maintainers check that the exact Asset Pipeline
   commit installs, builds and runs with the newest Amber and Grant releases.
   The [release checklist](docs/RELEASE_CHECKLIST.md) covers coordinated releases.
+- On iOS, a button without a style is now a bordered system button, as
+  `UI::ButtonStyle::Default` documents, and one with `role = :primary` is
+  filled. Both were plain text. A style you set still wins over the role; set
+  `UI::ButtonStyle::Borderless` to keep plain text, also for a button with a
+  background color of its own, which now shows the gray bordered shape on top
+  of that color (#303).
+- On iOS, a button whose `minimum_height` and `maximum_height` are the same is
+  now drawn at that height, background included. Before, only its touch target
+  had that height. A filled and a bordered button can now stand in one row at
+  one height. The smallest exact height is 34 points (#303).
+- `UI::HStack#natural_widths = true` keeps every child of a row as wide as its
+  own content on iOS, starting at the leading edge. Without it, buttons in a
+  row wider than they need come out equally wide, as before. It is made for
+  buttons and labels that stand directly in the row. When `UI::MountedScreen`
+  changes a row of buttons, every button has the width and place it has in a
+  freshly mounted row of the same buttons, in a row of any width. With labels
+  in the row, the same holds while the row has room for its content. Once it is
+  too narrow, a row with a label can end with other widths than a fresh row, by
+  up to 14 points in the cases measured, and a wrapped label can have another
+  height (#307). With views that hold other views in the row (a column, an
+  overlay, a card, a scroll view or a plain inner row), a change in a narrow
+  row can leave other widths than a fresh row (#307). A scroll view keeps its
+  place through a change, and a text field its focus and selection. Leave the
+  rows inside the row plain: an inner row that turns it on too shows all its
+  content while the outer row has room, but its width is not settled yet, and
+  it can squeeze the button before it (#307). In a row that is too narrow, the
+  first child gives way first. Only the iOS renderer reads it (#303).
 
 ## 0.45.0 (2026-12-30)
 

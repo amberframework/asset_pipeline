@@ -75,8 +75,6 @@ module InitiativeDemo
       root << cp_row
 
       # Button row.
-      action_row = UI::HStack.new(spacing: 12.0)
-      action_row.alignment = UI::Alignment::Center
       save = UI::Button.new("Save changes")
       save.role = :primary
       save.accessibility_label = "Save changes"
@@ -85,9 +83,7 @@ module InitiativeDemo
       cancel.role = :secondary
       cancel.accessibility_label = "Cancel changes"
       cancel.test_id = "demo-settings-cancel"
-      action_row << save.as(UI::View)
-      action_row << cancel.as(UI::View)
-      root << action_row.as(UI::View)
+      root << InitiativeDemo.button_row([save, cancel], inner)
 
       root.as(UI::View)
     end

@@ -5394,6 +5394,12 @@
         end
       end
 
+      # :nodoc:
+      # An AppKit row keeps natural widths by itself, and a filling child is
+      # placed with each insertion and removal, so nothing is left to apply.
+      def settle_children(container : NativeView, view : UI::VStack | UI::HStack) : Nil
+      end
+
       # Push a container NativeView onto the nesting stack.
       private def push_stack(native : NativeView, is_nsstack : Bool) : Nil
         @stack.push(native)

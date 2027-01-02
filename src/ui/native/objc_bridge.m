@@ -2073,6 +2073,63 @@ void ap_view_forget_fill_width(void *view_pointer) {
 #endif
 }
 
+// The empty view a `HStack#natural_widths` row keeps after its last child.
+#if !TARGET_OS_OSX
+static char kAPTrailingSpaceKey;
+#endif
+
+// Shows one empty view as the last arranged view of a horizontal stack, where
+// it takes the spare width, or takes it out. A second call changes nothing.
+void ap_stack_set_trailing_space(void *stack_pointer, int present) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+    (void)present;
+#else
+    if (!stack_pointer) return;
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    UIView *space = objc_getAssociatedObject(stack, &kAPTrailingSpaceKey);
+    if (!present) {
+        if (!space) return;
+        [stack removeArrangedSubview:space];
+        [space removeFromSuperview];
+        objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!space) {
+        space = [[UIView alloc] init];
+        // A child without a width of its own takes the spare width before this
+        // view does.
+        NSLayoutConstraint *empty = [space.widthAnchor constraintEqualToConstant:0];
+        empty.priority = 1;
+        empty.active = YES;
+        objc_setAssociatedObject(stack, &kAPTrailingSpaceKey, space, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#if !__has_feature(objc_arc)
+        [space release];
+#endif
+    }
+    if (stack.arrangedSubviews.lastObject == space) return;
+    [stack removeArrangedSubview:space];
+    [stack addArrangedSubview:space];
+#endif
+}
+
+// Gives one arranged view of a horizontal stack its horizontal compression
+// resistance and the space after it (`UI::Layout::NaturalWidthRow`).
+void ap_stack_place_child(void *stack_pointer, void *child_pointer, float resistance, double space_after) {
+#if TARGET_OS_OSX
+    (void)stack_pointer;
+    (void)child_pointer;
+    (void)resistance;
+    (void)space_after;
+#else
+    if (!stack_pointer || !child_pointer) return;
+    UIView *child = (__bridge UIView *)child_pointer;
+    [child setContentCompressionResistancePriority:resistance forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *stack = (__bridge UIStackView *)stack_pointer;
+    [stack setCustomSpacing:space_after afterView:child];
+#endif
+}
+
 // Lets a view take the height its stack has left: the weakest vertical
 // hugging and compression resistance, so the stack stretches it to absorb
 // leftover height and may shrink it when the window is small.
