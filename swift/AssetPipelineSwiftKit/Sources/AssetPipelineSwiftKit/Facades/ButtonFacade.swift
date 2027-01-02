@@ -279,7 +279,10 @@ private struct APSKButtonHost: View {
             break
         }
         if let exactHeight {
-            content = AnyView(content.frame(height: exactHeight))
+            // The height is given as the smallest and the largest one. A fixed
+            // `frame(height:)` here let UIKit lay a squeezed row of such buttons
+            // out without end after a button came in (#303, sixth review).
+            content = AnyView(content.frame(minHeight: exactHeight, maxHeight: exactHeight))
         }
 
         if overrides.role == "cancel" {
